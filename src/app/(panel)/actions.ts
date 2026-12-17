@@ -273,3 +273,34 @@ export async function saveShopFolder(shopId: string, _prev: FormState, formData:
   revalidatePath("/tasarimlar");
   return { error: null, ok: true };
 }
+
+/** Gündem taramasını hemen başlatır (son taramadan 5 dk geçmediyse beklemeye alır) */
+export async function startTrendScan(): Promise<{ message: string }> {
+  const { supabase } = await requireUser();
+  const { data, error } = await supabase.rpc("trends_start_scan");
+  if (error) return { message: "Tarama başlatılamadı." };
+  return {
+    message:
+      data === "başlatıldı"
+        ? "Tarama başladı. Yaklaşık 30 saniye sonra sayfayı yenile."
+        : "Son 5 dakika içinde zaten tarandı. Birazdan tekrar dene.",
+  };
+}
+
+export async function addIpTerm(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase } = await requireUser();
+  const term = String(formData.get("term") ?? "").trim();
+  const level = formData.get("level") === "orange" ? "orange" : "red";
+  const note = String(formData.get("note") ?? "").trim().slice(0, 200);
+  if (term.length < 2 || term.length > 100) return { error: "Kelime 2–100 karakter olmalı." };
+  const { error } = await supabase.from("ip_terms").insert({ term, level, note });
+  if (error) return { error: "Kaydedilemedi. Tekrar dene." };
+  revalidatePath("/trendler");
+  return { error: null, ok: true };
+}
+
+export async function deleteIpTerm(id: string) {
+  const { supabase } = await requireUser();
+  await supabase.from("ip_terms").delete().eq("id", id);
+  revalidatePath("/trendler");
+}
