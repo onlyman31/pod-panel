@@ -68,8 +68,8 @@ export default async function OrdersPage({ searchParams }: PageProps<"/siparisle
       <header className="flex flex-col gap-1.5">
         <h1 className="font-display text-[30px] font-bold">Siparişler</h1>
         <p className="text-sm text-muted">
-          Podbul&apos;daki siparişlerin (en yeniler üstte). Bu adımda sadece görüntüleme var; onaylama ve üretime gönderme
-          Adım 3&apos;te gelecek.
+          Podbul&apos;daki siparişlerin (en yeniler üstte). Eşleme bekleyenlerde hangi eşlemeyi seçeceğin, ödeme
+          bekleyenlerde &quot;Kargo seç ve öde&quot; düğmesi görünür. Hiçbir şey sen onaylamadan ödenmez.
         </p>
       </header>
 

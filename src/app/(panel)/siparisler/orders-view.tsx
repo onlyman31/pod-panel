@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { findAlias, type AliasRule } from "@/lib/alias-match";
+import { PayBox } from "./pay-box";
 
 export type OrderRow = {
   id: string;
@@ -205,6 +206,7 @@ export function OrdersView({
                       <div className="mt-1 text-xs font-semibold text-warn">Kişiselleştirme: {o.personal.join(", ")}</div>
                     )}
                     {o.status === "ExternalOrder" && <MappingHint row={o} rules={rules} />}
+                    {o.status === "PendingPayment" && <PayBox orderId={o.id} productCost={o.productCost} />}
                   </td>
                   <td className="px-4 py-3">
                     <span className={"whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold " + chipClass(o.status)}>

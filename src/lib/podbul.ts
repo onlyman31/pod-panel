@@ -179,6 +179,54 @@ export async function getRecentOrders(opts: { force?: boolean } = {}) {
   return { items: entry.items, truncated: entry.truncated, fetchedAt: entry.at };
 }
 
+export function clearOrdersCacheFor(uid: string) {
+  ordersCache.delete(uid);
+}
+
+export async function clearMyOrdersCache() {
+  ordersCache.delete(await currentUid());
+}
+
+export type ShippingRate = {
+  carrierCode: string | null;
+  serviceCode: string | null;
+  packageType: string | null;
+  totalAmount: number;
+  deliveryDays: number | null;
+  trackable: boolean;
+};
+
+/** Siparişin güncel kargo seçenekleri (4 saat geçerli). Para hareketi yok, sadece okuma. */
+export async function getShippingRates(orderId: string) {
+  const token = await getToken();
+  return call<ShippingRate[]>(`/orders/${encodeURIComponent(orderId)}/shipping-rates`, { token });
+}
+
+/** Siparişi seçilen kargoyla öder ve üretime gönderir (cüzdandan düşer). */
+export async function submitOrder(orderId: string, rate: { carrierCode: string; serviceCode: string; packageType: string | null }) {
+  const token = await getToken();
+  let res: Response;
+  try {
+    res = await fetch(`${BASE_URL}/orders/${encodeURIComponent(orderId)}/submit`, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(rate),
+      cache: "no-store",
+      signal: AbortSignal.timeout(30000),
+    });
+  } catch {
+    throw new PodbulError("Podbul'a ulaşılamadı. Ödeme yapılmış olabilir; Yenile'ye basıp siparişin durumuna bak.", "network");
+  }
+  let body: { success?: boolean; message?: string | null; error?: string | null } | null = null;
+  try {
+    body = await res.json();
+  } catch {
+    body = null;
+  }
+  if (res.status === 202 || (res.ok && body?.success !== false)) return true;
+  throw new PodbulError(body?.error || body?.message || `Podbul ödemeyi kabul etmedi (${res.status}).`, "api");
+}
+
 export async function getOrder(id: string) {
   const token = await getToken();
   return call<PodbulOrder>(`/orders/${encodeURIComponent(id)}`, { token });

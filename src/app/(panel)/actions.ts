@@ -119,3 +119,55 @@ export async function deleteAlias(id: string) {
   revalidatePath("/eslemeler");
   revalidatePath("/siparisler");
 }
+
+export type RatesResult =
+  | {
+      ok: true;
+      balance: number | null;
+      rates: { carrierCode: string; serviceCode: string; packageType: string | null; totalAmount: number; deliveryDays: number | null; trackable: boolean }[];
+    }
+  | { ok: false; error: string };
+
+export async function loadShippingRates(orderId: string): Promise<RatesResult> {
+  await requireUser();
+  const { getShippingRates, getWalletBalance, PodbulError } = await import("@/lib/podbul");
+  try {
+    const [rates, balance] = await Promise.all([
+      getShippingRates(orderId),
+      getWalletBalance().catch(() => null),
+    ]);
+    const clean = (rates ?? [])
+      .filter((r) => r.carrierCode && r.serviceCode)
+      .map((r) => ({
+        carrierCode: r.carrierCode as string,
+        serviceCode: r.serviceCode as string,
+        packageType: r.packageType,
+        totalAmount: r.totalAmount,
+        deliveryDays: r.deliveryDays,
+        trackable: r.trackable,
+      }))
+      .sort((a, b) => a.totalAmount - b.totalAmount);
+    if (clean.length === 0) return { ok: false, error: "Bu sipariş için kargo seçeneği gelmedi. Adresi Podbul'da kontrol et." };
+    return { ok: true, rates: clean, balance };
+  } catch (e) {
+    return { ok: false, error: e instanceof PodbulError ? e.message : "Kargo seçenekleri alınamadı." };
+  }
+}
+
+export async function payOrder(
+  orderId: string,
+  rate: { carrierCode: string; serviceCode: string; packageType: string | null },
+): Promise<{ ok: boolean; error?: string }> {
+  await requireUser();
+  if (!orderId || !rate?.carrierCode || !rate?.serviceCode) return { ok: false, error: "Kargo seçimi eksik." };
+  const { submitOrder, clearMyOrdersCache, PodbulError } = await import("@/lib/podbul");
+  try {
+    await submitOrder(orderId, rate);
+    await clearMyOrdersCache();
+    revalidatePath("/siparisler");
+    revalidatePath("/magazalar");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof PodbulError ? e.message : "Ödeme yapılamadı." };
+  }
+}
