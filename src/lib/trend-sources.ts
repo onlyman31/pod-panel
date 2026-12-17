@@ -37,9 +37,11 @@ export const FEEDS: Feed[] = [
   { source: "NPR", category: "politika", url: "https://feeds.npr.org/1014/rss.xml" },
   { source: "New York Times", category: "gundem", url: "https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml" },
   { source: "New York Times", category: "politika", url: "https://rss.nytimes.com/services/xml/rss/nyt/Politics.xml" },
-  { source: "New York Times", category: "spor", url: "https://rss.nytimes.com/services/xml/rss/nyt/Sports.xml" },
   { source: "New York Times", category: "eglence", url: "https://rss.nytimes.com/services/xml/rss/nyt/Arts.xml" },
-  { source: "USA Today", category: "gundem", url: "https://rssfeeds.usatoday.com/usatoday-NewsTopStories" },
+  { source: "Washington Post", category: "gundem", url: "https://feeds.washingtonpost.com/rss/national" },
+  { source: "Washington Post", category: "politika", url: "https://feeds.washingtonpost.com/rss/politics" },
+  { source: "Newsweek", category: "gundem", url: "https://www.newsweek.com/rss" },
+  { source: "Axios", category: "gundem", url: "https://api.axios.com/feed/" },
   { source: "Politico", category: "politika", url: "https://rss.politico.com/politics-news.xml" },
   { source: "The Hill", category: "politika", url: "https://thehill.com/homenews/feed/" },
   // Spor
@@ -51,11 +53,11 @@ export const FEEDS: Feed[] = [
   // Eğlence / magazin
   { source: "Billboard", category: "eglence", url: "https://www.billboard.com/feed/" },
   { source: "Variety", category: "eglence", url: "https://variety.com/feed/" },
-  { source: "People", category: "eglence", url: "https://people.com/feed/" },
+  { source: "E! News", category: "eglence", url: "https://www.eonline.com/syndication/feeds/rssfeeds/topstories.xml" },
   { source: "TMZ", category: "eglence", url: "https://www.tmz.com/rss.xml" },
   // Sosyal
-  { source: "Reddit", category: "gundem", url: "https://www.reddit.com/r/popular/top/.rss?t=day", kind: "social" },
-  { source: "Reddit", category: "eglence", url: "https://www.reddit.com/r/funny/top/.rss?t=day", kind: "social" },
+  { source: "Reddit", category: "gundem", url: "https://www.reddit.com/r/popular/.rss", kind: "social" },
+  { source: "Reddit", category: "eglence", url: "https://old.reddit.com/r/funny/top/.rss?t=day", kind: "social" },
 ];
 
 export type ScanItem = {
@@ -197,9 +199,28 @@ export async function fetchFeed(feed: Feed): Promise<ScanItem[]> {
   return items.filter((i) => !i.published || new Date(i.published).getTime() > cutoff).slice(0, 80);
 }
 
-/** Tüm kaynakları aynı anda tarar */
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Farklı sitelere aynı anda, aynı siteye sırayla (araya bekleme koyarak) gider; böylece "çok fazla istek" hatası almaz */
 export async function scanAll() {
-  const results = await Promise.allSettled(FEEDS.map((f) => fetchFeed(f)));
+  const results: PromiseSettledResult<ScanItem[]>[] = new Array(FEEDS.length);
+  const byHost = new Map<string, number[]>();
+  FEEDS.forEach((f, i) => {
+    const h = new URL(f.url).hostname.replace(/^(www|old|api|rss|feeds|moxie)\./, "");
+    byHost.set(h, [...(byHost.get(h) ?? []), i]);
+  });
+  await Promise.all(
+    [...byHost.values()].map(async (idxs) => {
+      for (const [n, i] of idxs.entries()) {
+        if (n > 0) await sleep(1500);
+        try {
+          results[i] = { status: "fulfilled", value: await fetchFeed(FEEDS[i]) };
+        } catch (e) {
+          results[i] = { status: "rejected", reason: e };
+        }
+      }
+    }),
+  );
   const items: ScanItem[] = [];
   const failed: { source: string; url: string; error: string }[] = [];
   let ok = 0;
