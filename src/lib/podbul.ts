@@ -197,15 +197,19 @@ export function splitOptions(o: PodbulOrder) {
   const opts = (o.expense?.expenseItems ?? []).flatMap((it) => it.options ?? []).filter((x) => x.value);
   const personal: string[] = [];
   const variant: string[] = [];
+  const variantValues: string[] = [];
   for (const x of opts) {
     const name = x.name ?? "";
     const line = `${name || "Not"}: ${x.value}`;
     const isVariantName = /^(size|color|colour|style|shape|finish|material|beden|renk)\b/i.test(name);
     const isPersonal = PERSONAL_RE.test(name) || (!isVariantName && PERSONAL_RE.test(x.value ?? ""));
     if (isPersonal) personal.push(line);
-    else variant.push(line);
+    else {
+      variant.push(line);
+      if (x.value) variantValues.push(x.value);
+    }
   }
-  return { personal, variant };
+  return { personal, variant, variantValues };
 }
 
 export const STATUS_LABELS: Record<string, string> = {

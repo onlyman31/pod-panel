@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getWalletBalance, PodbulError } from "@/lib/podbul";
-import { deleteShop, setOrderMode, updateDriveFolder } from "../actions";
+import { deleteShop, updateDriveFolder } from "../actions";
 import { AddShopForm } from "./add-shop-form";
 
 type Shop = {
@@ -111,26 +111,9 @@ export default async function ShopsPage() {
               </div>
             </form>
 
-            <div className="flex flex-col gap-2">
-              <div className="text-[13px] font-semibold">Sipariş modu</div>
-              <div className="flex gap-2">
-                <form action={setOrderMode.bind(null, shop.id, "auto")}>
-                  <button type="submit" className={pill(shop.order_mode === "auto")} aria-pressed={shop.order_mode === "auto"}>
-                    Otomatik
-                  </button>
-                </form>
-                <form action={setOrderMode.bind(null, shop.id, "manual")}>
-                  <button type="submit" className={pill(shop.order_mode === "manual")} aria-pressed={shop.order_mode === "manual"}>
-                    Manuel
-                  </button>
-                </form>
-              </div>
-              <p className="text-xs leading-relaxed text-muted">
-                {shop.order_mode === "auto"
-                  ? "Siparişler bakiye kontrolünden sonra en ucuz kargoyla hemen üretime gidecek. Kişiselleştirilmiş siparişler yine onayına düşecek."
-                  : "Her sipariş onayını bekleyecek. Mockup, adres ve maliyeti görüp \"Onayla ve üret\"e basacaksın."}
-              </p>
-            </div>
+            <p className="text-xs leading-relaxed text-muted">
+              Siparişler manuel: eşlemeyi Podbul&apos;da sen yaparsın, panel hangi eşlemeyi seçeceğini gösterir.
+            </p>
 
             <details className="text-sm">
               <summary className="cursor-pointer text-muted">Mağazayı sil</summary>

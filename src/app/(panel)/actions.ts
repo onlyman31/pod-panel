@@ -95,3 +95,27 @@ export async function updateCompanyName(_prev: FormState, formData: FormData): P
   revalidatePath("/", "layout");
   return { error: null, ok: true };
 }
+
+export async function addAlias(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase } = await requireUser();
+  const store = String(formData.get("store") ?? "").trim();
+  const keywords = String(formData.get("keywords") ?? "").trim();
+  const alias = String(formData.get("alias") ?? "").trim();
+  const note = String(formData.get("note") ?? "").trim();
+  if (!keywords) return { error: "En az bir anahtar kelime yaz (örn. blue jean, m)." };
+  if (!alias) return { error: "Podbul'daki eşleme (alias) adını yaz." };
+  if (keywords.length > 300 || alias.length > 200) return { error: "Metin çok uzun." };
+
+  const { error } = await supabase.from("mapping_aliases").insert({ store, keywords, alias, note });
+  if (error) return { error: "Kaydedilemedi. Tekrar dene." };
+  revalidatePath("/eslemeler");
+  revalidatePath("/siparisler");
+  return { error: null, ok: true };
+}
+
+export async function deleteAlias(id: string) {
+  const { supabase } = await requireUser();
+  await supabase.from("mapping_aliases").delete().eq("id", id);
+  revalidatePath("/eslemeler");
+  revalidatePath("/siparisler");
+}

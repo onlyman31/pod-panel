@@ -17,7 +17,7 @@ function itemsText(o: PodbulOrder) {
 // Tarayıcıya sadece tabloda gereken alanları gönder (hafif kalsın)
 function toRow(o: PodbulOrder): OrderRow {
   const ship = (o.orderShipments ?? []).find((s) => s.trackingNumber) ?? null;
-  const { personal, variant } = splitOptions(o);
+  const { personal, variant, variantValues } = splitOptions(o);
   return {
     id: o.id,
     no: o.orderIdFromMarketPlace || o.podbulOrderId || o.id,
@@ -26,6 +26,7 @@ function toRow(o: PodbulOrder): OrderRow {
     created: o.orderCreatedDate,
     items: itemsText(o),
     variant,
+    variantValues,
     personal,
     status: o.orderStatus ?? "",
     statusLabel: statusLabel(o.orderStatus),
@@ -41,7 +42,10 @@ function toRow(o: PodbulOrder): OrderRow {
 export default async function OrdersPage({ searchParams }: PageProps<"/siparisler">) {
   const sp = await searchParams;
   const supabase = await createClient();
-  const { data: conn } = await supabase.from("podbul_connections").select("owner_id").maybeSingle();
+  const [{ data: conn }, { data: rules }] = await Promise.all([
+    supabase.from("podbul_connections").select("owner_id").maybeSingle(),
+    supabase.from("mapping_aliases").select("id, store, keywords, alias, note"),
+  ]);
 
   let errorText: string | null = null;
   let rows: OrderRow[] = [];
@@ -84,6 +88,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/siparisle
       ) : (
         <OrdersView
           rows={rows}
+          rules={rules ?? []}
           truncated={truncated}
           fetchedAt={fetchedAt}
           initialStatus={typeof sp.durum === "string" ? sp.durum : ""}

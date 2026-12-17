@@ -1,6 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
+import { findAlias, type AliasRule } from "@/lib/alias-match";
 
 export type OrderRow = {
   id: string;
@@ -10,6 +12,7 @@ export type OrderRow = {
   created: string | null;
   items: string;
   variant: string[];
+  variantValues: string[];
   personal: string[];
   status: string;
   statusLabel: string;
@@ -21,6 +24,8 @@ export type OrderRow = {
 
 const FILTERS: { value: string; label: string }[] = [
   { value: "", label: "Tümü" },
+  { value: "ExternalOrder", label: "Eşleme bekliyor" },
+  { value: "PendingCompletion", label: "Tamamlanmayı bekliyor" },
   { value: "PendingPayment", label: "Ödeme bekliyor" },
   { value: "PaymentComplete", label: "Ödendi" },
   { value: "Preparing", label: "Hazırlanıyor" },
@@ -57,12 +62,14 @@ const pill = (on: boolean) =>
 
 export function OrdersView({
   rows,
+  rules,
   truncated,
   fetchedAt,
   initialStatus,
   initialStore,
 }: {
   rows: OrderRow[];
+  rules: AliasRule[];
   truncated: boolean;
   fetchedAt: number;
   initialStatus: string;
@@ -80,6 +87,12 @@ export function OrdersView({
     const qs = q.toString();
     window.history.replaceState(null, "", qs ? `/siparisler?${qs}` : "/siparisler");
   }
+
+  const statusCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of rows) m.set(r.status, (m.get(r.status) ?? 0) + 1);
+    return m;
+  }, [rows]);
 
   const byStatus = useMemo(() => (status ? rows.filter((r) => r.status === status) : rows), [rows, status]);
   const stores = useMemo(() => {
@@ -143,17 +156,21 @@ export function OrdersView({
 
       <div role="group" aria-label="Durum filtresi" className="flex flex-wrap items-center gap-2">
         <span className="mr-1 text-sm font-semibold text-muted">Durum:</span>
-        {FILTERS.map((f) => (
-          <button
-            type="button"
-            key={f.value || "all"}
-            onClick={() => pickStatus(f.value)}
-            aria-pressed={status === f.value}
-            className={pill(status === f.value)}
-          >
-            {f.label}
-          </button>
-        ))}
+        {FILTERS.filter((f) => !f.value || f.value === "ExternalOrder" || (statusCounts.get(f.value) ?? 0) > 0).map((f) => {
+          const n = f.value ? (statusCounts.get(f.value) ?? 0) : rows.length;
+          const urgent = f.value === "ExternalOrder" && n > 0 && status !== f.value;
+          return (
+            <button
+              type="button"
+              key={f.value || "all"}
+              onClick={() => pickStatus(f.value)}
+              aria-pressed={status === f.value}
+              className={pill(status === f.value) + (urgent ? " border-warn text-warn" : "")}
+            >
+              {f.label} <span className="text-xs opacity-80">{n}</span>
+            </button>
+          );
+        })}
       </div>
 
       {visible.length === 0 ? (
@@ -187,6 +204,7 @@ export function OrdersView({
                     {o.personal.length > 0 && (
                       <div className="mt-1 text-xs font-semibold text-warn">Kişiselleştirme: {o.personal.join(", ")}</div>
                     )}
+                    {o.status === "ExternalOrder" && <MappingHint row={o} rules={rules} />}
                   </td>
                   <td className="px-4 py-3">
                     <span className={"whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold " + chipClass(o.status)}>
@@ -241,5 +259,27 @@ export function OrdersView({
         </nav>
       )}
     </>
+  );
+}
+
+function MappingHint({ row, rules }: { row: OrderRow; rules: AliasRule[] }) {
+  const text = [row.items, ...row.variant, ...row.personal].join(" ");
+  const hit = findAlias(rules, row.store, text);
+  if (hit) {
+    return (
+      <div className="mt-2 rounded-lg bg-ok-bg px-3 py-2 text-xs text-ok">
+        Podbul&apos;da şu eşlemeyi seç: <strong className="text-sm">{hit.alias}</strong>
+        {hit.note && <span className="text-muted"> · {hit.note}</span>}
+      </div>
+    );
+  }
+  const q = new URLSearchParams({ magaza: row.store, anahtar: row.variantValues.join(", ").toLocaleLowerCase("tr-TR") });
+  return (
+    <div className="mt-2 rounded-lg bg-warn-bg px-3 py-2 text-xs text-warn">
+      Kayıtlı eşleme kuralı yok.{" "}
+      <Link href={`/eslemeler?${q.toString()}`} className="font-semibold underline">
+        Bu sipariş için kural ekle
+      </Link>
+    </div>
   );
 }
