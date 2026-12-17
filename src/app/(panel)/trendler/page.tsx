@@ -4,6 +4,8 @@ import { BUILTIN_RED, buildTopics, type IpTerm, type TrendRow } from "@/lib/tren
 import { TrendView } from "./trend-view";
 import { ScanButton } from "./scan-button";
 import { IpTermsPanel } from "./ip-terms";
+import { CalendarTab } from "./calendar-tab";
+import { SalesTab } from "./sales-tab";
 
 const TABS = [
   { id: "gundem", label: "ABD gündemi" },
@@ -75,10 +77,12 @@ export default async function TrendsPage({ searchParams }: PageProps<"/trendler"
     );
   } else if (tab === "telif") {
     content = <IpTermsPanel terms={custom} builtinCount={BUILTIN_RED.length} />;
+  } else if (tab === "takvim") {
+    content = <CalendarTab />;
   } else {
-    content = (
-      <div className="rounded-xl border border-line bg-white p-8 text-center text-muted">Bu bölüm hazırlanıyor.</div>
-    );
+    const { data: conn } = await supabase.from("podbul_connections").select("owner_id").maybeSingle();
+    const days = [7, 30, 90].find((n) => String(n) === sp.gun) ?? 30;
+    content = <SalesTab days={days} connected={!!conn} />;
   }
 
   return (

@@ -62,7 +62,7 @@ export const BUILTIN_RED: { term: string; note: string }[] = [
     "Olympics", "Olympic", "March Madness", "Stanley Cup", "World Series", "Final Four", "Disney", "Marvel", "Pixar",
     "Star Wars", "Pokemon", "Pokémon", "Nintendo", "Mario", "Barbie", "Harry Potter", "Hello Kitty", "Sesame Street",
     "Peanuts", "Snoopy", "Grinch", "Dr. Seuss", "Looney Tunes", "Scooby", "SpongeBob", "Paw Patrol", "Bluey", "Minecraft",
-    "Fortnite", "Taylor Swift", "Swiftie", "Eras Tour", "Stanley", "Nike", "Adidas", "Coca-Cola", "Coke", "Pepsi",
+    "Fortnite", "Avengers", "Spider-Man", "Batman", "Superman", "Wicked", "Zootopia", "Frozen", "Toy Story", "Minions", "Shrek", "Simpsons", "Grammys", "Grammy", "Oscars", "Emmys", "Taylor Swift", "Swiftie", "Eras Tour", "Stanley", "Nike", "Adidas", "Coca-Cola", "Coke", "Pepsi",
     "Starbucks", "McDonald's", "Apple", "iPhone", "Google", "Netflix", "Hulu", "HBO", "Yellowstone", "Friends",
     "Stranger Things", "Wednesday", "Squid Game", "Lord of the Rings", "Hogwarts", "Jeep", "Ford", "Harley",
     "John Deere", "Jack Daniel", "Budweiser", "Hallmark", "Labubu", "Sanrio", "Care Bears", "Peppa", "Lego",
