@@ -1,0 +1,102 @@
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { DesignTile, type DesignItem } from "./design-tile";
+
+const PRODUCT_LABEL: Record<string, string> = {
+  tshirt: "Tişört",
+  sweatshirt: "Sweatshirt",
+  ornament: "Ağaç süsü",
+  mug: "Kupa",
+  poster: "Poster",
+};
+
+function isStale(status: string, createdAt: string) {
+  return status === "pending" && Date.now() - new Date(createdAt).getTime() > 10 * 60_000;
+}
+
+export async function DesignsTab({ cardId, onlySaved }: { cardId: string | null; onlySaved: boolean }) {
+  const supabase = await createClient();
+  let qb = supabase
+    .from("designs")
+    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at")
+    .order("created_at", { ascending: false })
+    .limit(240);
+  if (cardId) qb = qb.eq("card_id", cardId);
+  if (onlySaved) qb = qb.eq("saved", true);
+  const { data } = await qb;
+  const rows = data ?? [];
+
+  const paths = rows.filter((r) => r.status === "ok" && r.storage_path).map((r) => r.storage_path as string);
+  const [view, dl] = paths.length
+    ? await Promise.all([
+        supabase.storage.from("designs").createSignedUrls(paths, 3600),
+        supabase.storage.from("designs").createSignedUrls(paths, 3600, { download: true }),
+      ])
+    : [{ data: [] }, { data: [] }];
+  const viewMap = new Map((view.data ?? []).map((v) => [v.path, v.signedUrl]));
+  const dlMap = new Map((dl.data ?? []).map((v) => [v.path, v.signedUrl]));
+
+  const groups = new Map<string, { title: string; cardId: string | null; at: string; items: DesignItem[] }>();
+  for (const r of rows) {
+    const key = r.card_id ?? "serbest:" + r.group_title;
+    const g = groups.get(key) ?? { title: r.group_title, cardId: r.card_id, at: r.created_at, items: [] as DesignItem[] };
+    const stale = isStale(r.status, r.created_at);
+    g.items.push({
+      id: r.id,
+      status: stale ? "error" : (r.status as DesignItem["status"]),
+      error: stale ? "Zaman aşımı" : r.error,
+      saved: r.saved,
+      concept: r.concept,
+      product: PRODUCT_LABEL[r.product_type] ?? r.product_type,
+      size: r.width && r.height ? `${r.width}×${r.height}` : "",
+      quality: r.quality,
+      model: r.model,
+      view: r.storage_path ? (viewMap.get(r.storage_path) ?? null) : null,
+      download: r.storage_path ? (dlMap.get(r.storage_path) ?? null) : null,
+      createdAt: r.created_at,
+    });
+    groups.set(key, g);
+  }
+
+  const pill = (on: boolean) => "rounded-full border px-3 py-1 text-sm font-semibold " + (on ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink");
+  const timeFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Link href="/trendler?sekme=tasarimlar" className={pill(!onlySaved && !cardId)}>
+          Tümü
+        </Link>
+        <Link href="/trendler?sekme=tasarimlar&saklanan=1" className={pill(onlySaved)}>
+          ♥ Saklananlar
+        </Link>
+        {cardId && <span className="text-muted">· tek trendin tasarımları gösteriliyor</span>}
+        <span className="text-muted">
+          · Sakladıkların kalır; saklamadıklarını silebilirsin. Dosyalar panelin deposunda durur, &quot;İndir&quot; ile bilgisayarına alırsın.
+        </span>
+      </div>
+
+      {groups.size === 0 ? (
+        <div className="rounded-xl border border-line bg-white p-8 text-center text-muted">
+          Henüz tasarım yok. Trendler sekmesinde bir kartta <strong className="text-ink">Tasarım üret</strong>&apos;e bas.
+        </div>
+      ) : (
+        [...groups.values()].map((g) => (
+          <section key={(g.cardId ?? "") + g.title} className="flex flex-col gap-3 rounded-xl border border-line bg-white p-4">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h3 className="font-display text-base font-bold">{g.title}</h3>
+              <span className="text-xs text-muted">
+                {g.items.length} tasarım · {timeFmt.format(new Date(g.at))}
+              </span>
+            </div>
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
+              {g.items.map((d) => (
+                <DesignTile key={d.id} d={d} />
+              ))}
+            </ul>
+          </section>
+        ))
+      )}
+    </div>
+  );
+}

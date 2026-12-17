@@ -304,3 +304,123 @@ export async function deleteIpTerm(id: string) {
   await supabase.from("ip_terms").delete().eq("id", id);
   revalidatePath("/trendler");
 }
+
+// ───────── OpenAI (yapay zekâ) ─────────
+
+export async function saveOpenAiKey(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase } = await requireUser();
+  const key = String(formData.get("key") ?? "").trim();
+  if (!/^sk-[A-Za-z0-9_\-]{20,}$/.test(key)) return { error: "Bu bir OpenAI API anahtarına benzemiyor (sk- ile başlamalı)." };
+  const { testOpenAiKey, AiError } = await import("@/lib/openai");
+  try {
+    await testOpenAiKey(key);
+  } catch (e) {
+    return { error: e instanceof AiError ? e.message : "Anahtar denenemedi." };
+  }
+  const { error } = await supabase.rpc("openai_save_key", { p_key: key });
+  if (error) return { error: "Kaydedilemedi. Tekrar dene." };
+  revalidatePath("/ayarlar");
+  revalidatePath("/trendler");
+  return { error: null, ok: true };
+}
+
+export async function deleteOpenAiKey() {
+  const { supabase } = await requireUser();
+  await supabase.rpc("openai_delete_key");
+  revalidatePath("/ayarlar");
+  revalidatePath("/trendler");
+}
+
+export type CardsResult = { ok: boolean; message: string; added?: number };
+
+/** Gündemdeki en sıcak konuları yapay zekâya kart olarak yazdırır (son 6 saatte yazılanları atlar) */
+export async function refreshTrendCards(force = false): Promise<CardsResult> {
+  const { supabase } = await requireUser();
+  const { data: conn } = await supabase.from("openai_connections").select("owner_id").maybeSingle();
+  if (!conn) return { ok: false, message: "OpenAI bağlı değil. Ayarlar'dan API anahtarını gir." };
+
+  const { loadTrendRows, loadIpTerms } = await import("@/lib/trend-data");
+  const { buildTopics } = await import("@/lib/trend-analysis");
+  const { writeCards } = await import("@/lib/trend-cards");
+  const { AiError } = await import("@/lib/openai");
+
+  const [rows, custom, { data: existing }] = await Promise.all([
+    loadTrendRows(supabase, 36),
+    loadIpTerms(supabase),
+    supabase.from("trend_cards").select("topic_key, updated_at").gte("updated_at", new Date(Date.now() - 6 * 3600_000).toISOString()),
+  ]);
+  const fresh = new Set(force ? [] : (existing ?? []).map((e) => e.topic_key as string));
+  const topics = buildTopics(rows, custom, 24);
+  const maxHeat = Math.max(1, ...topics.map((t) => t.heat));
+  const pick = topics.filter((t) => t.risk !== "red" && !fresh.has(t.key)).slice(0, 36);
+  if (pick.length === 0) return { ok: true, message: "Kartlar güncel. Yeni konu gelince tekrar dene.", added: 0 };
+
+  const chunks: (typeof pick)[] = [];
+  for (let i = 0; i < pick.length; i += 12) chunks.push(pick.slice(i, i + 12));
+  const results = await Promise.allSettled(chunks.map((c) => writeCards(c, custom)));
+  const cards = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
+  const firstErr = results.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
+  if (cards.length === 0) {
+    const e = firstErr?.reason;
+    return { ok: false, message: e instanceof AiError ? e.message : "Kartlar yazılamadı. Tekrar dene." };
+  }
+
+  const byKey = new Map(pick.map((t) => [t.key, t]));
+  const now = new Date().toISOString();
+  const upserts = cards.map((c) => {
+    const t = byKey.get(c.key)!;
+    return {
+      topic_key: c.key,
+      title_en: c.title_en.slice(0, 200),
+      title_tr: c.title_tr.slice(0, 200),
+      summary_tr: c.summary_tr.slice(0, 1500),
+      category: c.category,
+      sources: t.sources,
+      headlines: t.headlines.slice(0, 6),
+      trend_score: Math.min(99, Math.round(30 + (69 * t.heat) / maxHeat)),
+      pod_score: c.pod_score,
+      demand: c.demand,
+      ip_risk: c.ip_risk,
+      ip_note: c.ip_note.slice(0, 400),
+      lifespan: c.lifespan,
+      concepts: c.concepts,
+      traffic: t.traffic,
+      first_seen: t.firstSeen,
+      updated_at: now,
+    };
+  });
+  const { error } = await supabase.from("trend_cards").upsert(upserts, { onConflict: "owner_id,topic_key" });
+  if (error) return { ok: false, message: "Kartlar kaydedilemedi." };
+  revalidatePath("/trendler");
+  return { ok: true, message: `${upserts.length} trend kartı hazırlandı.`, added: upserts.length };
+}
+
+export async function newConcepts(cardId: string, hint: string): Promise<{ ok: boolean; message?: string; concepts?: { en: string; tr: string }[] }> {
+  const { supabase } = await requireUser();
+  const { data: card } = await supabase.from("trend_cards").select("id, title_en, summary_tr").eq("id", cardId).maybeSingle();
+  if (!card) return { ok: false, message: "Kart bulunamadı." };
+  const { loadIpTerms } = await import("@/lib/trend-data");
+  const { rewriteConcepts } = await import("@/lib/trend-cards");
+  const { AiError } = await import("@/lib/openai");
+  try {
+    const concepts = await rewriteConcepts(card, await loadIpTerms(supabase), hint.slice(0, 500));
+    await supabase.from("trend_cards").update({ concepts }).eq("id", cardId);
+    return { ok: true, concepts };
+  } catch (e) {
+    return { ok: false, message: e instanceof AiError ? e.message : "Konsept yazılamadı." };
+  }
+}
+
+export async function setDesignSaved(id: string, saved: boolean) {
+  const { supabase } = await requireUser();
+  await supabase.from("designs").update({ saved }).eq("id", id);
+  revalidatePath("/trendler");
+}
+
+export async function deleteDesign(id: string) {
+  const { supabase } = await requireUser();
+  const { data } = await supabase.from("designs").select("storage_path").eq("id", id).maybeSingle();
+  if (data?.storage_path) await supabase.storage.from("designs").remove([data.storage_path]);
+  await supabase.from("designs").delete().eq("id", id);
+  revalidatePath("/trendler");
+}

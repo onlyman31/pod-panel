@@ -1,0 +1,135 @@
+import "server-only";
+import { createClient } from "@/lib/supabase/server";
+
+const BASE = "https://api.openai.com/v1";
+
+export const TEXT_MODEL = "gpt-6-luna";
+/** Sırayla denenir: hesapta ilk açık olan kullanılır */
+export const IMAGE_MODELS = ["gpt-image-2.6-flare", "gpt-image-2.5-flare", "gpt-image-2"];
+
+export class AiError extends Error {
+  constructor(
+    message: string,
+    public kind: "not_connected" | "auth" | "quota" | "moderation" | "model" | "api" | "network",
+  ) {
+    super(message);
+  }
+}
+
+async function myKey(): Promise<string> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("openai_get_key");
+  if (error || !data) throw new AiError("OpenAI bağlı değil. Ayarlar'dan API anahtarını gir.", "not_connected");
+  return data as string;
+}
+
+type OpenAiErr = { error?: { message?: string; code?: string; type?: string } };
+
+function toError(status: number, body: OpenAiErr | null): AiError {
+  const code = body?.error?.code ?? "";
+  const msg = body?.error?.message ?? "";
+  if (status === 401) return new AiError("OpenAI bu anahtarı kabul etmedi (silinmiş ya da yanlış olabilir).", "auth");
+  if (status === 429 || code === "insufficient_quota" || code === "billing_hard_limit_reached")
+    return new AiError(
+      code === "insufficient_quota" || code === "billing_hard_limit_reached"
+        ? "OpenAI bakiyen bitti ya da aylık harcama sınırına ulaşıldı."
+        : "OpenAI şu an çok fazla istek alıyor, biraz sonra tekrar dene.",
+      "quota",
+    );
+  if (code === "moderation_blocked" || /safety|moderation/i.test(msg))
+    return new AiError("OpenAI bu tasarımı içerik kuralları nedeniyle üretmedi. Konsepti değiştirip tekrar dene.", "moderation");
+  if (status === 404 || code === "model_not_found") return new AiError("Model bu hesapta açık değil.", "model");
+  if (status === 403 && /verif/i.test(msg))
+    return new AiError("Bu görsel modeli için OpenAI kuruluş doğrulaması istiyor (platform.openai.com → Settings → Organization → Verify).", "model");
+  return new AiError(`OpenAI hata verdi (${status})${msg ? ": " + msg.slice(0, 160) : ""}`, "api");
+}
+
+async function call<T>(key: string, path: string, init: RequestInit & { timeoutMs?: number }): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(BASE + path, {
+      ...init,
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...(init.headers ?? {}) },
+      cache: "no-store",
+      signal: AbortSignal.timeout(init.timeoutMs ?? 60000),
+    });
+  } catch {
+    throw new AiError("OpenAI'a ulaşılamadı (zaman aşımı).", "network");
+  }
+  const body = (await res.json().catch(() => null)) as (T & OpenAiErr) | null;
+  if (!res.ok || !body) throw toError(res.status, body);
+  return body;
+}
+
+/** Kaydetmeden önce: anahtar çalışıyor mu? */
+export async function testOpenAiKey(key: string) {
+  await call<{ data: unknown[] }>(key.trim(), "/models", { method: "GET", timeoutMs: 15000 });
+}
+
+/** Yazı modeline sorar, JSON şemasına uyan cevap döner */
+export async function askJson<T>(opts: { system: string; user: string; schemaName: string; schema: object; timeoutMs?: number }): Promise<T> {
+  const key = await myKey();
+  type Resp = { output?: { type: string; content?: { type: string; text?: string }[] }[]; output_text?: string };
+  const r = await call<Resp>(key, "/responses", {
+    method: "POST",
+    timeoutMs: opts.timeoutMs ?? 90000,
+    body: JSON.stringify({
+      model: TEXT_MODEL,
+      reasoning: { effort: "low" },
+      input: [
+        { role: "system", content: opts.system },
+        { role: "user", content: opts.user },
+      ],
+      text: { format: { type: "json_schema", name: opts.schemaName, schema: opts.schema, strict: true } },
+    }),
+  });
+  const text =
+    r.output_text ??
+    (r.output ?? [])
+      .flatMap((o) => o.content ?? [])
+      .filter((c) => c.type === "output_text")
+      .map((c) => c.text ?? "")
+      .join("");
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new AiError("Yapay zekânın cevabı okunamadı. Tekrar dene.", "api");
+  }
+}
+
+export type ImageResult = { png: Buffer; model: string; transparent: boolean };
+
+/** Görsel üretir; açık olan ilk modeli kullanır, şeffaf arka plan desteklenmezse düz arka planla dener */
+export async function generateImage(opts: { prompt: string; width: number; height: number; quality: string }): Promise<ImageResult> {
+  const key = await myKey();
+  let lastErr: AiError | null = null;
+  for (const model of IMAGE_MODELS) {
+    for (const transparent of [true, false]) {
+      try {
+        const r = await call<{ data: { b64_json?: string }[] }>(key, "/images/generations", {
+          method: "POST",
+          timeoutMs: 240000,
+          body: JSON.stringify({
+            model,
+            prompt: opts.prompt,
+            n: 1,
+            size: `${opts.width}x${opts.height}`,
+            quality: opts.quality,
+            output_format: "png",
+            ...(transparent ? { background: "transparent" } : {}),
+          }),
+        });
+        const b64 = r.data?.[0]?.b64_json;
+        if (!b64) throw new AiError("OpenAI görsel döndürmedi.", "api");
+        return { png: Buffer.from(b64, "base64"), model, transparent };
+      } catch (e) {
+        if (!(e instanceof AiError)) throw e;
+        lastErr = e;
+        if (e.kind === "model") break; // sonraki modele geç
+        if (e.kind === "api" && transparent && /background|transparent/i.test(e.message)) continue; // şeffafsız dene
+        throw e;
+      }
+    }
+  }
+  throw lastErr ?? new AiError("Görsel üretilemedi.", "api");
+}
