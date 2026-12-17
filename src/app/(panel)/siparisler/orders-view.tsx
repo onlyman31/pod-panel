@@ -1,0 +1,245 @@
+"use client";
+
+import { useMemo, useState } from "react";
+
+export type OrderRow = {
+  id: string;
+  no: string;
+  podbulNo: string | null;
+  store: string;
+  created: string | null;
+  items: string;
+  variant: string[];
+  personal: string[];
+  status: string;
+  statusLabel: string;
+  cost: number;
+  productCost: number | null;
+  shipCost: number | null;
+  tracking: { number: string; url: string | null; carrier: string | null } | null;
+};
+
+const FILTERS: { value: string; label: string }[] = [
+  { value: "", label: "Tümü" },
+  { value: "PendingPayment", label: "Ödeme bekliyor" },
+  { value: "PaymentComplete", label: "Ödendi" },
+  { value: "Preparing", label: "Hazırlanıyor" },
+  { value: "InProduction", label: "Üretimde" },
+  { value: "Shipped", label: "Kargoda" },
+  { value: "Delivered", label: "Teslim edildi" },
+  { value: "Canceled", label: "İptal" },
+];
+
+const PAGE_SIZE = 25;
+const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+const timeFmt = new Intl.DateTimeFormat("tr-TR", { timeStyle: "short", timeZone: "Europe/Istanbul" });
+const dateFmt = new Intl.DateTimeFormat("tr-TR", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Istanbul" });
+
+function chipClass(status: string) {
+  switch (status) {
+    case "Shipped":
+    case "Delivered":
+      return "bg-ok-bg text-ok";
+    case "Canceled":
+      return "bg-[#f0f2f5] text-muted";
+    case "PendingPayment":
+    case "PendingCompletion":
+    case "Created":
+      return "bg-warn-bg text-warn";
+    default:
+      return "bg-[#eaf0fd] text-accent-dark";
+  }
+}
+
+const pill = (on: boolean) =>
+  "flex h-11 cursor-pointer items-center gap-2 rounded-lg border px-4 text-sm font-semibold " +
+  (on ? "border-accent bg-accent text-white" : "border-line-strong bg-white text-ink hover:border-accent");
+
+export function OrdersView({
+  rows,
+  truncated,
+  fetchedAt,
+  initialStatus,
+  initialStore,
+}: {
+  rows: OrderRow[];
+  truncated: boolean;
+  fetchedAt: number;
+  initialStatus: string;
+  initialStore: string;
+}) {
+  const [status, setStatus] = useState(FILTERS.some((f) => f.value === initialStatus) ? initialStatus : "");
+  const [store, setStore] = useState(initialStore);
+  const [page, setPage] = useState(1);
+
+  // Seçimi adres çubuğuna da yaz (sayfa yenilenince filtre kalsın), sunucuya gitmeden
+  function syncUrl(s: string, m: string) {
+    const q = new URLSearchParams();
+    if (s) q.set("durum", s);
+    if (m) q.set("magaza", m);
+    const qs = q.toString();
+    window.history.replaceState(null, "", qs ? `/siparisler?${qs}` : "/siparisler");
+  }
+
+  const byStatus = useMemo(() => (status ? rows.filter((r) => r.status === status) : rows), [rows, status]);
+  const stores = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of byStatus) m.set(r.store, (m.get(r.store) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [byStatus]);
+  const filtered = useMemo(() => (store ? byStatus.filter((r) => r.store === store) : byStatus), [byStatus, store]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const current = Math.min(page, totalPages);
+  const visible = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+
+  const pickStatus = (s: string) => {
+    setStatus(s);
+    setPage(1);
+    syncUrl(s, store);
+  };
+  const pickStore = (m: string) => {
+    setStore(m);
+    setPage(1);
+    syncUrl(status, m);
+  };
+
+  const refreshHref = (() => {
+    const q = new URLSearchParams({ yenile: "1" });
+    if (status) q.set("durum", status);
+    if (store) q.set("magaza", store);
+    return `/siparisler?${q.toString()}`;
+  })();
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center justify-end gap-3 text-xs text-muted">
+        {fetchedAt > 0 && <span>Son güncelleme: {timeFmt.format(new Date(fetchedAt))}</span>}
+        <a
+          href={refreshHref}
+          className="flex h-11 items-center rounded-lg border border-line-strong bg-white px-4 text-sm font-semibold text-ink hover:border-accent"
+        >
+          ↻ Yenile
+        </a>
+      </div>
+
+      <div role="group" aria-label="Mağaza filtresi" className="flex flex-wrap items-center gap-2">
+        <span className="mr-1 text-sm font-semibold text-muted">Mağaza:</span>
+        <button type="button" onClick={() => pickStore("")} aria-pressed={!store} className={pill(!store)}>
+          Tümü <span className="text-xs opacity-80">{byStatus.length}</span>
+        </button>
+        {stores.map(([name, count]) => (
+          <button
+            type="button"
+            key={name}
+            onClick={() => pickStore(name)}
+            aria-pressed={store === name}
+            className={pill(store === name)}
+          >
+            {name} <span className="text-xs opacity-80">{count}</span>
+          </button>
+        ))}
+      </div>
+
+      <div role="group" aria-label="Durum filtresi" className="flex flex-wrap items-center gap-2">
+        <span className="mr-1 text-sm font-semibold text-muted">Durum:</span>
+        {FILTERS.map((f) => (
+          <button
+            type="button"
+            key={f.value || "all"}
+            onClick={() => pickStatus(f.value)}
+            aria-pressed={status === f.value}
+            className={pill(status === f.value)}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      {visible.length === 0 ? (
+        <div className="rounded-xl border border-line bg-white p-8 text-center text-muted">Bu filtrede sipariş yok.</div>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border border-line bg-white">
+          <table className="w-full min-w-[900px] text-left text-sm">
+            <thead className="border-b border-line text-xs text-muted">
+              <tr>
+                <th className="px-4 py-3 font-semibold">Sipariş</th>
+                <th className="px-4 py-3 font-semibold">Mağaza</th>
+                <th className="px-4 py-3 font-semibold">Tarih</th>
+                <th className="px-4 py-3 font-semibold">Ürün</th>
+                <th className="px-4 py-3 font-semibold">Durum</th>
+                <th className="px-4 py-3 text-right font-semibold">Podbul maliyeti</th>
+                <th className="px-4 py-3 font-semibold">Kargo takip</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((o) => (
+                <tr key={o.id} className="border-b border-line align-top last:border-0">
+                  <td className="px-4 py-3">
+                    <div className="font-semibold">{o.no}</div>
+                    {o.podbulNo && <div className="text-xs text-muted">Podbul: {o.podbulNo}</div>}
+                  </td>
+                  <td className="px-4 py-3">{o.store}</td>
+                  <td className="whitespace-nowrap px-4 py-3">{o.created ? dateFmt.format(new Date(o.created)) : "—"}</td>
+                  <td className="px-4 py-3">
+                    <div>{o.items}</div>
+                    {o.variant.length > 0 && <div className="mt-1 text-xs text-muted">{o.variant.join(", ")}</div>}
+                    {o.personal.length > 0 && (
+                      <div className="mt-1 text-xs font-semibold text-warn">Kişiselleştirme: {o.personal.join(", ")}</div>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <span className={"whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold " + chipClass(o.status)}>
+                      {o.statusLabel}
+                    </span>
+                  </td>
+                  <td className="whitespace-nowrap px-4 py-3 text-right">
+                    <div className="font-semibold">{usd.format(o.cost)}</div>
+                    {o.productCost != null && o.shipCost != null && (
+                      <div className="text-xs text-muted">
+                        ürün {usd.format(o.productCost)} + kargo {usd.format(o.shipCost)}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    {o.tracking ? (
+                      o.tracking.url ? (
+                        <a href={o.tracking.url} target="_blank" rel="noreferrer" className="text-accent underline">
+                          {o.tracking.carrier ? o.tracking.carrier.toUpperCase() + " " : ""}
+                          {o.tracking.number}
+                        </a>
+                      ) : (
+                        <span>{o.tracking.number}</span>
+                      )
+                    ) : (
+                      <span className="text-muted">—</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {filtered.length > 0 && (
+        <nav aria-label="Sayfalar" className="flex flex-wrap items-center gap-3 text-sm">
+          {current > 1 && (
+            <button type="button" onClick={() => setPage(current - 1)} className={pill(false)}>
+              ← Önceki
+            </button>
+          )}
+          <span className="text-muted">
+            Sayfa {current} / {totalPages} · {filtered.length} sipariş
+            {truncated && " (son 500 sipariş içinden)"}
+          </span>
+          {current < totalPages && (
+            <button type="button" onClick={() => setPage(current + 1)} className={pill(false)}>
+              Sonraki →
+            </button>
+          )}
+        </nav>
+      )}
+    </>
+  );
+}
