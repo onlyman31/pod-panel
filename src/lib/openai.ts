@@ -67,15 +67,26 @@ export async function testOpenAiKey(key: string) {
 }
 
 /** Yazı modeline sorar, JSON şemasına uyan cevap döner */
-export async function askJson<T>(opts: { system: string; user: string; schemaName: string; schema: object; timeoutMs?: number }): Promise<T> {
+export async function askJson<T>(opts: {
+  system: string;
+  user: string;
+  schemaName: string;
+  schema: object;
+  timeoutMs?: number;
+  model?: string;
+  webSearch?: boolean;
+}): Promise<T> {
   const key = await myKey();
   type Resp = { output?: { type: string; content?: { type: string; text?: string }[] }[]; output_text?: string };
   const r = await call<Resp>(key, "/responses", {
     method: "POST",
     timeoutMs: opts.timeoutMs ?? 90000,
     body: JSON.stringify({
-      model: TEXT_MODEL,
+      model: opts.model ?? TEXT_MODEL,
       reasoning: { effort: "low" },
+      ...(opts.webSearch
+        ? { tools: [{ type: "web_search", search_context_size: "medium", user_location: { type: "approximate", country: "US" } }] }
+        : {}),
       input: [
         { role: "system", content: opts.system },
         { role: "user", content: opts.user },

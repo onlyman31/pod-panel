@@ -333,7 +333,12 @@ export async function deleteOpenAiKey() {
 
 export type CardsResult = { ok: boolean; message: string; added?: number };
 
-/** Gündemdeki en sıcak konuları yapay zekâya kart olarak yazdırır (son 6 saatte yazılanları atlar) */
+/**
+ * Trend kartlarını günceller:
+ * 1) Haber gündeminden en sıcak konular (politika/spor sınırlı) → yapay zekâ kartı
+ * 2) İnternet araştırması: ABD'de şu an POD olarak satabilecek konular (12 saatte bir ya da elle)
+ * Son 6 saatte yazılan haber kartları atlanır.
+ */
 export async function refreshTrendCards(force = false): Promise<CardsResult> {
   const { supabase } = await requireUser();
   const { data: conn } = await supabase.from("openai_connections").select("owner_id").maybeSingle();
@@ -341,58 +346,118 @@ export async function refreshTrendCards(force = false): Promise<CardsResult> {
 
   const { loadTrendRows, loadIpTerms } = await import("@/lib/trend-data");
   const { buildTopics } = await import("@/lib/trend-analysis");
-  const { writeCards } = await import("@/lib/trend-cards");
+  const { writeCards, researchCards } = await import("@/lib/trend-cards");
+  const { upcomingEvents } = await import("@/lib/us-calendar");
   const { AiError } = await import("@/lib/openai");
 
-  const [rows, custom, { data: existing }] = await Promise.all([
+  const sixH = new Date(Date.now() - 6 * 3600_000).toISOString();
+  const [rows, custom, { data: existing }, { data: lastAi }] = await Promise.all([
     loadTrendRows(supabase, 36),
     loadIpTerms(supabase),
-    supabase.from("trend_cards").select("topic_key, updated_at").gte("updated_at", new Date(Date.now() - 6 * 3600_000).toISOString()),
+    supabase.from("trend_cards").select("topic_key").gte("updated_at", sixH),
+    supabase.from("trend_cards").select("updated_at").like("topic_key", "ai:%").order("updated_at", { ascending: false }).limit(1),
   ]);
   const fresh = new Set(force ? [] : (existing ?? []).map((e) => e.topic_key as string));
+
+  // 1) Haber konuları: politika ve spordan en fazla 6'şar, toplam 24
   const topics = buildTopics(rows, custom, 24);
   const maxHeat = Math.max(1, ...topics.map((t) => t.heat));
-  const pick = topics.filter((t) => t.risk !== "red" && !fresh.has(t.key)).slice(0, 36);
-  if (pick.length === 0) return { ok: true, message: "Kartlar güncel. Yeni konu gelince tekrar dene.", added: 0 };
+  const perCat: Record<string, number> = {};
+  const pick = topics.filter((t) => {
+    if (t.risk === "red" || fresh.has(t.key)) return false;
+    const cap = t.category === "politika" || t.category === "spor" ? 6 : 99;
+    perCat[t.category] = (perCat[t.category] ?? 0) + 1;
+    return perCat[t.category] <= cap;
+  }).slice(0, 24);
+
+  // 2) Araştırma: elle basınca ya da son araştırma 12 saatten eskiyse
+  const lastAiAt = lastAi?.[0]?.updated_at ? new Date(lastAi[0].updated_at as string).getTime() : 0;
+  const doResearch = force || Date.now() - lastAiAt > 12 * 3600_000;
+  const occasions = upcomingEvents(new Date(), 120)
+    .filter((e) => e.status === "şimdi" || e.status === "yakında" || e.status === "devam")
+    .map((e) => `${e.name} (${e.date.toISOString().slice(0, 10)})`);
 
   const chunks: (typeof pick)[] = [];
   for (let i = 0; i < pick.length; i += 12) chunks.push(pick.slice(i, i + 12));
-  const results = await Promise.allSettled(chunks.map((c) => writeCards(c, custom)));
-  const cards = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
-  const firstErr = results.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
-  if (cards.length === 0) {
-    const e = firstErr?.reason;
-    return { ok: false, message: e instanceof AiError ? e.message : "Kartlar yazılamadı. Tekrar dene." };
+  const [newsRes, researchRes] = await Promise.all([
+    Promise.allSettled(chunks.map((c) => writeCards(c, custom))),
+    doResearch ? researchCards(custom, occasions, new Date().toISOString().slice(0, 10)).then(
+      (v) => ({ ok: true as const, v }),
+      (e) => ({ ok: false as const, e }),
+    ) : Promise.resolve(null),
+  ]);
+
+  const now = new Date().toISOString();
+  const byKey = new Map(pick.map((t) => [t.key, t]));
+  const upserts: Record<string, unknown>[] = [];
+  for (const r of newsRes) {
+    if (r.status !== "fulfilled") continue;
+    for (const c of r.value) {
+      const t = byKey.get(c.key)!;
+      upserts.push({
+        topic_key: c.key,
+        title_en: c.title_en.slice(0, 200),
+        title_tr: c.title_tr.slice(0, 200),
+        summary_tr: c.summary_tr.slice(0, 1500),
+        category: c.category,
+        sources: t.sources,
+        headlines: t.headlines.slice(0, 6),
+        trend_score: Math.min(99, Math.round(30 + (69 * t.heat) / maxHeat)),
+        pod_score: c.pod_score,
+        demand: c.demand,
+        ip_risk: c.ip_risk,
+        ip_note: c.ip_note.slice(0, 400),
+        lifespan: c.lifespan,
+        concepts: c.concepts,
+        traffic: t.traffic,
+        first_seen: t.firstSeen,
+        updated_at: now,
+      });
+    }
+  }
+  let researchNote = "";
+  if (researchRes && researchRes.ok) {
+    for (const c of researchRes.v) {
+      upserts.push({
+        topic_key: c.key,
+        title_en: c.title_en.slice(0, 200),
+        title_tr: c.title_tr.slice(0, 200),
+        summary_tr: c.summary_tr.slice(0, 1500),
+        category: c.category,
+        sources: ["Yapay zekâ araştırması", ...new Set(c.evidence.map((e) => e.source))],
+        headlines: c.evidence.map((e) => ({ title: e.title, link: e.url, source: e.source, at: now })),
+        trend_score: c.trend_score,
+        pod_score: c.pod_score,
+        demand: c.demand,
+        ip_risk: c.ip_risk,
+        ip_note: c.ip_note.slice(0, 400),
+        lifespan: c.lifespan,
+        concepts: c.concepts,
+        traffic: null,
+        first_seen: now,
+        updated_at: now,
+      });
+    }
+  } else if (researchRes && !researchRes.ok) {
+    researchNote = " İnternet araştırması yapılamadı" + (researchRes.e instanceof AiError ? `: ${researchRes.e.message}` : ".");
   }
 
-  const byKey = new Map(pick.map((t) => [t.key, t]));
-  const now = new Date().toISOString();
-  const upserts = cards.map((c) => {
-    const t = byKey.get(c.key)!;
-    return {
-      topic_key: c.key,
-      title_en: c.title_en.slice(0, 200),
-      title_tr: c.title_tr.slice(0, 200),
-      summary_tr: c.summary_tr.slice(0, 1500),
-      category: c.category,
-      sources: t.sources,
-      headlines: t.headlines.slice(0, 6),
-      trend_score: Math.min(99, Math.round(30 + (69 * t.heat) / maxHeat)),
-      pod_score: c.pod_score,
-      demand: c.demand,
-      ip_risk: c.ip_risk,
-      ip_note: c.ip_note.slice(0, 400),
-      lifespan: c.lifespan,
-      concepts: c.concepts,
-      traffic: t.traffic,
-      first_seen: t.firstSeen,
-      updated_at: now,
-    };
-  });
-  const { error } = await supabase.from("trend_cards").upsert(upserts, { onConflict: "owner_id,topic_key" });
+  if (upserts.length === 0) {
+    const firstErr = newsRes.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
+    if (firstErr) return { ok: false, message: (firstErr.reason instanceof AiError ? firstErr.reason.message : "Kartlar yazılamadı.") + researchNote };
+    return { ok: true, message: "Kartlar güncel. Yeni konu gelince tekrar dene." + researchNote, added: 0 };
+  }
+  // Aynı anahtar iki kez gelirse sonuncusu kalsın
+  const uniq = [...new Map(upserts.map((u) => [u.topic_key as string, u])).values()];
+  const { error } = await supabase.from("trend_cards").upsert(uniq, { onConflict: "owner_id,topic_key" });
   if (error) return { ok: false, message: "Kartlar kaydedilemedi." };
   revalidatePath("/trendler");
-  return { ok: true, message: `${upserts.length} trend kartı hazırlandı.`, added: upserts.length };
+  const nResearch = researchRes && researchRes.ok ? researchRes.v.length : 0;
+  return {
+    ok: true,
+    message: `${uniq.length} trend kartı hazırlandı${nResearch ? ` (${nResearch} tanesi internet araştırmasından)` : ""}.${researchNote}`,
+    added: uniq.length,
+  };
 }
 
 export async function newConcepts(cardId: string, hint: string): Promise<{ ok: boolean; message?: string; concepts?: { en: string; tr: string }[] }> {

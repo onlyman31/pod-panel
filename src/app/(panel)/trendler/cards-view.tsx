@@ -106,7 +106,7 @@ export function CardsView({
 
   const run = (force: boolean) =>
     start(async () => {
-      setMsg("Yapay zekâ gündemi okuyup kartları yazıyor… (yaklaşık 1 dakika)");
+      setMsg(force ? "Yapay zekâ gündemi okuyor ve internette araştırıyor… (1–3 dakika)" : "Yapay zekâ gündemi okuyup kartları yazıyor… (yaklaşık 1 dakika)");
       const r = await refreshTrendCards(force);
       setMsg(r.message);
       router.refresh();
@@ -144,6 +144,16 @@ export function CardsView({
   }, [cards, q, cat, risk, life, sort, hideWeak]);
 
   const cats = useMemo(() => [...new Set(cards.map((c) => c.category))], [cards]);
+  const hidden = cards.length - list.length;
+  const weakN = cards.filter((c) => c.pod_score <= 3).length;
+  const redN = cards.filter((c) => c.ip_risk === "yuksek").length;
+  const showAll = () => {
+    setHideWeak(false);
+    setRisk("all");
+    setCat("all");
+    setLife("all");
+    setQ("");
+  };
 
   if (!connected) {
     return (
@@ -202,6 +212,11 @@ export function CardsView({
         <button type="button" disabled={pending} onClick={() => run(true)} className="h-9 cursor-pointer rounded-lg border border-line-strong bg-white px-3 font-semibold hover:border-ink disabled:opacity-60">
           {pending ? "Kartlar yazılıyor…" : "✦ Kartları yapay zekâyla güncelle"}
         </button>
+        {hidden > 0 && (
+          <button type="button" onClick={showAll} className="cursor-pointer rounded-lg bg-[#fff6d6] px-2.5 py-1 font-semibold text-[#7a5200] hover:underline">
+            {hidden} kart gizli ({weakN} zayıf, {redN} yüksek telifli) · hepsini göster
+          </button>
+        )}
         <span className="text-muted">
           {list.length} / {cards.length} trend
           {lastCardAt && ` · son güncelleme ${timeFmt.format(new Date(lastCardAt))}`}

@@ -153,3 +153,75 @@ export function buildImagePrompt(product: ProductType, concept: string, custom: 
     `IP safety (mandatory): ${ipRulesText(custom)}`,
   ].join("\n");
 }
+
+export type ResearchCard = AiCard & { trend_score: number; evidence: { source: string; title: string; url: string }[] };
+
+const researchSchema = (() => {
+  const base = (schema.properties.cards.items as { properties: Record<string, unknown>; required: string[] });
+  return {
+    type: "object",
+    additionalProperties: false,
+    required: ["cards"],
+    properties: {
+      cards: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: [...base.required, "trend_score", "evidence"],
+          properties: {
+            ...base.properties,
+            trend_score: { type: "integer" },
+            evidence: {
+              type: "array",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["source", "title", "url"],
+                properties: { source: { type: "string" }, title: { type: "string" }, url: { type: "string" } },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+})();
+
+/**
+ * İnternette arama yaparak ABD'de şu an POD olarak satabilecek yükselen konuları bulur
+ * (Matesy'deki "Perplexity" kaynağının karşılığı).
+ */
+export async function researchCards(custom: IpTerm[], occasions: string[], today: string): Promise<ResearchCard[]> {
+  const system =
+    SYSTEM(ipRulesText(custom)) +
+    `
+
+RESEARCH MODE: Use web search. Today is ${today}. Find 15 DIFFERENT topics that are rising in the United States RIGHT NOW (last 1-14 days) and could sell as print-on-demand merch on Etsy within their lifespan. Look beyond hard news: viral memes and slang, TikTok/Reddit/X culture moments, seasonal and holiday moods, upcoming occasions, hobbies and lifestyle trends, new sayings, weather/nature events, pet and animal trends, family/teacher/nurse/occupation humor, music charts and box-office moments (only as generic themes), trending shirt themes on Etsy/Amazon. Avoid pure politics, crimes, deaths and anything that only works with a protected name or logo.
+Set key to a short lowercase english slug. trend_score: 0-100 how hot it is now in the US. evidence: 1-3 real pages you found (site name, page title, url).
+Upcoming US occasions in the design window: ${occasions.join("; ") || "none"}.`;
+  const ask = (model: string) =>
+    askJson<{ cards: ResearchCard[] }>({
+      system,
+      user: "Research now and return the cards.",
+      schemaName: "trend_research",
+      schema: researchSchema,
+      timeoutMs: 200000,
+      model,
+      webSearch: true,
+    });
+  let r: { cards: ResearchCard[] };
+  try {
+    r = await ask("gpt-6-luna");
+  } catch {
+    r = await ask("gpt-6.2-sol");
+  }
+  return (r.cards ?? []).map((c) => ({
+    ...c,
+    key: "ai:" + c.key.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60),
+    pod_score: Math.max(1, Math.min(10, Math.round(c.pod_score))),
+    trend_score: Math.max(1, Math.min(99, Math.round(c.trend_score))),
+    concepts: c.concepts.slice(0, 4),
+    evidence: (c.evidence ?? []).filter((e) => /^https?:\/\//.test(e.url)).slice(0, 3),
+  }));
+}

@@ -10,7 +10,7 @@ import { SalesTab } from "./sales-tab";
 import { CardsView, type CardRow } from "./cards-view";
 import { DesignsTab } from "./designs-tab";
 
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 const TABS = [
   { id: "trendler", label: "Trendler" },
