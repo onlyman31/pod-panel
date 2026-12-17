@@ -50,7 +50,9 @@ export function analyzeSales(orders: PodbulOrder[], days = 30, now = Date.now())
       for (let i = 0; i < q; i++) {
         if (inNow) unitsNow++;
         else unitsPrev++;
-        bump(products, [it.brand, it.garmentName].filter(Boolean).join(" ") || "Bilinmiyor", inNow);
+        const g = (it.garmentName ?? "").trim();
+        const b = (it.brand ?? "").trim();
+        bump(products, (b && !g.toLowerCase().startsWith(b.toLowerCase()) ? `${b} ${g}` : g || b) || "Bilinmiyor", inNow);
         if (it.color) bump(colors, it.color, inNow);
         if (it.size) bump(sizes, it.size, inNow);
         if (it.sku) bump(skus, it.sku, inNow, { img: it.mockupImageUrl, lastAt: o.orderCreatedDate, store });

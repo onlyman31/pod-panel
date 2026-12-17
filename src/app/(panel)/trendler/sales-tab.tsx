@@ -106,31 +106,33 @@ export async function SalesTab({ days, connected }: { days: number; connected: b
         </div>
       </div>
 
+      {data.skus.length >= 3 && (
       <section className="flex flex-col gap-3 rounded-xl border border-line bg-white p-4">
-        <h3 className="font-display text-base font-bold">En çok satan ürünler (SKU)</h3>
-        {data.skus.length === 0 ? (
-          <p className="text-sm text-muted">Bu dönemde satış yok.</p>
-        ) : (
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
-            {data.skus.map((s) => (
-              <li key={s.key} className="flex flex-col gap-1 rounded-lg border border-line p-2 text-xs">
-                {s.img ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={s.img} alt={s.key} loading="lazy" className="aspect-square w-full rounded-md bg-ground object-cover" />
-                ) : (
-                  <div className="flex aspect-square w-full items-center justify-center rounded-md bg-ground text-muted">görsel yok</div>
-                )}
-                <span className="break-all font-semibold">{s.key}</span>
-                <span className="text-muted">{s.store}</span>
-                <span>
-                  <strong className="tabular-nums">{s.now}</strong> adet · önceki {s.prev} · <Change now={s.now} prev={s.prev} />
-                </span>
-                {s.lastAt && <span className="text-muted">son satış {dateFmt.format(new Date(s.lastAt))}</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+          <h3 className="font-display text-base font-bold">En çok satan ürünler (SKU)</h3>
+          {data.skus.length === 0 ? (
+            <p className="text-sm text-muted">Bu dönemde satış yok.</p>
+          ) : (
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
+              {data.skus.map((s) => (
+                <li key={s.key} className="flex flex-col gap-1 rounded-lg border border-line p-2 text-xs">
+                  {s.img ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={s.img} alt={s.key} loading="lazy" className="aspect-square w-full rounded-md bg-ground object-cover" />
+                  ) : (
+                    <div className="flex aspect-square w-full items-center justify-center rounded-md bg-ground text-muted">görsel yok</div>
+                  )}
+                  <span className="break-all font-semibold">{s.key}</span>
+                  <span className="text-muted">{s.store}</span>
+                  <span>
+                    <strong className="tabular-nums">{s.now}</strong> adet · önceki {s.prev} · <Change now={s.now} prev={s.prev} />
+                  </span>
+                  {s.lastAt && <span className="text-muted">son satış {dateFmt.format(new Date(s.lastAt))}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       <div className="flex flex-wrap gap-4">
         <Table title="Mağazalar (sipariş)" rows={data.stores} />
