@@ -489,3 +489,58 @@ export async function deleteDesign(id: string) {
   await supabase.from("designs").delete().eq("id", id);
   revalidatePath("/trendler");
 }
+
+/** "Bugün ne üretmeli": adayları eler, satış verisiyle yapay zekâya sıralatır, kaydeder */
+export async function refreshDailyPicks(): Promise<{ ok: boolean; message: string }> {
+  const { supabase } = await requireUser();
+  const { data: conn } = await supabase.from("openai_connections").select("owner_id").maybeSingle();
+  if (!conn) return { ok: false, message: "OpenAI bağlı değil." };
+  const { pickToday } = await import("@/lib/trend-cards");
+  const { upcomingEvents } = await import("@/lib/us-calendar");
+  const { AiError } = await import("@/lib/openai");
+
+  const since = new Date(Date.now() - 72 * 3600_000).toISOString();
+  const { data: cards } = await supabase
+    .from("trend_cards")
+    .select("id, title_en, title_tr, summary_tr, pod_score, trend_score, demand, lifespan, ip_risk, category")
+    .gte("updated_at", since)
+    .gte("pod_score", 5)
+    .neq("lifespan", "cok_kisa")
+    .order("pod_score", { ascending: false })
+    .limit(25);
+  if (!cards || cards.length === 0) return { ok: false, message: "Önerilecek uygun trend yok. Önce kartları güncelle." };
+
+  // Satış özeti (Podbul bağlıysa)
+  let sales = "unknown";
+  let salesTr = "";
+  try {
+    const { data: pb } = await supabase.from("podbul_connections").select("owner_id").maybeSingle();
+    if (pb) {
+      const { getRecentOrders } = await import("@/lib/podbul");
+      const { analyzeSales } = await import("@/lib/sales-analysis");
+      const s = analyzeSales((await getRecentOrders()).items, 30);
+      const fmt = (xs: { key: string; now: number }[]) => xs.slice(0, 5).map((x) => `${x.key} (${x.now})`).join(", ");
+      sales = `orders: ${s.ordersNow}; product types: ${fmt(s.products)}; colors: ${fmt(s.colors)}; stores: ${fmt(s.stores)}`;
+      salesTr = `Son 30 gün: ${s.ordersNow} sipariş · en çok: ${s.products.slice(0, 3).map((x) => x.key).join(", ")}`;
+    }
+  } catch {
+    sales = "unknown";
+  }
+  const occasions = upcomingEvents(new Date(), 120)
+    .filter((e) => e.status !== "erken")
+    .map((e) => `${e.name} ${e.date.toISOString().slice(0, 10)} (design by ${e.designBy.toISOString().slice(0, 10)})`)
+    .join("; ");
+
+  try {
+    const picks = await pickToday(cards, sales, occasions);
+    if (picks.length === 0) return { ok: false, message: "Öneri çıkmadı, tekrar dene." };
+    const { error } = await supabase
+      .from("daily_picks")
+      .upsert({ items: picks, context: { sales: salesTr }, created_at: new Date().toISOString() }, { onConflict: "owner_id" });
+    if (error) return { ok: false, message: "Öneriler kaydedilemedi." };
+    revalidatePath("/trendler");
+    return { ok: true, message: `Bugün için ${picks.length} öneri hazır.` };
+  } catch (e) {
+    return { ok: false, message: e instanceof AiError ? e.message : "Öneriler hazırlanamadı." };
+  }
+}

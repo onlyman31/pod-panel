@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { newConcepts, refreshTrendCards } from "../actions";
+import { newConcepts, refreshDailyPicks, refreshTrendCards } from "../actions";
 
 export type CardRow = {
   id: string;
@@ -80,16 +80,34 @@ function sourcesText(s: string[]) {
   return s.length <= 2 ? s.join(", ") : `${s.slice(0, 2).join(", ")} +${s.length - 2}`;
 }
 
+export type PickRow = {
+  card_id: string;
+  product: string;
+  score: number;
+  why_tr: string;
+  family_tr: string;
+  group_tr: string;
+  timing_tr: string;
+};
+
 export function CardsView({
   cards,
   connected,
   lastCardAt,
   designCounts,
+  picks,
+  picksAt,
+  picksContext,
+  pickCards,
 }: {
   cards: CardRow[];
   connected: boolean;
   lastCardAt: string | null;
   designCounts: Record<string, number>;
+  picks: PickRow[];
+  picksAt: string | null;
+  picksContext: string;
+  pickCards: CardRow[];
 }) {
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -99,10 +117,20 @@ export function CardsView({
   const [sort, setSort] = useState("pod");
   const [hideWeak, setHideWeak] = useState(true);
   const [detail, setDetail] = useState<CardRow | null>(null);
-  const [gen, setGen] = useState<CardRow | null>(null);
+  const [gen, setGen] = useState<{ card: CardRow; product?: string } | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const autoRan = useRef(false);
+  const [picking, startPick] = useTransition();
+  const [pickMsg, setPickMsg] = useState<string | null>(null);
+
+  const runPicks = () =>
+    startPick(async () => {
+      setPickMsg("Bugünün önerileri hazırlanıyor… (yaklaşık 30 saniye)");
+      const r = await refreshDailyPicks();
+      setPickMsg(r.ok ? null : r.message);
+      router.refresh();
+    });
 
   const run = (force: boolean) =>
     start(async () => {
@@ -110,18 +138,19 @@ export function CardsView({
       const r = await refreshTrendCards(force);
       setMsg(r.message);
       router.refresh();
+      if (r.ok && (r.added ?? 0) > 0) runPicks();
     });
 
-  // Sayfa açılınca: kart yoksa ya da 3 saatten eskiyse kendiliğinden güncelle
+  // Sayfa açılınca: kartlar 3 saatten, öneriler 12 saatten eskiyse kendiliğinden güncelle
   useEffect(() => {
     if (autoRan.current || !connected) return;
-    const stale = !lastCardAt || Date.now() - new Date(lastCardAt).getTime() > 3 * 3600_000;
-    if (stale) {
-      autoRan.current = true;
-      run(false);
-    }
+    autoRan.current = true;
+    const cardsStale = !lastCardAt || Date.now() - new Date(lastCardAt).getTime() > 3 * 3600_000;
+    const picksStale = !picksAt || Date.now() - new Date(picksAt).getTime() > 12 * 3600_000;
+    if (cardsStale) run(false);
+    else if (picksStale) runPicks();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connected, lastCardAt]);
+  }, [connected, lastCardAt, picksAt]);
 
   const list = useMemo(() => {
     const needle = q.trim().toLocaleLowerCase("tr-TR");
@@ -167,8 +196,75 @@ export function CardsView({
     );
   }
 
+  const pickById = new Map(pickCards.map((c) => [c.id, c]));
+
   return (
     <div className="flex flex-col gap-3">
+      <section className="flex flex-col gap-3 rounded-xl border-2 border-[#f5b08f] bg-[#fff9f5] p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-lg font-bold">🎯 Bugün ne üretmeli</h2>
+            <p className="text-xs text-muted">
+              Ömrü Etsy&apos;ye yeten, telifsiz potansiyeli yüksek trendler; senin satışların ve Esra Hoca&apos;nın kurallarına
+              (ürün ailesi, grup siparişi) göre sıralı.{picksContext ? ` ${picksContext}.` : ""}
+              {picksAt ? ` Hazırlandı: ${timeFmt.format(new Date(picksAt))}.` : ""}
+            </p>
+          </div>
+          <button type="button" disabled={picking} onClick={runPicks} className="h-9 cursor-pointer rounded-lg border border-line-strong bg-white px-3 text-sm font-semibold hover:border-ink disabled:opacity-60">
+            {picking ? "Hazırlanıyor…" : "↻ Yeniden öner"}
+          </button>
+        </div>
+        {pickMsg && <p className="text-sm font-semibold">{pickMsg}</p>}
+        {picks.length === 0 ? (
+          <p className="text-sm text-muted">{picking ? "Öneriler hazırlanıyor…" : "Henüz öneri yok."}</p>
+        ) : (
+          <ol className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
+            {picks.map((p, i) => {
+              const c = pickById.get(p.card_id);
+              if (!c) return null;
+              const n = designCounts[c.id] ?? 0;
+              return (
+                <li key={p.card_id} className="flex flex-col gap-2 rounded-xl border border-line bg-white p-3">
+                  <div className="flex items-start gap-2">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#f05a22] text-sm font-bold text-white">{i + 1}</span>
+                    <button type="button" onClick={() => setDetail(c)} className="min-w-0 cursor-pointer text-left">
+                      <h3 className="line-clamp-2 text-sm font-bold leading-snug hover:text-accent">{c.title_tr}</h3>
+                      <p className="line-clamp-1 text-[11px] text-muted">{c.title_en}</p>
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Chip cls="border-[#f5b08f] bg-[#fff7f2] text-[#b3361b]">{PRODUCTS[p.product] ?? p.product}</Chip>
+                    <Chip cls="border-line text-ink">POD {c.pod_score}</Chip>
+                    <Chip cls="border-line text-muted">⚡ {LIFE[c.lifespan] ?? c.lifespan}</Chip>
+                  </div>
+                  <p className="text-xs leading-relaxed">{p.why_tr}</p>
+                  <p className="text-xs text-muted">⏱ {p.timing_tr}</p>
+                  <p className="text-xs">
+                    <strong>Ürün ailesi:</strong> {p.family_tr}
+                  </p>
+                  {p.group_tr && (
+                    <p className="text-xs">
+                      <strong>Grup siparişi:</strong> {p.group_tr}
+                    </p>
+                  )}
+                  <div className="mt-auto flex items-center gap-2 pt-1">
+                    <button type="button" onClick={() => setGen({ card: c, product: p.product })} className={orangeBtn}>
+                      ✦ Tasarım üret
+                    </button>
+                    {n > 0 && (
+                      <Link href={`/trendler?sekme=tasarimlar&kart=${c.id}`} className="text-xs font-semibold text-accent hover:underline">
+                        Tasarımlar ({n})
+                      </Link>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+      </section>
+
+      <h2 className="mt-2 font-display text-lg font-bold">Tüm trendler</h2>
       <div className="flex flex-wrap items-center gap-2">
         <input
           value={q}
@@ -266,7 +362,7 @@ export function CardsView({
                   </div>
                 </button>
                 <div className="mt-auto flex items-center gap-2 border-t border-line pt-3">
-                  <button type="button" onClick={() => setGen(c)} className={n > 0 ? orangeBtn.replace("bg-[#f05a22]", "bg-ink").replace("hover:bg-[#d84a15]", "hover:bg-black") : orangeBtn}>
+                  <button type="button" onClick={() => setGen({ card: c })} className={n > 0 ? orangeBtn.replace("bg-[#f05a22]", "bg-ink").replace("hover:bg-[#d84a15]", "hover:bg-black") : orangeBtn}>
                     ✦ {n > 0 ? "Yeniden üret" : "Tasarım üret"}
                   </button>
                   {n > 0 && (
@@ -287,12 +383,12 @@ export function CardsView({
           card={detail}
           onClose={() => setDetail(null)}
           onGenerate={() => {
-            setGen(detail);
+            setGen({ card: detail });
             setDetail(null);
           }}
         />
       )}
-      {gen && <GenerateModal card={gen} onClose={() => setGen(null)} />}
+      {gen && <GenerateModal card={gen.card} initialProduct={gen.product} onClose={() => setGen(null)} />}
     </div>
   );
 }
@@ -373,9 +469,9 @@ function DetailModal({ card: c, onClose, onGenerate }: { card: CardRow; onClose:
 
 type Job = { label: string; state: "wait" | "run" | "ok" | "err"; error?: string };
 
-function GenerateModal({ card, onClose }: { card: CardRow; onClose: () => void }) {
+function GenerateModal({ card, initialProduct, onClose }: { card: CardRow; initialProduct?: string; onClose: () => void }) {
   const router = useRouter();
-  const [product, setProduct] = useState("tshirt");
+  const [product, setProduct] = useState(initialProduct && initialProduct in PRODUCTS ? initialProduct : "tshirt");
   const [quality, setQuality] = useState("medium");
   const [concepts, setConcepts] = useState(card.concepts);
   const [picked, setPicked] = useState<boolean[]>(card.concepts.map(() => true));

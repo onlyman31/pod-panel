@@ -225,3 +225,59 @@ Upcoming US occasions in the design window: ${occasions.join("; ") || "none"}.`;
     evidence: (c.evidence ?? []).filter((e) => /^https?:\/\//.test(e.url)).slice(0, 3),
   }));
 }
+
+export type Pick = {
+  card_id: string;
+  product: ProductType;
+  score: number;
+  why_tr: string;
+  family_tr: string;
+  group_tr: string;
+  timing_tr: string;
+};
+
+/** Adaylar arasından bugün üretilecek en iyi 5 trendi seçer (satış verisi + Esra Hoca kuralları) */
+export async function pickToday(
+  candidates: { id: string; title_en: string; title_tr: string; summary_tr: string; pod_score: number; trend_score: number; demand: string; lifespan: string; ip_risk: string; category: string }[],
+  sales: string,
+  occasions: string,
+): Promise<Pick[]> {
+  const r = await askJson<{ picks: Pick[] }>({
+    system: `You are the production planner for a US Etsy print-on-demand shop (SahinKayaStudio). The owner is Turkish: every *_tr field must be natural, short Turkish.
+Choose the 5 best trends to design TODAY from the candidates and rank them. Decide with these rules, in order:
+1) Etsy timing: new listings need days-weeks to rank, so prefer lifespan "birkac_hafta"/"surekli" or an occasion whose date leaves enough time; never pick something that will be over before it can rank.
+2) High pod_score (IP-safe generic potential) and real demand.
+3) Fit with what this shop already sells (product types, colors) — recommend the product type that fits best.
+4) The owner's teacher's rules: prefer ideas that can become a PRODUCT FAMILY (same idea in several styles, or same style with several animals/occupations), and ideas that bring GROUP/MATCHING orders (family, teacher/school team, office team, friends).
+5) Variety: don't pick 5 near-identical topics.
+Fields: card_id (copy exactly), product (tshirt|sweatshirt|ornament|mug|poster), score 1-100, why_tr (1-2 sentences why this one now), family_tr (one concrete product-family idea), group_tr (one concrete group-order idea, or "" if none), timing_tr (e.g. "3 hafta ömrü var, bu hafta listele").`,
+    user: JSON.stringify({ shop_sales_last_30_days: sales, upcoming_occasions: occasions, candidates }),
+    schemaName: "daily_picks",
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["picks"],
+      properties: {
+        picks: {
+          type: "array",
+          items: {
+            type: "object",
+            additionalProperties: false,
+            required: ["card_id", "product", "score", "why_tr", "family_tr", "group_tr", "timing_tr"],
+            properties: {
+              card_id: { type: "string" },
+              product: { type: "string", enum: Object.keys(PRODUCTS) },
+              score: { type: "integer" },
+              why_tr: { type: "string" },
+              family_tr: { type: "string" },
+              group_tr: { type: "string" },
+              timing_tr: { type: "string" },
+            },
+          },
+        },
+      },
+    },
+  });
+  const ids = new Set(candidates.map((c) => c.id));
+  return (r.picks ?? []).filter((p) => ids.has(p.card_id)).slice(0, 5);
+}

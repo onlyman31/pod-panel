@@ -7,7 +7,7 @@ import { ScanButton } from "./scan-button";
 import { IpTermsPanel } from "./ip-terms";
 import { CalendarTab } from "./calendar-tab";
 import { SalesTab } from "./sales-tab";
-import { CardsView, type CardRow } from "./cards-view";
+import { CardsView, type CardRow, type PickRow } from "./cards-view";
 import { DesignsTab } from "./designs-tab";
 
 export const maxDuration = 300;
@@ -35,12 +35,18 @@ const PERIODS = [
 async function cardsContent(supabase: Awaited<ReturnType<typeof createClient>>, donem: string) {
   const period = PERIODS.find((p) => p.id === donem) ?? PERIODS[1];
   const since = new Date(Date.now() - period.hours * 3600_000).toISOString();
-  const [{ data: ai }, { data: cards }, { data: last }, { data: designs }] = await Promise.all([
+  const [{ data: ai }, { data: cards }, { data: last }, { data: designs }, { data: pickRow }] = await Promise.all([
     supabase.from("openai_connections").select("owner_id").maybeSingle(),
     supabase.from("trend_cards").select("*").gte("updated_at", since).order("pod_score", { ascending: false }).limit(400),
     supabase.from("trend_cards").select("updated_at").order("updated_at", { ascending: false }).limit(1),
     supabase.from("designs").select("card_id").eq("status", "ok").not("card_id", "is", null),
+    supabase.from("daily_picks").select("created_at, items, context").maybeSingle(),
   ]);
+  const picks = ((pickRow?.items ?? []) as PickRow[]).filter((p) => p && p.card_id);
+  const pickIds = picks.map((p) => p.card_id);
+  const { data: pickCards } = pickIds.length
+    ? await supabase.from("trend_cards").select("*").in("id", pickIds)
+    : { data: [] as CardRow[] };
   const counts: Record<string, number> = {};
   for (const d of designs ?? []) if (d.card_id) counts[d.card_id] = (counts[d.card_id] ?? 0) + 1;
   return (
@@ -61,6 +67,10 @@ async function cardsContent(supabase: Awaited<ReturnType<typeof createClient>>, 
         connected={!!ai}
         lastCardAt={(last?.[0]?.updated_at as string | undefined) ?? null}
         designCounts={counts}
+        picks={picks}
+        picksAt={(pickRow?.created_at as string | undefined) ?? null}
+        picksContext={((pickRow?.context as { sales?: string } | null)?.sales) ?? ""}
+        pickCards={(pickCards ?? []) as CardRow[]}
       />
     </>
   );
