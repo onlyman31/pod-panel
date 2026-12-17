@@ -269,9 +269,32 @@ function MappingHint({ row, rules }: { row: OrderRow; rules: AliasRule[] }) {
   const hit = findAlias(rules, row.store, text);
   if (hit) {
     return (
-      <div className="mt-2 rounded-lg bg-ok-bg px-3 py-2 text-xs text-ok">
-        Podbul&apos;da şu eşlemeyi seç: <strong className="text-sm">{hit.alias}</strong>
-        {hit.note && <span className="text-muted"> · {hit.note}</span>}
+      <div className="mt-2 flex items-center gap-3 rounded-lg bg-ok-bg px-3 py-2 text-xs text-ok">
+        {hit.design_file_id && (
+          <a href={`https://drive.google.com/file/d/${hit.design_file_id}/view`} target="_blank" rel="noreferrer" title={hit.design_name}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={`/api/drive/file-thumb?id=${encodeURIComponent(hit.design_file_id)}&s=128`}
+              alt={hit.design_name ?? ""}
+              width={56}
+              height={56}
+              loading="lazy"
+              className="h-14 w-14 shrink-0 rounded-md border border-line bg-[#1b1e24] object-contain"
+            />
+          </a>
+        )}
+        <div>
+          Podbul&apos;da şu eşlemeyi seç: <strong className="text-sm">{hit.alias}</strong>
+          {hit.note && <span className="text-muted"> · {hit.note}</span>}
+          {hit.design_file_id && (
+            <div className="mt-0.5 break-all text-[11px] text-muted">
+              Tasarım:{" "}
+              <a href={`https://drive.google.com/file/d/${hit.design_file_id}/view`} target="_blank" rel="noreferrer" className="underline">
+                {hit.design_name}
+              </a>
+            </div>
+          )}
+        </div>
       </div>
     );
   }

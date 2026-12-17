@@ -200,3 +200,34 @@ export async function fetchThumbnail(url: string): Promise<Response> {
   const token = await getToken();
   return fetch(u.toString(), { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: AbortSignal.timeout(15000) });
 }
+
+export type DesignHit = { id: string; name: string; modifiedTime: string | null; createdTime: string | null };
+
+/** Panelle paylaşılmış tüm klasörlerde, adında aranan metin geçen görselleri bulur */
+export async function searchDesigns(query: string): Promise<DesignHit[]> {
+  const q = query.replace(/['\\]/g, " ").trim().slice(0, 100);
+  if (q.length < 2) return [];
+  const r = await driveGet<{ files: { id: string; name: string; modifiedTime?: string; createdTime?: string }[] }>("files", {
+    q: `name contains '${q}' and mimeType contains 'image/' and trashed = false`,
+    fields: "files(id,name,modifiedTime,createdTime)",
+    pageSize: "30",
+    includeItemsFromAllDrives: "true",
+    corpora: "allDrives",
+  });
+  return (r.files ?? []).map((f) => ({
+    id: f.id,
+    name: f.name,
+    modifiedTime: f.modifiedTime ?? null,
+    createdTime: f.createdTime ?? null,
+  }));
+}
+
+export const FILE_ID_RE = /^[A-Za-z0-9_-]{10,200}$/;
+
+/** Dosya kimliğinden güncel küçük resmi çeker (Drive küçük resim linkleri kısa ömürlü olduğu için her seferinde sorulur) */
+export async function fetchFileThumbnail(id: string, size = 200): Promise<Response> {
+  if (!FILE_ID_RE.test(id)) throw new DriveError("Geçersiz dosya.", "api");
+  const f = await driveGet<{ thumbnailLink?: string }>(`files/${id}`, { fields: "thumbnailLink" });
+  if (!f.thumbnailLink) throw new DriveError("Küçük resim yok.", "not_found");
+  return fetchThumbnail(f.thumbnailLink.replace(/=s\d+$/, `=s${size}`));
+}

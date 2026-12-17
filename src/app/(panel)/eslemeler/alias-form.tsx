@@ -1,7 +1,8 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { addAlias, type FormState } from "../actions";
+import { DesignField } from "./design-picker";
 
 const initial: FormState = { error: null };
 const field =
@@ -16,7 +17,12 @@ export function AliasForm({
   defaultStore: string;
   defaultKeywords: string;
 }) {
-  const [state, action, pending] = useActionState(addAlias, initial);
+  const [formKey, setFormKey] = useState(0);
+  const [state, action, pending] = useActionState(async (prev: FormState, fd: FormData) => {
+    const r = await addAlias(prev, fd);
+    if (r.ok) setFormKey((k) => k + 1); // seçilen tasarımı da sıfırla
+    return r;
+  }, initial);
   const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
@@ -49,6 +55,7 @@ export function AliasForm({
         Not (isteğe bağlı)
         <input name="note" maxLength={300} placeholder="Ön baskı, sol göğüs yok" className={field} />
       </label>
+      <DesignField key={formKey} />
       {state.error && (
         <p role="alert" className="rounded-lg bg-warn-bg px-3 py-2 text-sm font-semibold text-warn">
           {state.error}

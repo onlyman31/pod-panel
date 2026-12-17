@@ -2,12 +2,13 @@ import { createClient } from "@/lib/supabase/server";
 import { cleanStoreName, getRecentOrders } from "@/lib/podbul";
 import { deleteAlias } from "../actions";
 import { AliasForm } from "./alias-form";
+import { RowDesign } from "./row-design";
 
 export default async function AliasesPage({ searchParams }: PageProps<"/eslemeler">) {
   const sp = await searchParams;
   const supabase = await createClient();
   const [{ data: rules }, { data: conn }] = await Promise.all([
-    supabase.from("mapping_aliases").select("id, store, keywords, alias, note").order("created_at", { ascending: false }),
+    supabase.from("mapping_aliases").select("id, store, keywords, alias, note, design_file_id, design_name").order("created_at", { ascending: false }),
     supabase.from("podbul_connections").select("owner_id").maybeSingle(),
   ]);
 
@@ -53,12 +54,13 @@ export default async function AliasesPage({ searchParams }: PageProps<"/eslemele
             <p className="text-sm text-muted">Henüz kural yok. Soldan ilk kuralını ekle.</p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] text-left text-sm">
+              <table className="w-full min-w-[720px] text-left text-sm">
                 <thead className="border-b border-line text-xs text-muted">
                   <tr>
                     <th className="py-2 pr-3 font-semibold">Mağaza</th>
                     <th className="py-2 pr-3 font-semibold">Anahtar kelimeler</th>
                     <th className="py-2 pr-3 font-semibold">Podbul eşlemesi</th>
+                    <th className="py-2 pr-3 font-semibold">Tasarım</th>
                     <th className="py-2 font-semibold">
                       <span className="sr-only">Sil</span>
                     </th>
@@ -72,6 +74,9 @@ export default async function AliasesPage({ searchParams }: PageProps<"/eslemele
                       <td className="py-2.5 pr-3">
                         <div className="font-semibold">{r.alias}</div>
                         {r.note && <div className="text-xs text-muted">{r.note}</div>}
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <RowDesign ruleId={r.id} fileId={r.design_file_id ?? ""} name={r.design_name ?? ""} />
                       </td>
                       <td className="py-2.5 text-right">
                         <form action={deleteAlias.bind(null, r.id)}>

@@ -102,15 +102,61 @@ export async function addAlias(_prev: FormState, formData: FormData): Promise<Fo
   const keywords = String(formData.get("keywords") ?? "").trim();
   const alias = String(formData.get("alias") ?? "").trim();
   const note = String(formData.get("note") ?? "").trim();
+  const design = readDesign(formData);
+  if (!design) return { error: "Seçilen tasarım geçersiz. Tekrar seç." };
   if (!keywords) return { error: "En az bir anahtar kelime yaz (örn. blue jean, m)." };
   if (!alias) return { error: "Podbul'daki eşleme (alias) adını yaz." };
   if (keywords.length > 300 || alias.length > 200) return { error: "Metin çok uzun." };
 
-  const { error } = await supabase.from("mapping_aliases").insert({ store, keywords, alias, note });
+  const { error } = await supabase.from("mapping_aliases").insert({ store, keywords, alias, note, ...design });
   if (error) return { error: "Kaydedilemedi. Tekrar dene." };
   revalidatePath("/eslemeler");
   revalidatePath("/siparisler");
   return { error: null, ok: true };
+}
+
+function readDesign(formData: FormData) {
+  const design_file_id = String(formData.get("design_id") ?? "").trim();
+  const design_name = String(formData.get("design_name") ?? "").trim().slice(0, 300);
+  if (design_file_id && !/^[A-Za-z0-9_-]{10,200}$/.test(design_file_id)) return null;
+  return { design_file_id, design_name: design_file_id ? design_name : "" };
+}
+
+/** Var olan kurala tasarım bağlar ya da bağlantıyı kaldırır (boş kimlik) */
+export async function setAliasDesign(id: string, fileId: string, name: string): Promise<FormState> {
+  const { supabase } = await requireUser();
+  const fd = new FormData();
+  fd.set("design_id", fileId);
+  fd.set("design_name", name);
+  const design = readDesign(fd);
+  if (!design) return { error: "Seçilen tasarım geçersiz." };
+  const { error } = await supabase.from("mapping_aliases").update(design).eq("id", id);
+  if (error) return { error: "Kaydedilemedi. Tekrar dene." };
+  revalidatePath("/eslemeler");
+  revalidatePath("/siparisler");
+  return { error: null, ok: true };
+}
+
+export type DesignSearchResult =
+  | { ok: true; items: { id: string; name: string; date: string | null }[] }
+  | { ok: false; error: string };
+
+/** Drive'da adında aranan metin geçen tasarımları bulur */
+export async function findDesigns(query: string): Promise<DesignSearchResult> {
+  await requireUser();
+  const { searchDesigns, DriveError } = await import("@/lib/drive");
+  try {
+    const hits = await searchDesigns(query);
+    return {
+      ok: true,
+      items: hits.map((h) => {
+        const ds = [h.createdTime, h.modifiedTime].filter(Boolean).sort() as string[];
+        return { id: h.id, name: h.name, date: ds[0] ?? null };
+      }),
+    };
+  } catch (e) {
+    return { ok: false, error: e instanceof DriveError ? e.message : "Arama yapılamadı." };
+  }
 }
 
 export async function deleteAlias(id: string) {

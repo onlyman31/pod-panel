@@ -44,7 +44,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/siparisle
   const supabase = await createClient();
   const [{ data: conn }, { data: rules }] = await Promise.all([
     supabase.from("podbul_connections").select("owner_id").maybeSingle(),
-    supabase.from("mapping_aliases").select("id, store, keywords, alias, note"),
+    supabase.from("mapping_aliases").select("id, store, keywords, alias, note, design_file_id, design_name"),
   ]);
 
   let errorText: string | null = null;

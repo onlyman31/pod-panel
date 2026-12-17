@@ -1,4 +1,12 @@
-export type AliasRule = { id: string; store: string; keywords: string; alias: string; note: string };
+export type AliasRule = {
+  id: string;
+  store: string;
+  keywords: string;
+  alias: string;
+  note: string;
+  design_file_id?: string;
+  design_name?: string;
+};
 
 const norm = (s: string) =>
   s
