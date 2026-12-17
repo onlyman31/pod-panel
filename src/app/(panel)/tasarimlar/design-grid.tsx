@@ -25,20 +25,35 @@ function sizeText(b: number | null) {
   return Math.round(b / 1024) + " KB";
 }
 
+/** Drive'a taşınan dosyalarda oluşturulma tarihi = yükleme anı; asıl tasarım tarihi daha eski olandır */
+function designDate(i: Item): string | null {
+  const a = i.createdTime ? Date.parse(i.createdTime) : NaN;
+  const b = i.modifiedTime ? Date.parse(i.modifiedTime) : NaN;
+  const m = Math.min(Number.isNaN(a) ? Infinity : a, Number.isNaN(b) ? Infinity : b);
+  return Number.isFinite(m) ? new Date(m).toISOString() : null;
+}
+
+const PAGE = 60;
+
 function thumbSrc(link: string | null) {
   if (!link) return null;
   // Google küçük resim boyutunu büyüt (=s220 → =s400)
-  const bigger = link.replace(/=s\d+(-c)?$/, "=s400");
+  const bigger = link.replace(/=s\d+(-c)?$/, "=s320");
   return `/api/drive/thumb?u=${encodeURIComponent(bigger)}`;
 }
 
 export function DesignGrid({ items, folderHref }: { items: Item[]; folderHref: [string, string][] }) {
   const [q, setQ] = useState("");
+  const [limit, setLimit] = useState(PAGE);
   const hrefs = useMemo(() => new Map(folderHref), [folderHref]);
   const needle = q.trim().toLocaleLowerCase("tr-TR");
   const shown = needle ? items.filter((i) => i.name.toLocaleLowerCase("tr-TR").includes(needle)) : items;
   const folders = shown.filter((i) => i.isFolder);
-  const files = shown.filter((i) => !i.isFolder);
+  const files = shown
+    .filter((i) => !i.isFolder)
+    .map((i) => ({ ...i, designed: designDate(i) }))
+    .sort((a, b) => (b.designed ?? "").localeCompare(a.designed ?? ""));
+  const visible = files.slice(0, limit);
 
   return (
     <>
@@ -47,7 +62,10 @@ export function DesignGrid({ items, folderHref }: { items: Item[]; folderHref: [
           Bu klasörde ara
           <input
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setLimit(PAGE);
+            }}
             placeholder="örn. highland cow"
             className="h-11 rounded-lg border border-line-strong bg-white px-3 text-sm font-normal outline-none focus:border-accent"
           />
@@ -82,7 +100,7 @@ export function DesignGrid({ items, folderHref }: { items: Item[]; folderHref: [
         )
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-4">
-          {files.map((f) => {
+          {visible.map((f) => {
             const src = thumbSrc(f.thumbnailLink);
             return (
               <a
@@ -103,7 +121,7 @@ export function DesignGrid({ items, folderHref }: { items: Item[]; folderHref: [
                 <div className="flex flex-col gap-1 p-3">
                   <div className="break-all text-sm font-semibold">{f.name}</div>
                   <div className="text-xs text-muted">
-                    Tasarlandı: {f.createdTime ? dateFmt.format(new Date(f.createdTime)) : "—"}
+                    Tasarlandı: {f.designed ? dateFmt.format(new Date(f.designed)) : "—"}
                   </div>
                   <div className="text-xs text-muted">
                     {[f.width && f.height ? `${f.width}×${f.height}` : "", sizeText(f.size)].filter(Boolean).join(" · ")}
@@ -112,6 +130,21 @@ export function DesignGrid({ items, folderHref }: { items: Item[]; folderHref: [
               </a>
             );
           })}
+        </div>
+      )}
+
+      {files.length > limit && (
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setLimit((n) => n + PAGE)}
+            className="h-11 cursor-pointer rounded-lg border border-line-strong bg-white px-5 text-sm font-semibold hover:border-accent"
+          >
+            Daha fazla göster (+{Math.min(PAGE, files.length - limit)})
+          </button>
+          <span className="text-sm text-muted">
+            {visible.length} / {files.length} dosya gösteriliyor
+          </span>
         </div>
       )}
     </>
