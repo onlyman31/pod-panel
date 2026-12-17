@@ -40,9 +40,9 @@ export default async function ShopsPage() {
       <section className="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4">
         {shops.map((shop) => (
           <article key={shop.id} className="flex flex-col gap-3.5 rounded-xl border border-line bg-white p-5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-[19px] font-bold">{shop.name}</h2>
-              <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">
+            <div className="flex flex-col items-start gap-1.5">
+              <h2 className="font-display text-[19px] font-bold break-all">{shop.name}</h2>
+              <span className="whitespace-nowrap rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">
                 Podbul · bağlantı Adım 2&apos;de
               </span>
             </div>
