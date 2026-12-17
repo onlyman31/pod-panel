@@ -214,7 +214,7 @@ export function CardsView({
         </button>
         {hidden > 0 && (
           <button type="button" onClick={showAll} className="cursor-pointer rounded-lg bg-[#fff6d6] px-2.5 py-1 font-semibold text-[#7a5200] hover:underline">
-            {hidden} kart gizli ({weakN} zayıf{redN && risk !== "all" ? `, ${redN} yüksek isim/logo riskli` : ""}) · hepsini göster
+            {hidden} kart gizli ({weakN} zayıf{redN > 0 && risk !== "all" ? `, ${redN} yüksek isim/logo riskli` : ""}) · hepsini göster
           </button>
         )}
         <span className="text-muted">
