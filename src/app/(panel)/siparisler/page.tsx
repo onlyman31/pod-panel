@@ -53,22 +53,51 @@ export default async function OrdersPage({ searchParams }: PageProps<"/siparisle
   const supabase = await createClient();
   const { data: conn } = await supabase.from("podbul_connections").select("owner_id").maybeSingle();
 
+  const storeParam = typeof sp.magaza === "string" ? sp.magaza : "";
+
   let errorText: string | null = null;
-  let result: Awaited<ReturnType<typeof listOrders>> | null = null;
+  let all: PodbulOrder[] = [];
+  let truncated = false;
 
   if (!conn) {
     errorText = "not_connected";
   } else {
     try {
-      result = await listOrders({ page: pageNum, pageSize: 25, status: validStatus || undefined });
+      // Podbul'da mağaza filtresi yok: son siparişleri topluca çekip mağazaya göre panelde ayırıyoruz
+      const MAX_PAGES = 5; // 5 x 100 = son 500 sipariş
+      const first = await listOrders({ page: 1, pageSize: 100, status: validStatus || undefined });
+      all = first.items ?? [];
+      const lastPage = Math.min(first.totalPages, MAX_PAGES);
+      if (lastPage > 1) {
+        const rest = await Promise.all(
+          Array.from({ length: lastPage - 1 }, (_, i) =>
+            listOrders({ page: i + 2, pageSize: 100, status: validStatus || undefined }),
+          ),
+        );
+        for (const r of rest) all = all.concat(r.items ?? []);
+      }
+      truncated = first.totalPages > MAX_PAGES;
     } catch (e) {
       errorText = e instanceof PodbulError ? e.message : "Siparişler alınamadı. Biraz sonra tekrar dene.";
     }
   }
 
-  let orders = result?.items ?? [];
+  // Mağaza listesi ve sayıları
+  const storeCounts = new Map<string, number>();
+  for (const o of all) {
+    const name = cleanStoreName(o.storeName);
+    storeCounts.set(name, (storeCounts.get(name) ?? 0) + 1);
+  }
+  const stores = [...storeCounts.entries()].sort((a, b) => b[1] - a[1]);
+  const validStore = storeCounts.has(storeParam) ? storeParam : "";
 
-  // Liste yanıtında kargo bilgisi boş gelebiliyor: kargodaki siparişlerin detayını ayrıca çek
+  const filtered = validStore ? all.filter((o) => cleanStoreName(o.storeName) === validStore) : all;
+  const PAGE_SIZE = 25;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const page = Math.min(pageNum, totalPages);
+  let orders = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+
+  // Liste yanıtında kargo bilgisi boş gelebiliyor: bu sayfadaki kargodaki siparişlerin detayını ayrıca çek
   const needDetail = orders.filter(
     (o) => (o.orderStatus === "Shipped" || o.orderStatus === "Delivered") && !(o.orderShipments ?? []).some((s) => s.trackingNumber),
   );
@@ -83,13 +112,19 @@ export default async function OrdersPage({ searchParams }: PageProps<"/siparisle
       return d && (d.orderShipments ?? []).length > 0 ? { ...o, orderShipments: d.orderShipments } : o;
     });
   }
-  const href = (p: number, s = validStatus) => {
+
+  const href = (p: number, s = validStatus, m = validStore) => {
     const q = new URLSearchParams();
     if (s) q.set("durum", s);
+    if (m) q.set("magaza", m);
     if (p > 1) q.set("sayfa", String(p));
     const qs = q.toString();
     return qs ? `/siparisler?${qs}` : "/siparisler";
   };
+
+  const chip = (on: boolean) =>
+    "flex h-11 items-center gap-2 rounded-lg border px-4 text-sm font-semibold " +
+    (on ? "border-accent bg-accent text-white" : "border-line-strong bg-white text-ink hover:border-accent");
 
   return (
     <>
@@ -111,7 +146,25 @@ export default async function OrdersPage({ searchParams }: PageProps<"/siparisle
         </div>
       ) : (
         <>
-          <nav aria-label="Durum filtresi" className="flex flex-wrap gap-2">
+          <nav aria-label="Mağaza filtresi" className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-sm font-semibold text-muted">Mağaza:</span>
+            <Link href={href(1, validStatus, "")} aria-current={!validStore ? "page" : undefined} className={chip(!validStore)}>
+              Tümü <span className="text-xs opacity-80">{all.length}</span>
+            </Link>
+            {stores.map(([name, count]) => (
+              <Link
+                key={name}
+                href={href(1, validStatus, name)}
+                aria-current={validStore === name ? "page" : undefined}
+                className={chip(validStore === name)}
+              >
+                {name} <span className="text-xs opacity-80">{count}</span>
+              </Link>
+            ))}
+          </nav>
+
+          <nav aria-label="Durum filtresi" className="flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-sm font-semibold text-muted">Durum:</span>
             {FILTERS.map((f) => {
               const on = f.value === validStatus;
               return (
@@ -119,10 +172,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/siparisle
                   key={f.value || "all"}
                   href={href(1, f.value)}
                   aria-current={on ? "page" : undefined}
-                  className={
-                    "flex h-11 items-center rounded-lg border px-4 text-sm font-semibold " +
-                    (on ? "border-accent bg-accent text-white" : "border-line-strong bg-white text-ink hover:border-accent")
-                  }
+                  className={chip(on)}
                 >
                   {f.label}
                 </Link>
@@ -211,18 +261,19 @@ export default async function OrdersPage({ searchParams }: PageProps<"/siparisle
             </div>
           )}
 
-          {result && result.totalPages > 1 && (
-            <nav aria-label="Sayfalar" className="flex items-center gap-3 text-sm">
-              {pageNum > 1 && (
-                <Link href={href(pageNum - 1)} className="flex h-11 items-center rounded-lg border border-line-strong bg-white px-4 font-semibold">
+          {!errorText && filtered.length > 0 && (
+            <nav aria-label="Sayfalar" className="flex flex-wrap items-center gap-3 text-sm">
+              {page > 1 && (
+                <Link href={href(page - 1)} className="flex h-11 items-center rounded-lg border border-line-strong bg-white px-4 font-semibold">
                   ← Önceki
                 </Link>
               )}
               <span className="text-muted">
-                Sayfa {result.page} / {result.totalPages} · toplam {result.totalCount} sipariş
+                Sayfa {page} / {totalPages} · {filtered.length} sipariş
+                {truncated && " (son 500 sipariş içinden)"}
               </span>
-              {pageNum < result.totalPages && (
-                <Link href={href(pageNum + 1)} className="flex h-11 items-center rounded-lg border border-line-strong bg-white px-4 font-semibold">
+              {page < totalPages && (
+                <Link href={href(page + 1)} className="flex h-11 items-center rounded-lg border border-line-strong bg-white px-4 font-semibold">
                   Sonraki →
                 </Link>
               )}
