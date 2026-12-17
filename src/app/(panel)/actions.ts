@@ -364,7 +364,7 @@ export async function refreshTrendCards(force = false): Promise<CardsResult> {
   const maxHeat = Math.max(1, ...topics.map((t) => t.heat));
   const perCat: Record<string, number> = {};
   const pick = topics.filter((t) => {
-    if (t.risk === "red" || fresh.has(t.key)) return false;
+    if (fresh.has(t.key)) return false;
     const cap = t.category === "politika" || t.category === "spor" ? 6 : 99;
     perCat[t.category] = (perCat[t.category] ?? 0) + 1;
     return perCat[t.category] <= cap;

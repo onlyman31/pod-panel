@@ -73,12 +73,12 @@ For each news/search topic you get (with real headlines from US outlets), produc
 - title_tr: the same headline in Turkish.
 - summary_tr: 2-4 Turkish sentences: what happened, why Americans care right now, and what kind of POD product/angle could sell (who would buy it, as a gift or for themselves). Be honest when it is a weak POD topic.
 - category: best fit.
-- pod_score: 1-10, how likely this sells as POD merch on Etsy within its lifespan WITHOUT infringing IP. Tragedies, deaths, crimes, lawsuits, dry politics/finance = 1-3. Generic, giftable, identity/hobby/holiday/humor/fandom-adjacent-but-generic angles score high.
+- pod_score: 1-10, how well IP-SAFE GENERIC designs INSPIRED by this topic could sell on Etsy within its lifespan. The topic itself may involve teams, brands, shows or celebrities — that is fine: judge the best generic angle that uses none of those names (the mood, the joke, the occasion, the fan feeling, the saying, the lifestyle). E.g. a team's comeback win -> generic "Game Day / comeback season" designs can still score 6-8. Only tragedies, deaths, crimes, lawsuits and dry politics/finance with no positive generic angle score 1-3.
 - demand: viral | yuksek (high) | orta (medium) | dusuk (low) — expected buyer interest.
-- ip_risk: yok | dusuk | orta | yuksek — risk that designs about this topic infringe trademarks/rights of publicity. Topics centered on a team, league, brand, franchise, celebrity or politician's name = yuksek or orta.
-- ip_note: one Turkish sentence: what to avoid and how to stay safe.
+- ip_risk: yok | dusuk | orta | yuksek — how many protected names/logos/characters are tied to this topic (= what the seller must NOT use). It does not lower pod_score; it only warns.
+- ip_note: one Turkish sentence: which exact names, logos, phrases must never appear, and the safe generic angle to use instead.
 - lifespan: cok_kisa (1-2 days) | birkac_gun (days) | birkac_hafta (weeks) | surekli (evergreen/recurring).
-- concepts: exactly 4 IP-safe design concepts. "en" = a precise English art-direction brief for an image model (layout, exact text in quotes in English, typography style, illustration subject, palette, vibe; generic subjects only). "tr" = Turkish translation so the seller understands it. Make the 4 concepts clearly different (typography-only, illustration+text, vintage/retro badge, humorous). If the topic is not merch-worthy, still give the best safe generic angle.
+- concepts: exactly 4 IP-safe design concepts. "en" = a precise English art-direction brief for an image model (layout, exact text in quotes in English, typography style, illustration subject, palette, vibe; generic subjects only). "tr" = Turkish translation so the seller understands it. Make the 4 concepts clearly different (typography-only, illustration+text, vintage/retro badge, humorous). Concepts must NEVER contain the protected names/logos of the topic; build them on the generic mood/joke/occasion instead. If the topic is weak, still give the best safe generic angle.
 
 IP RULES (mandatory for concepts): ${rules}`;
 

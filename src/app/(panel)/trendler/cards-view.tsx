@@ -46,10 +46,10 @@ const DEMAND: Record<string, { label: string; cls: string }> = {
   dusuk: { label: "Düşük talep", cls: "border-[#e3e6eb] text-muted" },
 };
 const RISK: Record<string, { label: string; cls: string }> = {
-  yok: { label: "Telif: yok", cls: "border-[#9fd9b4] bg-[#f1fbf4] text-[#1e7a46]" },
-  dusuk: { label: "Telif: düşük", cls: "border-[#9fd9b4] bg-[#f1fbf4] text-[#1e7a46]" },
-  orta: { label: "Telif: orta", cls: "border-[#f0d48a] bg-[#fffaeb] text-[#9a6700]" },
-  yuksek: { label: "Telif: yüksek", cls: "border-[#f3b8a5] bg-[#fff1ec] text-[#b3361b]" },
+  yok: { label: "İsim/logo riski: yok", cls: "border-[#9fd9b4] bg-[#f1fbf4] text-[#1e7a46]" },
+  dusuk: { label: "İsim/logo riski: düşük", cls: "border-[#9fd9b4] bg-[#f1fbf4] text-[#1e7a46]" },
+  orta: { label: "İsim/logo riski: orta", cls: "border-[#f0d48a] bg-[#fffaeb] text-[#9a6700]" },
+  yuksek: { label: "İsim/logo riski: yüksek", cls: "border-[#f3b8a5] bg-[#fff1ec] text-[#b3361b]" },
 };
 const LIFE: Record<string, string> = {
   cok_kisa: "Çok kısa",
@@ -94,7 +94,7 @@ export function CardsView({
   const router = useRouter();
   const [q, setQ] = useState("");
   const [cat, setCat] = useState("all");
-  const [risk, setRisk] = useState("safe");
+  const [risk, setRisk] = useState("all");
   const [life, setLife] = useState("all");
   const [sort, setSort] = useState("pod");
   const [hideWeak, setHideWeak] = useState(true);
@@ -185,9 +185,9 @@ export function CardsView({
           ))}
         </select>
         <select value={risk} onChange={(e) => setRisk(e.target.value)} className={sel} aria-label="Telif">
-          <option value="safe">Yüksek telifliler gizli</option>
-          <option value="clean">Sadece telifi yok/düşük</option>
-          <option value="all">Tüm telif durumları</option>
+          <option value="all">Tüm konular</option>
+          <option value="safe">İsim/logo riski yüksek olanlar gizli</option>
+          <option value="clean">Sadece isim/logo riski yok/düşük</option>
         </select>
         <select value={life} onChange={(e) => setLife(e.target.value)} className={sel} aria-label="Ömür">
           <option value="all">Tüm ömürler</option>
@@ -214,7 +214,7 @@ export function CardsView({
         </button>
         {hidden > 0 && (
           <button type="button" onClick={showAll} className="cursor-pointer rounded-lg bg-[#fff6d6] px-2.5 py-1 font-semibold text-[#7a5200] hover:underline">
-            {hidden} kart gizli ({weakN} zayıf, {redN} yüksek telifli) · hepsini göster
+            {hidden} kart gizli ({weakN} zayıf{redN && risk !== "all" ? `, ${redN} yüksek isim/logo riskli` : ""}) · hepsini göster
           </button>
         )}
         <span className="text-muted">
@@ -337,7 +337,7 @@ function DetailModal({ card: c, onClose, onGenerate }: { card: CardRow; onClose:
       <p className="text-sm leading-relaxed">{c.summary_tr}</p>
       {c.ip_note && (
         <p className="rounded-lg bg-[#fffaeb] px-3 py-2 text-sm text-[#7a5200]">
-          <strong>Telif notu:</strong> {c.ip_note}
+          <strong>Telifsiz kalmak için:</strong> {c.ip_note}
         </p>
       )}
       <div>
