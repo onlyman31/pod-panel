@@ -55,6 +55,34 @@ export async function deleteShop(shopId: string) {
   revalidatePath("/magazalar");
 }
 
+export async function savePodbulCredentials(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase } = await requireUser();
+  const apiKey = String(formData.get("api_key") ?? "").trim();
+  const apiSecret = String(formData.get("api_secret") ?? "").trim();
+  if (!apiKey || !apiSecret) return { error: "API key ve API secret'ı yaz." };
+
+  // Önce Podbul'da gerçekten çalışıyor mu dene; çalışmıyorsa kaydetme
+  const { podbulLogin, PodbulError } = await import("@/lib/podbul");
+  try {
+    await podbulLogin(apiKey, apiSecret);
+  } catch (e) {
+    if (e instanceof PodbulError && e.kind === "network") return { error: e.message };
+    return { error: "Podbul bu anahtarı kabul etmedi. API key ve secret'ı kontrol et." };
+  }
+
+  const { error } = await supabase.rpc("podbul_save_credentials", { p_api_key: apiKey, p_api_secret: apiSecret });
+  if (error) return { error: "Anahtar kaydedilemedi. Tekrar dene." };
+
+  revalidatePath("/", "layout");
+  return { error: null, ok: true };
+}
+
+export async function deletePodbulCredentials() {
+  const { supabase } = await requireUser();
+  await supabase.rpc("podbul_delete_credentials");
+  revalidatePath("/", "layout");
+}
+
 export async function updateCompanyName(_prev: FormState, formData: FormData): Promise<FormState> {
   const { supabase, user } = await requireUser();
   const companyName = String(formData.get("company_name") ?? "").trim();

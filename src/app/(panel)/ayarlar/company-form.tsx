@@ -9,7 +9,7 @@ export function CompanyForm({ defaultName }: { defaultName: string }) {
   const [state, action, pending] = useActionState(updateCompanyName, initial);
 
   return (
-    <form action={action} className="flex max-w-md flex-col gap-3 rounded-xl border border-line bg-white p-5">
+    <form action={action} className="flex flex-col gap-3">
       <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
         Şirket adı (menüde görünür)
         <input

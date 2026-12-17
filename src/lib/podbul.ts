@@ -1,0 +1,165 @@
+import "server-only";
+import { createClient } from "@/lib/supabase/server";
+
+// Podbul Public API — https://docs.podbul.com
+const BASE_URL = "https://publicapi.podbul.com/api/v1";
+
+type ApiResult<T> = { success: boolean; data: T | null; message: string | null; error: string | null };
+
+export type PodbulShipment = {
+  shipmentDate: string | null;
+  trackingNumber: string | null;
+  carrierCode: string | null;
+  serviceCode: string | null;
+  trackingUrl: string | null;
+};
+
+export type PodbulExpenseItem = {
+  sku: string | null;
+  productCost: number;
+  printingAreaCost: number;
+  quantity: number;
+  color: string | null;
+  size: string | null;
+  garmentName: string | null;
+  brand: string | null;
+  printArea: string | null;
+  mockupImageUrl: string | null;
+  options: { name: string | null; value: string | null }[] | null;
+};
+
+export type PodbulOrder = {
+  id: string;
+  podbulOrderId: string | null;
+  orderIdFromMarketPlace: string | null;
+  orderStatus: string | null;
+  marketPlace: string | null;
+  storeName: string | null;
+  orderCreatedDate: string | null;
+  totalPaid: number;
+  isFinilized: boolean;
+  expense: {
+    totalProductCost: number;
+    totalShipmentCost: number;
+    totalProductAndShipmentCost: number;
+    expenseItems: PodbulExpenseItem[] | null;
+  } | null;
+  orderShipments: PodbulShipment[] | null;
+};
+
+export type PodbulOrderPage = {
+  items: PodbulOrder[] | null;
+  page: number;
+  pageSize: number;
+  totalCount: number;
+  totalPages: number;
+};
+
+export class PodbulError extends Error {
+  constructor(
+    message: string,
+    public kind: "not_connected" | "auth" | "api" | "network",
+  ) {
+    super(message);
+  }
+}
+
+async function call<T>(path: string, init: RequestInit & { token?: string } = {}): Promise<T> {
+  const { token, headers, ...rest } = init;
+  let res: Response;
+  try {
+    res = await fetch(BASE_URL + path, {
+      ...rest,
+      headers: {
+        Accept: "application/json",
+        ...(rest.body ? { "Content-Type": "application/json" } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...headers,
+      },
+      cache: "no-store",
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch {
+    throw new PodbulError("Podbul'a ulaşılamadı. Biraz sonra tekrar dene.", "network");
+  }
+
+  let body: ApiResult<T> | null = null;
+  try {
+    body = (await res.json()) as ApiResult<T>;
+  } catch {
+    body = null;
+  }
+
+  if (res.status === 401 || res.status === 403) {
+    throw new PodbulError("Podbul anahtarı geçersiz ya da yetkisiz.", "auth");
+  }
+  if (!res.ok || !body || !body.success || body.data == null) {
+    const msg = body?.error || body?.message || `Podbul hata verdi (${res.status}).`;
+    throw new PodbulError(msg, "api");
+  }
+  return body.data;
+}
+
+/** Verilen anahtarla Podbul'a giriş yapmayı dener; başarılıysa token döner. */
+export async function podbulLogin(apiKey: string, apiSecret: string) {
+  return call<{ accessToken: string; expiresAtUtc: string }>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ apiKey, apiSecret }),
+  });
+}
+
+// Aynı sunucu örneği içinde token'ı kısa süre hatırla (kullanıcı başına)
+const tokenCache = new Map<string, { token: string; expiresAt: number }>();
+
+async function getToken(): Promise<string> {
+  const supabase = await createClient();
+  const { data: userData } = await supabase.auth.getUser();
+  const uid = userData.user?.id;
+  if (!uid) throw new PodbulError("Giriş yapılmamış.", "auth");
+
+  const cached = tokenCache.get(uid);
+  if (cached && cached.expiresAt - Date.now() > 60_000) return cached.token;
+
+  const { data, error } = await supabase.rpc("podbul_get_credentials");
+  const row = Array.isArray(data) ? data[0] : null;
+  if (error || !row?.api_key || !row?.api_secret) {
+    throw new PodbulError("Podbul bağlı değil. Ayarlar'dan API anahtarını gir.", "not_connected");
+  }
+
+  const login = await podbulLogin(row.api_key, row.api_secret);
+  const expiresAt = Date.parse(login.expiresAtUtc) || Date.now() + 10 * 60_000;
+  tokenCache.set(uid, { token: login.accessToken, expiresAt });
+  return login.accessToken;
+}
+
+export async function getWalletBalance(): Promise<number> {
+  const token = await getToken();
+  const data = await call<{ balance: number; processedDate: string | null }>("/wallet-preference", { token });
+  return data.balance;
+}
+
+export async function listOrders(opts: { page?: number; pageSize?: number; status?: string }) {
+  const token = await getToken();
+  const q = new URLSearchParams();
+  q.set("page", String(opts.page ?? 1));
+  q.set("pageSize", String(opts.pageSize ?? 25));
+  if (opts.status) q.set("status", opts.status);
+  return call<PodbulOrderPage>(`/orders?${q.toString()}`, { token });
+}
+
+export const STATUS_LABELS: Record<string, string> = {
+  Created: "Oluşturuldu",
+  PendingCompletion: "Tamamlanmayı bekliyor",
+  PendingPayment: "Ödeme bekliyor",
+  PaymentComplete: "Ödendi",
+  Preparing: "Hazırlanıyor",
+  InProduction: "Üretimde",
+  Shipped: "Kargoda",
+  Delivered: "Teslim edildi",
+  Canceled: "İptal",
+};
+
+export function statusLabel(s: string | null | undefined) {
+  if (!s) return "—";
+  return STATUS_LABELS[s] ?? s;
+}

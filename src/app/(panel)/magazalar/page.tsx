@@ -1,4 +1,6 @@
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
+import { getWalletBalance, PodbulError } from "@/lib/podbul";
 import { deleteShop, setOrderMode, updateDriveFolder } from "../actions";
 import { AddShopForm } from "./add-shop-form";
 
@@ -24,12 +26,50 @@ export default async function ShopsPage() {
 
   const shops = (data ?? []) as Shop[];
 
+  const { data: conn } = await supabase.from("podbul_connections").select("owner_id").maybeSingle();
+  const connected = !!conn;
+
+  let balanceText = "—";
+  let balanceNote: string | null = null;
+  if (connected) {
+    try {
+      const balance = await getWalletBalance();
+      balanceText = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(balance);
+    } catch (e) {
+      balanceNote = e instanceof PodbulError ? e.message : "Bakiye alınamadı.";
+    }
+  } else {
+    balanceNote = "Podbul bağlı değil — Ayarlar'dan bağla.";
+  }
+
   return (
     <>
       <header className="flex flex-col gap-1.5">
         <h1 className="font-display text-[30px] font-bold">Mağazalarım</h1>
         <p className="text-sm text-muted">Bu hesaba bağlı Podbul mağazaları ve sipariş modları</p>
       </header>
+
+      <section className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
+        <div className="rounded-xl border border-line bg-white p-[18px]">
+          <div className="text-[13px] text-muted">Podbul cüzdan bakiyesi</div>
+          <div className="mt-1.5 font-display text-[26px] font-bold">{balanceText}</div>
+          {balanceNote && (
+            <div className="mt-1 text-xs text-muted">
+              {connected ? balanceNote : <Link href="/ayarlar" className="text-accent underline">{balanceNote}</Link>}
+            </div>
+          )}
+        </div>
+        <div className="rounded-xl border border-line bg-white p-[18px]">
+          <div className="text-[13px] text-muted">Podbul bağlantısı</div>
+          <div className={"mt-1.5 font-display text-[26px] font-bold " + (connected ? "text-ok" : "text-muted")}>
+            {connected ? "Bağlı" : "Bağlı değil"}
+          </div>
+        </div>
+        <div className="rounded-xl border border-line bg-white p-[18px]">
+          <div className="text-[13px] text-muted">Mağaza sayısı</div>
+          <div className="mt-1.5 font-display text-[26px] font-bold">{shops.length}</div>
+        </div>
+      </section>
 
       {error && (
         <p role="alert" className="rounded-lg bg-warn-bg px-3 py-2 text-sm font-semibold text-warn">
@@ -42,9 +82,15 @@ export default async function ShopsPage() {
           <article key={shop.id} className="flex flex-col gap-3.5 rounded-xl border border-line bg-white p-5">
             <div className="flex flex-col items-start gap-1.5">
               <h2 className="font-display text-[19px] font-bold break-all">{shop.name}</h2>
-              <span className="whitespace-nowrap rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">
-                Podbul · bağlantı Adım 2&apos;de
-              </span>
+              {connected ? (
+                <span className="whitespace-nowrap rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">
+                  Podbul bağlı
+                </span>
+              ) : (
+                <span className="whitespace-nowrap rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">
+                  Podbul bağlı değil
+                </span>
+              )}
             </div>
 
             <form action={updateDriveFolder.bind(null, shop.id)} className="flex flex-col gap-1.5">
