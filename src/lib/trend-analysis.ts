@@ -93,13 +93,13 @@ export const TEAM_NAMES: { term: string; note: string }[] = [
 
 const STOP = new Set(
   `a an the and or but of to in on at for with from by as is are was were be been being it its this that these those
-  he she they we you i his her their our your my me him them us not no yes new more most over after before into than
+  he she they we you i his her their our your my me him them us not no yes more most over after before into than
   about up down out off just how why what when where who whom which will would can could should may might must do does
   did has have had says said say report reports watch live video photos update updates breaking news today tonight
   week year day days time first last top best man woman men women people says amid after during inside near via vs
   here there all some any every one two three four five six seven eight nine ten get gets got make makes made take
   takes took see sees seen show shows know knows need needs want wants back again still even now then also only very
-  mr mrs ms dr jr sr st us u.s. uk america american americans state states city county home house former official
+  mr mrs ms dr jr sr st us u.s. uk america american americans states home former official
   officials police team game games season fans fan star stars family dies dead death killed police judge
   january february march april may june july august september october november december monday tuesday wednesday
   thursday friday saturday sunday`.split(/\s+/),
@@ -121,7 +121,7 @@ const GENERIC = new Set(
 );
 const GENERIC_PHRASES = [
   "new york", "new jersey", "new mexico", "north carolina", "south carolina", "north dakota", "south dakota",
-  "west virginia", "rhode island", "new york city", "los angeles", "san francisco", "north korea", "white house",
+  "west virginia", "rhode island", "new york city", "york city", "york", "new", "house", "los angeles", "san francisco", "north korea", "white house",
   "supreme court", "live updates", "the latest", "president trump", "trump administration", "united states",
   "u.s", "us", "senate republicans", "house republicans", "house democrats", "senate democrats",
 ];
@@ -267,7 +267,8 @@ export function buildTopics(rows: TrendRow[], custom: IpTerm[], windowHours = 24
 
   const topics: Topic[] = [];
   for (const [key, a] of acc) {
-    const minSources = a.isSearch ? 1 : 3;
+    // Tek kelimelik haber konusu daha çok kaynak ister (Million, Kids gibi gürültüyü eler)
+    const minSources = a.isSearch ? 1 : key.includes(" ") ? 3 : 4;
     if (a.sources.size < minSources) continue;
     if (!a.isSearch && isGeneric(key)) continue;
     const label = [...a.labels.entries()].sort((x, y) => y[1] - x[1])[0][0];
