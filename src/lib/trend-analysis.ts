@@ -100,10 +100,32 @@ const STOP = new Set(
   here there all some any every one two three four five six seven eight nine ten get gets got make makes made take
   takes took see sees seen show shows know knows need needs want wants back again still even now then also only very
   mr mrs ms dr jr sr st us u.s. uk america american americans state states city county home house former official
-  officials police team game games season fans fan star stars family dies dead death killed police judge court
+  officials police team game games season fans fan star stars family dies dead death killed police judge
   january february march april may june july august september october november december monday tuesday wednesday
   thursday friday saturday sunday`.split(/\s+/),
 );
+
+/** Tek başına konu olmayan genel yer/kurum adları (haberlerin çoğunda geçer, trend değildir) */
+const GENERIC = new Set(
+  `alabama alaska arizona arkansas california colorado connecticut delaware florida georgia hawaii idaho illinois indiana
+  iowa kansas kentucky louisiana maine maryland massachusetts michigan minnesota mississippi missouri montana nebraska
+  nevada ohio oklahoma oregon pennsylvania tennessee texas utah vermont virginia washington wisconsin wyoming
+  chicago houston miami boston seattle atlanta dallas
+  china chinese russia russian ukraine ukrainian iran israel israeli gaza canada mexico europe european india japan
+  korea venezuela germany france britain british uk australia
+  senate house congress pentagon democrats republicans gop democratic republican
+  fbi cia doj ice dhs irs fda cdc nasa administration government federal president supreme
+  opinion analysis exclusive breaking`
+    .split(/\s+/)
+    .filter(Boolean),
+);
+const GENERIC_PHRASES = [
+  "new york", "new jersey", "new mexico", "north carolina", "south carolina", "north dakota", "south dakota",
+  "west virginia", "rhode island", "new york city", "los angeles", "san francisco", "north korea", "white house",
+  "supreme court", "live updates", "the latest", "president trump", "trump administration", "united states",
+  "u.s", "us", "senate republicans", "house republicans", "house democrats", "senate democrats",
+];
+const isGeneric = (key: string) => GENERIC.has(key) || GENERIC_PHRASES.includes(key);
 
 const PERSONISH_OK = new Set([
   "christmas", "new", "year", "eve", "day", "thanksgiving", "halloween", "easter", "valentine", "valentine's",
@@ -149,7 +171,7 @@ export function phrases(title: string): string[] {
     } else flush();
   });
   flush();
-  return out.map((p) => p.replace(/[.,]+$/, "")).filter(Boolean);
+  return out.map((p) => p.replace(/^['"‘]+|['"’.,]+$/g, "")).filter((p) => p.length >= 3);
 }
 
 function matchTerms(text: string, terms: { term: string; note: string; level?: "red" | "orange" }[]) {
@@ -247,6 +269,7 @@ export function buildTopics(rows: TrendRow[], custom: IpTerm[], windowHours = 24
   for (const [key, a] of acc) {
     const minSources = a.isSearch ? 1 : 3;
     if (a.sources.size < minSources) continue;
+    if (!a.isSearch && isGeneric(key)) continue;
     const label = [...a.labels.entries()].sort((x, y) => y[1] - x[1])[0][0];
     const category = Object.entries(a.cats).sort((x, y) => y[1] - x[1])[0]?.[0] ?? "gundem";
     const text = [label, ...a.heads.map((h) => h.title)].join(" ");
