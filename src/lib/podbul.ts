@@ -147,7 +147,37 @@ export async function listOrders(opts: { page?: number; pageSize?: number; statu
   return call<PodbulOrderPage>(`/orders?${q.toString()}`, { token });
 }
 
+export async function getOrder(id: string) {
+  const token = await getToken();
+  return call<PodbulOrder>(`/orders/${encodeURIComponent(id)}`, { token });
+}
+
+/** "PodbulSahinKayaStudio(1561)" -> "SahinKayaStudio" */
+export function cleanStoreName(name: string | null | undefined) {
+  if (!name) return "—";
+  return name.replace(/^Podbul(?=[A-Z])/, "").replace(/\(\d+\)$/, "").trim() || name;
+}
+
+const PERSONAL_RE = /personal|name|text|photo|date|location|initial|message|year|yaz|isim/i;
+
+/** Etsy seçeneklerini ikiye ayırır: normal varyasyonlar (renk/beden) ve gerçek kişiselleştirme */
+export function splitOptions(o: PodbulOrder) {
+  const opts = (o.expense?.expenseItems ?? []).flatMap((it) => it.options ?? []).filter((x) => x.value);
+  const personal: string[] = [];
+  const variant: string[] = [];
+  for (const x of opts) {
+    const name = x.name ?? "";
+    const line = `${name || "Not"}: ${x.value}`;
+    const isVariantName = /^(size|color|colour|style|shape|finish|material|beden|renk)\b/i.test(name);
+    const isPersonal = PERSONAL_RE.test(name) || (!isVariantName && PERSONAL_RE.test(x.value ?? ""));
+    if (isPersonal) personal.push(line);
+    else variant.push(line);
+  }
+  return { personal, variant };
+}
+
 export const STATUS_LABELS: Record<string, string> = {
+  ExternalOrder: "Harici sipariş",
   Created: "Oluşturuldu",
   PendingCompletion: "Tamamlanmayı bekliyor",
   PendingPayment: "Ödeme bekliyor",

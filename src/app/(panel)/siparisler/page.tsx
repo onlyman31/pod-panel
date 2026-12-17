@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import { listOrders, PodbulError, statusLabel, type PodbulOrder } from "@/lib/podbul";
+import { cleanStoreName, getOrder, listOrders, PodbulError, splitOptions, statusLabel, type PodbulOrder } from "@/lib/podbul";
 
 const FILTERS: { value: string; label: string }[] = [
   { value: "", label: "Tümü" },
@@ -43,10 +43,6 @@ function itemsText(o: PodbulOrder) {
     .join(" / ");
 }
 
-function personalization(o: PodbulOrder) {
-  const opts = (o.expense?.expenseItems ?? []).flatMap((it) => it.options ?? []).filter((x) => x.value);
-  return opts.map((x) => `${x.name ?? "Not"}: ${x.value}`).join(", ");
-}
 
 export default async function OrdersPage({ searchParams }: PageProps<"/siparisler">) {
   const sp = await searchParams;
@@ -70,7 +66,23 @@ export default async function OrdersPage({ searchParams }: PageProps<"/siparisle
     }
   }
 
-  const orders = result?.items ?? [];
+  let orders = result?.items ?? [];
+
+  // Liste yanıtında kargo bilgisi boş gelebiliyor: kargodaki siparişlerin detayını ayrıca çek
+  const needDetail = orders.filter(
+    (o) => (o.orderStatus === "Shipped" || o.orderStatus === "Delivered") && !(o.orderShipments ?? []).some((s) => s.trackingNumber),
+  );
+  if (needDetail.length > 0) {
+    const details = await Promise.allSettled(needDetail.map((o) => getOrder(o.id)));
+    const byId = new Map<string, PodbulOrder>();
+    details.forEach((d, i) => {
+      if (d.status === "fulfilled" && d.value) byId.set(needDetail[i].id, d.value);
+    });
+    orders = orders.map((o) => {
+      const d = byId.get(o.id);
+      return d && (d.orderShipments ?? []).length > 0 ? { ...o, orderShipments: d.orderShipments } : o;
+    });
+  }
   const href = (p: number, s = validStatus) => {
     const q = new URLSearchParams();
     if (s) q.set("durum", s);
@@ -141,7 +153,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/siparisle
                 <tbody>
                   {orders.map((o) => {
                     const ship = (o.orderShipments ?? []).find((s) => s.trackingNumber);
-                    const pers = personalization(o);
+                    const { personal, variant } = splitOptions(o);
                     const cost = o.expense?.totalProductAndShipmentCost ?? o.totalPaid ?? 0;
                     return (
                       <tr key={o.id} className="border-b border-line align-top last:border-0">
@@ -151,13 +163,16 @@ export default async function OrdersPage({ searchParams }: PageProps<"/siparisle
                             <div className="text-xs text-muted">Podbul: {o.podbulOrderId}</div>
                           )}
                         </td>
-                        <td className="px-4 py-3">{o.storeName || "—"}</td>
+                        <td className="px-4 py-3">{cleanStoreName(o.storeName)}</td>
                         <td className="whitespace-nowrap px-4 py-3">
                           {o.orderCreatedDate ? dateFmt.format(new Date(o.orderCreatedDate)) : "—"}
                         </td>
                         <td className="px-4 py-3">
                           <div>{itemsText(o)}</div>
-                          {pers && <div className="mt-1 text-xs font-semibold text-warn">Kişiselleştirme: {pers}</div>}
+                          {variant.length > 0 && <div className="mt-1 text-xs text-muted">{variant.join(", ")}</div>}
+                          {personal.length > 0 && (
+                            <div className="mt-1 text-xs font-semibold text-warn">Kişiselleştirme: {personal.join(", ")}</div>
+                          )}
                         </td>
                         <td className="px-4 py-3">
                           <span
