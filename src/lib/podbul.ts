@@ -111,11 +111,17 @@ export async function podbulLogin(apiKey: string, apiSecret: string) {
 // Aynı sunucu örneği içinde token'ı kısa süre hatırla (kullanıcı başına)
 const tokenCache = new Map<string, { token: string; expiresAt: number }>();
 
-async function getToken(): Promise<string> {
+async function currentUid(): Promise<string> {
   const supabase = await createClient();
   const { data: userData } = await supabase.auth.getUser();
   const uid = userData.user?.id;
   if (!uid) throw new PodbulError("Giriş yapılmamış.", "auth");
+  return uid;
+}
+
+async function getToken(): Promise<string> {
+  const supabase = await createClient();
+  const uid = await currentUid();
 
   const cached = tokenCache.get(uid);
   if (cached && cached.expiresAt - Date.now() > 60_000) return cached.token;
@@ -145,6 +151,32 @@ export async function listOrders(opts: { page?: number; pageSize?: number; statu
   q.set("pageSize", String(opts.pageSize ?? 25));
   if (opts.status) q.set("status", opts.status);
   return call<PodbulOrderPage>(`/orders?${q.toString()}`, { token });
+}
+
+// Son siparişleri kullanıcı başına kısa süre hafızada tut: filtreler Podbul'a gitmeden çalışsın
+const ORDERS_TTL_MS = 60_000;
+const MAX_PAGES = 5; // 5 x 100 = son 500 sipariş
+const ordersCache = new Map<string, { at: number; items: PodbulOrder[]; truncated: boolean }>();
+
+export async function getRecentOrders(opts: { force?: boolean } = {}) {
+  const uid = await currentUid();
+  const hit = ordersCache.get(uid);
+  if (!opts.force && hit && Date.now() - hit.at < ORDERS_TTL_MS) {
+    return { items: hit.items, truncated: hit.truncated, fetchedAt: hit.at };
+  }
+
+  const first = await listOrders({ page: 1, pageSize: 100 });
+  let items = first.items ?? [];
+  const lastPage = Math.min(first.totalPages, MAX_PAGES);
+  if (lastPage > 1) {
+    const rest = await Promise.all(
+      Array.from({ length: lastPage - 1 }, (_, i) => listOrders({ page: i + 2, pageSize: 100 })),
+    );
+    for (const r of rest) items = items.concat(r.items ?? []);
+  }
+  const entry = { at: Date.now(), items, truncated: first.totalPages > MAX_PAGES };
+  ordersCache.set(uid, entry);
+  return { items: entry.items, truncated: entry.truncated, fetchedAt: entry.at };
 }
 
 export async function getOrder(id: string) {
