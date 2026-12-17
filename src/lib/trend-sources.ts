@@ -40,7 +40,6 @@ export const FEEDS: Feed[] = [
   { source: "New York Times", category: "eglence", url: "https://rss.nytimes.com/services/xml/rss/nyt/Arts.xml" },
   { source: "Washington Post", category: "gundem", url: "https://feeds.washingtonpost.com/rss/national" },
   { source: "Washington Post", category: "politika", url: "https://feeds.washingtonpost.com/rss/politics" },
-  { source: "Newsweek", category: "gundem", url: "https://www.newsweek.com/rss" },
   { source: "Axios", category: "gundem", url: "https://api.axios.com/feed/" },
   { source: "Politico", category: "politika", url: "https://rss.politico.com/politics-news.xml" },
   { source: "The Hill", category: "politika", url: "https://thehill.com/homenews/feed/" },
@@ -55,9 +54,6 @@ export const FEEDS: Feed[] = [
   { source: "Variety", category: "eglence", url: "https://variety.com/feed/" },
   { source: "E! News", category: "eglence", url: "https://www.eonline.com/syndication/feeds/rssfeeds/topstories.xml" },
   { source: "TMZ", category: "eglence", url: "https://www.tmz.com/rss.xml" },
-  // Sosyal
-  { source: "Reddit", category: "gundem", url: "https://www.reddit.com/r/popular/.rss", kind: "social" },
-  { source: "Reddit", category: "eglence", url: "https://old.reddit.com/r/funny/top/.rss?t=day", kind: "social" },
 ];
 
 export type ScanItem = {

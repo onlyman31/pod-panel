@@ -91,7 +91,7 @@ export default async function TrendsPage({ searchParams }: PageProps<"/trendler"
         <div className="flex flex-col gap-1.5">
           <h1 className="font-display text-[30px] font-bold">Trend Raporu</h1>
           <p className="max-w-3xl text-sm leading-relaxed text-muted">
-            ABD haber siteleri, Google aramaları ve Reddit saatte bir taranır. Bir konuyu ne kadar çok kaynak yazıyorsa o kadar
+            ABD haber siteleri ve Google aramaları saatte bir taranır. Bir konuyu ne kadar çok kaynak yazıyorsa o kadar
             sıcaktır. Her konunun telif riski ve tişörte uygunluğu işaretlenir; Etsy rekabetine eRank linkinden bak.
           </p>
         </div>
