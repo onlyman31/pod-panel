@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getWalletBalance, PodbulError } from "@/lib/podbul";
-import { deleteShop, updateDriveFolder } from "../actions";
+import { deleteShop } from "../actions";
+import { FolderForm } from "./folder-form";
 import { AddShopForm } from "./add-shop-form";
 
 type Shop = {
@@ -12,10 +13,6 @@ type Shop = {
   order_mode: "auto" | "manual";
   created_at: string;
 };
-
-const pill = (on: boolean) =>
-  "h-11 cursor-pointer rounded-lg px-4 text-sm font-semibold border " +
-  (on ? "border-accent bg-accent text-white" : "border-line-strong bg-white text-ink hover:border-accent");
 
 export default async function ShopsPage() {
   const supabase = await createClient();
@@ -93,23 +90,7 @@ export default async function ShopsPage() {
               )}
             </div>
 
-            <form action={updateDriveFolder.bind(null, shop.id)} className="flex flex-col gap-1.5">
-              <label className="text-[13px] font-semibold" htmlFor={`drive-${shop.id}`}>
-                Drive klasörü
-              </label>
-              <div className="flex gap-2">
-                <input
-                  id={`drive-${shop.id}`}
-                  name="drive_folder"
-                  defaultValue={shop.drive_folder}
-                  placeholder="Örn. Mağazadakiler / Mağazadaki Tasarımlar"
-                  className="h-11 min-w-0 flex-1 rounded-lg border border-line-strong px-3 text-sm outline-none focus:border-accent"
-                />
-                <button type="submit" className={pill(false)}>
-                  Kaydet
-                </button>
-              </div>
-            </form>
+            <FolderForm shopId={shop.id} defaultValue={shop.drive_folder} />
 
             <p className="text-xs leading-relaxed text-muted">
               Siparişler manuel: eşlemeyi Podbul&apos;da sen yaparsın, panel hangi eşlemeyi seçeceğini gösterir.

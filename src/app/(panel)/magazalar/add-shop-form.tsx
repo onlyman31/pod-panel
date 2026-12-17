@@ -31,10 +31,10 @@ export function AddShopForm() {
         />
       </label>
       <label className="flex flex-col gap-1.5 text-[13px] font-semibold">
-        Drive klasörü (isteğe bağlı)
+        Drive klasör linki (isteğe bağlı)
         <input
           name="drive_folder"
-          placeholder="Örn. Mağazadakiler / Mağazadaki Tasarımlar"
+          placeholder="https://drive.google.com/drive/folders/…"
           className="h-11 rounded-lg border border-line-strong bg-white px-3 text-sm font-normal outline-none focus:border-accent"
         />
       </label>

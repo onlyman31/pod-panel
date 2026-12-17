@@ -171,3 +171,59 @@ export async function payOrder(
     return { ok: false, error: e instanceof PodbulError ? e.message : "Ödeme yapılamadı." };
   }
 }
+
+export async function saveDriveKey(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase } = await requireUser();
+  const json = String(formData.get("key_json") ?? "").trim();
+  if (!json) return { error: "Anahtar dosyasının içeriğini yapıştır." };
+  if (json.length > 10000) return { error: "Metin çok uzun; sadece JSON dosyasının içeriğini yapıştır." };
+
+  const { testServiceKey, DriveError } = await import("@/lib/drive");
+  let email: string;
+  try {
+    email = await testServiceKey(json);
+  } catch (e) {
+    return { error: e instanceof DriveError ? e.message : "Anahtar doğrulanamadı." };
+  }
+
+  const { error } = await supabase.rpc("drive_save_key", { p_key_json: json, p_client_email: email });
+  if (error) return { error: "Anahtar kaydedilemedi. Tekrar dene." };
+  revalidatePath("/", "layout");
+  return { error: null, ok: true };
+}
+
+export async function deleteDriveKey() {
+  const { supabase } = await requireUser();
+  await supabase.rpc("drive_delete_key");
+  revalidatePath("/", "layout");
+}
+
+export async function saveShopFolder(shopId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase } = await requireUser();
+  const input = String(formData.get("drive_folder") ?? "").trim();
+  if (!input) {
+    await supabase.from("shops").update({ drive_folder: "" }).eq("id", shopId);
+    revalidatePath("/magazalar");
+    return { error: null, ok: true };
+  }
+  const { folderIdFrom, getFolder, DriveError } = await import("@/lib/drive");
+  const id = folderIdFrom(input);
+  if (!id) return { error: "Bu bir Drive klasör linki değil. Klasörü Drive'da açıp adres çubuğundaki linki yapıştır." };
+
+  const { data: conn } = await supabase.from("drive_connections").select("client_email").maybeSingle();
+  if (conn) {
+    try {
+      await getFolder(id);
+    } catch (e) {
+      if (e instanceof DriveError && e.kind === "not_found") {
+        return { error: `Panel bu klasörü göremiyor. Klasörü ${conn.client_email} adresiyle "Görüntüleyen" olarak paylaş.` };
+      }
+      return { error: e instanceof DriveError ? e.message : "Klasör kontrol edilemedi." };
+    }
+  }
+
+  await supabase.from("shops").update({ drive_folder: `https://drive.google.com/drive/folders/${id}` }).eq("id", shopId);
+  revalidatePath("/magazalar");
+  revalidatePath("/tasarimlar");
+  return { error: null, ok: true };
+}
