@@ -9,6 +9,7 @@ const items = [
   { href: "/eslemeler", label: "Eşleme rehberi" },
   { href: "/trendler", label: "Trend Raporu" },
   { href: "/tasarimlar", label: "Tasarımlar (Drive)" },
+  { href: "/mockuplar", label: "Mockup şablonları" },
   { href: "/ayarlar", label: "Ayarlar" },
 ];
 

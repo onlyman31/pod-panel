@@ -17,6 +17,7 @@ export type DesignItem = {
   view: string | null;
   download: string | null;
   createdAt: string;
+  mockups: { name: string; view: string | null; download: string | null }[];
   printStatus: "none" | "clean" | "upscaled" | "ready";
   cleanView: string | null;
   cleanDownload: string | null;
@@ -29,6 +30,7 @@ export type DesignItem = {
     classicScale?: number;
     drive?: string;
     driveLink?: string | null;
+    mockupDrive?: string;
     upscayl?: { source?: string; finalScale?: number };
   };
 };
@@ -59,6 +61,27 @@ export function DesignTile({ d }: { d: DesignItem }) {
   const [compare, setCompare] = useState(false);
   const [shirt, setShirt] = useState(SHIRTS[0].hex);
   const router = useRouter();
+  const [mk, setMk] = useState<"idle" | "run">("idle");
+  const [mkMsg, setMkMsg] = useState<string | null>(null);
+  const [gallery, setGallery] = useState(false);
+
+  const makeMockups = async () => {
+    setMk("run");
+    setMkMsg(null);
+    try {
+      const res = await fetch("/api/designs/mockups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: d.id }) });
+      const r = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; made?: number; total?: number; failed?: { name: string; error?: string }[] } | null;
+      if (!r?.ok) setMkMsg(r?.error ?? "Mockup yapılamadı.");
+      else {
+        setMkMsg(r.failed?.length ? `${r.made}/${r.total} mockup yapıldı · olmayan: ${r.failed.map((f) => f.name).join(", ")}` : null);
+        router.refresh();
+        setGallery(true);
+      }
+    } catch {
+      setMkMsg("Bağlantı koptu, tekrar dene.");
+    }
+    setMk("idle");
+  };
 
   const prepare = async () => {
     setPrep("run");
@@ -161,6 +184,24 @@ export function DesignTile({ d }: { d: DesignItem }) {
               {d.printStatus === "ready" ? "✅ Baskıya hazır · gör" : "⏳ Upscayl bekliyor · önce/sonra"}
             </button>
           )}
+          {d.printStatus === "ready" && (
+            <div className="flex gap-1">
+              <button
+                type="button"
+                disabled={mk === "run"}
+                onClick={d.mockups.length ? () => setGallery(true) : makeMockups}
+                className="h-8 flex-1 cursor-pointer rounded-md bg-accent text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60"
+              >
+                {mk === "run" ? "Mockuplar yapılıyor… (~1 dk)" : d.mockups.length ? `🖼 Mockuplar (${d.mockups.length})` : "🖼 Mockup üret"}
+              </button>
+              {d.mockups.length > 0 && mk !== "run" && (
+                <button type="button" onClick={makeMockups} title="Yeniden üret" className="h-8 cursor-pointer rounded-md border border-line-strong px-2 text-xs hover:border-ink">
+                  ↻
+                </button>
+              )}
+            </div>
+          )}
+          {mkMsg && <span className="text-[10px] font-semibold text-warn">{mkMsg}</span>}
           {prepErr && <span className="text-[10px] font-semibold text-warn">{prepErr}</span>}
         </div>
       )}
@@ -232,6 +273,42 @@ export function DesignTile({ d }: { d: DesignItem }) {
                 ? "Baskı dosyası Upscayl'ın yapay zekâ büyütmesiyle yapıldı ve Drive'da Baskı Dosyaları / mağaza klasöründe."
                 : `4200×4800 dosyası şimdilik klasik büyütmeyle (${d.report.classicScale ?? "?"}×). Upscayl'da büyütüp "Büyütülenleri tamamla"ya basınca keskin hali gelir.`}
             </p>
+          </div>
+        </div>
+      )}
+      {gallery && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4 pt-8" onMouseDown={(e) => e.target === e.currentTarget && setGallery(false)}>
+          <div className="flex w-full max-w-6xl flex-col gap-3 rounded-2xl bg-white p-5 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-lg font-bold">Mockuplar · {d.mockups.length} görsel</h2>
+                <p className="text-xs text-muted">İlk görsel kapak. {d.report.mockupDrive ? `Drive: ${d.report.mockupDrive}.` : ""}</p>
+              </div>
+              <button type="button" onClick={() => setGallery(false)} className="cursor-pointer px-2 text-xl text-muted" aria-label="Kapat">×</button>
+            </div>
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
+              {d.mockups.map((m, i) => (
+                <li key={m.name} className="flex flex-col gap-1">
+                  {m.view && (
+                    <a href={m.view} target="_blank" rel="noreferrer">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={m.view} alt={m.name} loading="lazy" className="aspect-square w-full rounded-lg object-cover" />
+                    </a>
+                  )}
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-muted">
+                      {i === 0 ? "★ Kapak · " : ""}
+                      {m.name}
+                    </span>
+                    {m.download && (
+                      <a href={m.download} className="font-semibold text-accent">
+                        ⬇ İndir
+                      </a>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
         </div>
       )}

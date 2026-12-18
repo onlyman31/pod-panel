@@ -1,0 +1,167 @@
+import { NextResponse, type NextRequest } from "next/server";
+import sharp from "sharp";
+import { createClient } from "@/lib/supabase/server";
+import { accessToken, createFolder, deleteFile, uploadFile } from "@/lib/drive-oauth";
+
+export const maxDuration = 300;
+
+const COLOR_SLUG = (s: string) => s.replace(/[^A-Za-z0-9]+/g, "") || "x";
+const safeName = (s: string) => s.replace(/[^A-Za-z0-9]+/g, "") || "Genel";
+
+type Tpl = { id: string; name: string; color: string; kind: string; storage_path: string; cfg: unknown; sort: number };
+
+/** Baskıya hazır tasarımı, Mockup Studio motoruyla tüm şablonlara yerleştirir */
+export async function POST(req: NextRequest) {
+  const supabase = await createClient();
+  const { data: u } = await supabase.auth.getUser();
+  if (!u.user) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
+  const uid = u.user.id;
+  const { data: sess } = await supabase.auth.getSession();
+  const jwt = sess.session?.access_token;
+  if (!jwt) return NextResponse.json({ ok: false, error: "Oturum bulunamadı, sayfayı yenile." }, { status: 401 });
+
+  const body = (await req.json().catch(() => null)) as { id?: string } | null;
+  const id = String(body?.id ?? "");
+  const { data: d } = await supabase
+    .from("designs")
+    .select("id, product_type, shop_id, print_path, print_status, prep_report")
+    .eq("id", id)
+    .maybeSingle();
+  if (!d || !d.print_path || d.print_status !== "ready")
+    return NextResponse.json({ ok: false, error: "Önce baskı dosyası hazır olmalı (Upscayl + Büyütülenleri tamamla)." });
+
+  const { data: tplRows } = await supabase
+    .from("mockup_templates")
+    .select("id, name, color, kind, storage_path, cfg, sort")
+    .eq("product", d.product_type)
+    .eq("enabled", true)
+    .order("sort", { ascending: true })
+    .order("name", { ascending: true });
+  const tpls = (tplRows ?? []) as Tpl[];
+  if (!tpls.length) return NextResponse.json({ ok: false, error: "Bu ürün için mockup şablonu yok. Mockuplar sayfasından ekle." });
+
+  // Motor için küçültülmüş tasarım (4200×4800 → 2100×2400, aynı yerleşim)
+  const mockPath = `${uid}/${d.id}-mock.png`;
+  {
+    const { data: f, error } = await supabase.storage.from("designs").download(d.print_path as string);
+    if (error || !f) return NextResponse.json({ ok: false, error: "Baskı dosyası okunamadı." });
+    const small = await sharp(Buffer.from(await f.arrayBuffer())).resize(2100, 2400, { kernel: "lanczos3" }).png({ compressionLevel: 6 }).toBuffer();
+    const up = await supabase.storage.from("designs").upload(mockPath, small, { contentType: "image/png", upsert: true });
+    if (up.error) return NextResponse.json({ ok: false, error: "Tasarım hazırlanamadı." });
+  }
+  const { data: ds } = await supabase.storage.from("designs").createSignedUrl(mockPath, 900);
+  const { data: ts } = await supabase.storage.from("mockups").createSignedUrls(tpls.map((t) => t.storage_path), 900);
+  const tUrl = new Map((ts ?? []).map((x) => [x.path, x.signedUrl]));
+  if (!ds?.signedUrl) return NextResponse.json({ ok: false, error: "Dosya adresi alınamadı." });
+
+  // Drive: POD Panel / Mockuplar / <Mağaza> / <Mağaza-id8>
+  let shop = "Genel";
+  if (d.shop_id) {
+    const { data: s } = await supabase.from("shops").select("name").eq("id", d.shop_id).maybeSingle();
+    if (s?.name) shop = s.name as string;
+  }
+  let driveFolder: string | null = null;
+  let driveToken: string | null = null;
+  let driveNote = "Drive bağlı değil";
+  const { data: dw } = await supabase.from("drive_oauth").select("root_folder_id, shop_folders").maybeSingle();
+  if (dw?.root_folder_id) {
+    try {
+      driveToken = await accessToken();
+      const folders = (dw.shop_folders as Record<string, string>) ?? {};
+      let root = folders["mockups"];
+      if (!root) {
+        root = await createFolder(driveToken, "Mockuplar", dw.root_folder_id as string);
+        await supabase.rpc("drive_oauth_set_shop_folder", { p_shop: "mockups", p_folder: root });
+      }
+      let shopF = folders["mockups:" + shop];
+      if (!shopF) {
+        shopF = await createFolder(driveToken, shop, root);
+        await supabase.rpc("drive_oauth_set_shop_folder", { p_shop: "mockups:" + shop, p_folder: shopF });
+      }
+      const prev = (d.prep_report as { mockupFolder?: string } | null)?.mockupFolder;
+      driveFolder = prev ?? (await createFolder(driveToken, `${safeName(shop)}-${d.id.slice(0, 8)}`, shopF));
+      driveNote = `Mockuplar/${shop} klasörüne kondu`;
+    } catch {
+      driveToken = null;
+      driveNote = "Drive'a yazılamadı";
+    }
+  }
+
+  // Eski mockup'ların Drive kopyalarını sil (yeniden üretimde çift olmasın)
+  const { data: old } = await supabase.from("design_mockups").select("drive_id").eq("design_id", d.id);
+  if (driveToken) for (const o of old ?? []) if (o.drive_id) await deleteFile(driveToken, o.drive_id as string);
+  await supabase.from("design_mockups").delete().eq("design_id", d.id);
+
+  const origin = req.nextUrl.origin;
+  const results: { name: string; ok: boolean; error?: string }[] = [];
+  const one = async (t: Tpl, idx: number) => {
+    const url = tUrl.get(t.storage_path);
+    if (!url) return results.push({ name: t.name, ok: false, error: "şablon dosyası yok" });
+    try {
+      const res = await fetch(`${origin}/api/mockup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+        body: JSON.stringify({ design_url: ds.signedUrl, template_url: url, cfg: t.cfg, quality: 90 }),
+        signal: AbortSignal.timeout(120000),
+      });
+      if (!res.ok) {
+        const e = (await res.json().catch(() => null)) as { error?: string } | null;
+        return results.push({ name: t.name, ok: false, error: e?.error ?? `motor hatası (${res.status})` });
+      }
+      const jpg = Buffer.from(await res.arrayBuffer());
+      let report: unknown = {};
+      try {
+        report = JSON.parse(res.headers.get("x-mockup-report") ?? "{}");
+      } catch {
+        report = {};
+      }
+      const nn = String(idx + 1).padStart(2, "0");
+      const label = COLOR_SLUG(t.color || t.name.replace(/\.[a-z]+$/i, ""));
+      const path = `${uid}/out/${d.id}/${nn}-${label}.jpg`;
+      const up = await supabase.storage.from("mockups").upload(path, jpg, { contentType: "image/jpeg", upsert: true });
+      if (up.error) return results.push({ name: t.name, ok: false, error: "kaydedilemedi" });
+      let driveId: string | null = null;
+      if (driveToken && driveFolder) {
+        try {
+          driveId = (await uploadFile(driveToken, driveFolder, `${safeName(shop)}-${d.id.slice(0, 8)}-${nn}-${label}.jpg`, jpg, "image/jpeg")).id;
+        } catch {
+          driveId = null;
+        }
+      }
+      await supabase.from("design_mockups").insert({
+        design_id: d.id,
+        template_id: t.id,
+        template_name: t.name,
+        storage_path: path,
+        drive_id: driveId,
+        sort: idx,
+        report: report as object,
+      });
+      results.push({ name: t.name, ok: true });
+    } catch {
+      results.push({ name: t.name, ok: false, error: "zaman aşımı" });
+    }
+  };
+
+  const queue = tpls.map((t, i) => () => one(t, i));
+  await Promise.all(
+    Array.from({ length: 3 }, async () => {
+      while (queue.length) await queue.shift()!();
+    }),
+  );
+
+  await supabase
+    .from("designs")
+    .update({
+      prep_report: {
+        ...((d.prep_report as object) ?? {}),
+        mockupFolder: driveFolder ?? undefined,
+        mockupDrive: driveNote,
+        mockupsAt: new Date().toISOString(),
+      },
+    })
+    .eq("id", d.id);
+
+  const ok = results.filter((r) => r.ok).length;
+  return NextResponse.json({ ok: ok > 0, made: ok, total: tpls.length, failed: results.filter((r) => !r.ok), drive: driveNote, error: ok ? undefined : results[0]?.error });
+}

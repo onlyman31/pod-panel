@@ -39,6 +39,25 @@ export async function DesignsTab({ cardId, onlySaved }: { cardId: string | null;
         supabase.storage.from("designs").createSignedUrls(paths, 3600, { download: true }),
       ])
     : [{ data: [] }, { data: [] }];
+  const ids = rows.filter((r) => r.print_status === "ready").map((r) => r.id);
+  const { data: mrows } = ids.length
+    ? await supabase.from("design_mockups").select("design_id, template_name, storage_path, sort").in("design_id", ids).order("sort")
+    : { data: [] };
+  const mpaths = (mrows ?? []).map((m) => m.storage_path as string);
+  const [mv, md] = mpaths.length
+    ? await Promise.all([
+        supabase.storage.from("mockups").createSignedUrls(mpaths, 3600),
+        supabase.storage.from("mockups").createSignedUrls(mpaths, 3600, { download: true }),
+      ])
+    : [{ data: [] }, { data: [] }];
+  const mvMap = new Map((mv.data ?? []).map((v) => [v.path, v.signedUrl]));
+  const mdMap = new Map((md.data ?? []).map((v) => [v.path, v.signedUrl]));
+  const mockMap = new Map<string, DesignItem["mockups"]>();
+  for (const m of mrows ?? []) {
+    const list = mockMap.get(m.design_id as string) ?? [];
+    list.push({ name: m.template_name as string, view: mvMap.get(m.storage_path as string) ?? null, download: mdMap.get(m.storage_path as string) ?? null });
+    mockMap.set(m.design_id as string, list);
+  }
   const viewMap = new Map((view.data ?? []).map((v) => [v.path, v.signedUrl]));
   const dlMap = new Map((dl.data ?? []).map((v) => [v.path, v.signedUrl]));
 
@@ -65,6 +84,7 @@ export async function DesignsTab({ cardId, onlySaved }: { cardId: string | null;
       printDownload: r.print_path ? (dlMap.get(r.print_path) ?? null) : null,
       report: (r.prep_report ?? {}) as DesignItem["report"],
       createdAt: r.created_at,
+      mockups: mockMap.get(r.id) ?? [],
     });
     groups.set(key, g);
   }
