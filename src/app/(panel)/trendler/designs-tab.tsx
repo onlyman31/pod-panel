@@ -19,7 +19,7 @@ export async function DesignsTab({ cardId, onlySaved }: { cardId: string | null;
   const supabase = await createClient();
   let qb = supabase
     .from("designs")
-    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at")
+    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report")
     .order("created_at", { ascending: false })
     .limit(240);
   if (cardId) qb = qb.eq("card_id", cardId);
@@ -27,7 +27,11 @@ export async function DesignsTab({ cardId, onlySaved }: { cardId: string | null;
   const { data } = await qb;
   const rows = data ?? [];
 
-  const paths = rows.filter((r) => r.status === "ok" && r.storage_path).map((r) => r.storage_path as string);
+  const paths = [
+    ...rows.filter((r) => r.status === "ok" && r.storage_path).map((r) => r.storage_path as string),
+    ...rows.filter((r) => r.clean_path).map((r) => r.clean_path as string),
+    ...rows.filter((r) => r.print_path).map((r) => r.print_path as string),
+  ];
   const [view, dl] = paths.length
     ? await Promise.all([
         supabase.storage.from("designs").createSignedUrls(paths, 3600),
@@ -54,6 +58,11 @@ export async function DesignsTab({ cardId, onlySaved }: { cardId: string | null;
       model: r.model,
       view: r.storage_path ? (viewMap.get(r.storage_path) ?? null) : null,
       download: r.storage_path ? (dlMap.get(r.storage_path) ?? null) : null,
+      printStatus: (r.print_status as DesignItem["printStatus"]) ?? "none",
+      cleanView: r.clean_path ? (viewMap.get(r.clean_path) ?? null) : null,
+      cleanDownload: r.clean_path ? (dlMap.get(r.clean_path) ?? null) : null,
+      printDownload: r.print_path ? (dlMap.get(r.print_path) ?? null) : null,
+      report: (r.prep_report ?? {}) as DesignItem["report"],
       createdAt: r.created_at,
     });
     groups.set(key, g);

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { deleteDesign, setDesignSaved } from "../actions";
 
@@ -16,7 +17,27 @@ export type DesignItem = {
   view: string | null;
   download: string | null;
   createdAt: string;
+  printStatus: "none" | "clean" | "upscaled" | "ready";
+  cleanView: string | null;
+  cleanDownload: string | null;
+  printDownload: string | null;
+  report: {
+    hadTransparency?: boolean;
+    backgroundRemoved?: boolean;
+    specksRemoved?: number;
+    haloPixels?: number;
+    classicScale?: number;
+  };
 };
+
+const SHIRTS = [
+  { name: "Ivory", hex: "#efe6d2" },
+  { name: "Blue Jean", hex: "#5d7891" },
+  { name: "Espresso", hex: "#4b3a2f" },
+  { name: "Pepper", hex: "#56524d" },
+  { name: "Siyah", hex: "#1c1c1c" },
+  { name: "Beyaz", hex: "#ffffff" },
+];
 
 const checker = {
   backgroundImage:
@@ -30,6 +51,35 @@ export function DesignTile({ d }: { d: DesignItem }) {
   const [confirm, setConfirm] = useState(false);
   const [dark, setDark] = useState(false);
   const [big, setBig] = useState(false);
+  const [prep, setPrep] = useState<"idle" | "run" | "err">("idle");
+  const [prepErr, setPrepErr] = useState<string | null>(null);
+  const [compare, setCompare] = useState(false);
+  const [shirt, setShirt] = useState(SHIRTS[0].hex);
+  const router = useRouter();
+
+  const prepare = async () => {
+    setPrep("run");
+    setPrepErr(null);
+    try {
+      const res = await fetch("/api/designs/prepare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: d.id }),
+      });
+      const r = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      if (!r?.ok) {
+        setPrep("err");
+        setPrepErr(r?.error ?? "Hazırlanamadı.");
+        return;
+      }
+      setPrep("idle");
+      router.refresh();
+      setCompare(true);
+    } catch {
+      setPrep("err");
+      setPrepErr("Bağlantı koptu.");
+    }
+  };
 
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-line p-2">
@@ -90,6 +140,84 @@ export function DesignTile({ d }: { d: DesignItem }) {
           </button>
         )}
       </div>
+      {d.status === "ok" && d.saved && (
+        <div className="flex flex-col gap-1">
+          {d.printStatus === "none" ? (
+            <button type="button" disabled={prep === "run"} onClick={prepare} className="h-8 cursor-pointer rounded-md bg-ink text-xs font-semibold text-white hover:bg-black disabled:opacity-60">
+              {prep === "run" ? "Temizleniyor…" : "🧼 Baskıya hazırla"}
+            </button>
+          ) : (
+            <button type="button" onClick={() => setCompare(true)} className="h-8 cursor-pointer rounded-md border border-[#9fd9b4] bg-ok-bg text-xs font-semibold text-ok">
+              ✓ Temizlendi · önce/sonra
+            </button>
+          )}
+          {prepErr && <span className="text-[10px] font-semibold text-warn">{prepErr}</span>}
+        </div>
+      )}
+      {compare && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 pt-10" onMouseDown={(e) => e.target === e.currentTarget && setCompare(false)}>
+          <div className="flex w-full max-w-4xl flex-col gap-3 rounded-2xl bg-white p-5 shadow-xl">
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="font-display text-lg font-bold">Baskıya hazırlık: önce / sonra</h2>
+              <button type="button" onClick={() => setCompare(false)} className="cursor-pointer px-2 text-xl text-muted" aria-label="Kapat">×</button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span className="font-semibold">Tişört rengi:</span>
+              {SHIRTS.map((c) => (
+                <button
+                  key={c.name}
+                  type="button"
+                  onClick={() => setShirt(c.hex)}
+                  className={"flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold " + (shirt === c.hex ? "border-ink" : "border-line")}
+                >
+                  <span className="h-3.5 w-3.5 rounded-full border border-line-strong" style={{ background: c.hex }} />
+                  {c.name}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                { t: "Önce (üretilen)", src: d.view },
+                { t: "Sonra (temizlenmiş)", src: d.cleanView },
+              ].map((x) => (
+                <figure key={x.t} className="flex flex-col gap-1.5">
+                  <figcaption className="text-xs font-semibold text-muted">{x.t}</figcaption>
+                  <div className="flex aspect-[4/5] items-center justify-center overflow-hidden rounded-lg p-6" style={{ background: shirt }}>
+                    {x.src ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={x.src} alt={x.t} className="max-h-full max-w-full object-contain" />
+                    ) : (
+                      <span className="text-xs text-muted">Hazırlanıyor…</span>
+                    )}
+                  </div>
+                </figure>
+              ))}
+            </div>
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+              <li>Arka plan: {d.report.backgroundRemoved ? "düz arka plan silindi" : d.report.hadTransparency ? "zaten şeffaftı" : "—"}</li>
+              <li>Silinen leke: {d.report.specksRemoved ?? 0}</li>
+              <li>Temizlenen kenar halesi: {d.report.haloPixels ?? 0} piksel</li>
+              <li>Boş kenarlar kırpıldı, tasarım baskı alanının üst ortasına yerleşti</li>
+            </ul>
+            <div className="flex flex-wrap gap-2">
+              {d.cleanDownload && (
+                <a href={d.cleanDownload} className="flex h-9 items-center rounded-lg border border-line-strong px-3 text-sm font-semibold hover:border-ink">
+                  ⬇ Temiz PNG (Upscayl için)
+                </a>
+              )}
+              {d.printDownload && (
+                <a href={d.printDownload} className="flex h-9 items-center rounded-lg border border-line-strong px-3 text-sm font-semibold hover:border-ink">
+                  ⬇ 4200×4800 · 300 DPI (klasik büyütme, geçici)
+                </a>
+              )}
+            </div>
+            <p className="text-xs text-muted">
+              4200×4800 dosyası şimdilik klasik büyütmeyle yapıldı ({d.report.classicScale ?? "?"}× büyütme). Upscayl kurulunca
+              aynı dosya yapay zekâ büyütmesiyle keskin hale gelecek.
+            </p>
+          </div>
+        </div>
+      )}
       {big && d.view && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6" onClick={() => setBig(false)}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
