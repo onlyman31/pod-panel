@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { ImportForm } from "./import-form";
+import { PhotoForm } from "./photo-form";
 import { TemplateCard, type TemplateItem } from "./template-row";
 
 const LABEL: Record<string, string> = { tshirt: "Kısa kol tişört", longsleeve: "Uzun kol tişört", sweatshirt: "Sweatshirt" };
@@ -33,10 +34,11 @@ export default async function MockupsPage() {
       <header className="flex flex-col gap-1.5">
         <h1 className="font-display text-[30px] font-bold">Mockup şablonları</h1>
         <p className="text-sm text-muted">
-          Mockup Studio&apos;nun motoru ve ayarları. Baskıya hazır tasarımda &quot;🖼 Mockup üret&quot;e basınca tasarım bu şablonların hepsine yerleşir.
+          Mockup Studio&apos;nun motoru. Yeni şablonu fotoğraftan ekleyip baskı alanını burada çizebilirsin. Baskıya hazır tasarımda &quot;🖼 Mockup üret&quot;e basınca tasarım bu şablonların hepsine yerleşir.
           Sıra numarası en küçük olan kapak görselidir.
         </p>
       </header>
+      {u.user && <PhotoForm uid={u.user.id} />}
       {u.user && <ImportForm uid={u.user.id} />}
       {[...groups.entries()].map(([p, items]) => (
         <section key={p} className="flex flex-col gap-3 rounded-xl border border-line bg-white p-4">

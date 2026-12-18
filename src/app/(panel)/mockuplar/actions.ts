@@ -32,6 +32,61 @@ export async function addTemplate(input: { product: string; name: string; storag
   return { error: null };
 }
 
+const num = (x: unknown, lo: number, hi: number, d: number) => {
+  const n = Number(x);
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d;
+};
+
+/** Panelde fotoğraftan yeni şablon: dosya depoya yüklendikten sonra çağrılır, düzenleyiciye gidilir */
+export async function addPhotoTemplate(input: { product: string; name: string; storagePath: string; color: string; kind: string; w: number; h: number }) {
+  const { supabase, uid } = await sb();
+  if (!isProduct(input.product)) return { error: "Geçersiz ürün.", id: null };
+  if (!input.storagePath.startsWith(uid + "/templates/")) return { error: "Geçersiz dosya yolu.", id: null };
+  const kind = (KINDS as readonly string[]).includes(input.kind) ? input.kind : "katli";
+  const W = num(input.w, 100, 20000, 2000);
+  const H = num(input.h, 100, 20000, 2000);
+  // Başlangıç kutusu: göğüs bölgesi tahmini; düzenleyicide çizilip kaydedilir
+  const rect = [Math.round(W * 0.3), Math.round(H * 0.3), Math.round(W * 0.7), Math.round(H * 0.75)];
+  const cfg = { areas: [{ type: "tisort", rect, angle: 0, folded: kind === "katli", align: "top" }], hide: [], enabled: true, draft: true };
+  const { data, error } = await supabase
+    .from("mockup_templates")
+    .upsert(
+      { product: input.product, name: input.name.slice(0, 120), storage_path: input.storagePath, cfg, kind, color: input.color.slice(0, 40), enabled: false, sort: 50 },
+      { onConflict: "owner_id,product,name" },
+    )
+    .select("id")
+    .single();
+  if (error || !data) return { error: "Kaydedilemedi (aynı isimde şablon olabilir).", id: null };
+  revalidatePath("/mockuplar");
+  return { error: null, id: data.id as string };
+}
+
+/** Düzenleyiciden gelen baskı alanını kaydeder; yaka, gizlenen alanlar gibi diğer ayarlar korunur */
+export async function saveTemplateArea(id: string, area: { rect: number[]; angle: number; folded: boolean; print_scale: number }) {
+  const { supabase } = await sb();
+  const { data: t } = await supabase.from("mockup_templates").select("cfg, kind").eq("id", id).maybeSingle();
+  if (!t) return { error: "Şablon bulunamadı." };
+  if (!Array.isArray(area.rect) || area.rect.length !== 4) return { error: "Önce baskı alanını çiz." };
+  const [a, b, c, d] = area.rect.map((v) => Math.round(num(v, 0, 20000, 0)));
+  const rect = [Math.min(a, c), Math.min(b, d), Math.max(a, c), Math.max(b, d)];
+  if (rect[2] - rect[0] < 40 || rect[3] - rect[1] < 40) return { error: "Baskı alanı çok küçük." };
+  const cfg = structuredClone((t.cfg as { areas?: Record<string, unknown>[]; draft?: boolean } | null) ?? {});
+  const areas = cfg.areas?.length ? cfg.areas : [{ type: "tisort", align: "top" }];
+  areas[0] = { ...areas[0], rect, angle: num(area.angle, -30, 30, 0), folded: !!area.folded, print_scale: num(area.print_scale, 0.5, 1.5, 1) };
+  cfg.areas = areas;
+  const wasDraft = !!cfg.draft;
+  delete cfg.draft;
+  const patch: Record<string, unknown> = { cfg };
+  if (area.folded && t.kind !== "katli") patch.kind = "katli";
+  if (!area.folded && t.kind === "katli") patch.kind = "model";
+  if (wasDraft) patch.enabled = true; // ilk kayıtta kullanıma açılır
+  const { error } = await supabase.from("mockup_templates").update(patch).eq("id", id);
+  if (error) return { error: "Kaydedilemedi." };
+  revalidatePath("/mockuplar");
+  revalidatePath(`/mockuplar/${id}`);
+  return { error: null };
+}
+
 export async function updateTemplate(id: string, patch: { color?: string; kind?: string; enabled?: boolean; sort?: number }) {
   const { supabase } = await sb();
   const p: Record<string, unknown> = {};

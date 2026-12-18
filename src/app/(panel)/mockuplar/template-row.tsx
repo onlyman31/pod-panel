@@ -1,11 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { deleteTemplate, updateTemplate } from "./actions";
 
 export type TemplateItem = { id: string; name: string; color: string; kind: string; enabled: boolean; sort: number; view: string | null };
 
-const COLORS = ["Ivory", "Blue Jean", "Pepper", "Espresso", "Yam", "Black", "White", "Moss", "Bay", "Chalky Mint", "Watermelon", "Butter", "Crimson", "Graphite", "Navy", "Sandstone", "Seafoam", "Grey"];
+export const COLORS = ["Ivory", "Blue Jean", "Pepper", "Espresso", "Yam", "Black", "White", "Moss", "Bay", "Chalky Mint", "Watermelon", "Butter", "Crimson", "Graphite", "Navy", "Sandstone", "Seafoam", "Grey"];
 
 export function TemplateCard({ t }: { t: TemplateItem }) {
   const [pending, start] = useTransition();
@@ -55,6 +56,9 @@ export function TemplateCard({ t }: { t: TemplateItem }) {
           <option value="duz">Düz serili</option>
         </select>
       </div>
+      <Link href={`/mockuplar/${t.id}`} className="flex h-8 items-center justify-center rounded border border-line-strong text-xs font-semibold hover:border-ink">
+        ✏️ Baskı alanını düzenle
+      </Link>
       <div className="flex gap-1">
         <button
           type="button"
