@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { clearCounters, fitToPrint, PRINT_W, PRINT_H, PRINT_DPI } from "@/lib/print-prep";
+import { fitToPrint, PRINT_W, PRINT_H, PRINT_DPI } from "@/lib/print-prep";
 import { listImagesDeep, downloadFile, DriveError } from "@/lib/drive";
 import { accessToken, createFolder, deleteFile, uploadLarge, DriveWriteError } from "@/lib/drive-oauth";
 
@@ -75,8 +75,7 @@ export async function POST() {
     const shop = row.shop_id ? (shopNames.get(row.shop_id) ?? "Genel") : "Genel";
     try {
       const src = await downloadFile(file.id);
-      const { png: src2, removed: countersCleared } = await clearCounters(src);
-      const { png, scale } = await fitToPrint(src2);
+      const { png, scale } = await fitToPrint(src);
 
       let folderId = folders[shop];
       if (!folderId) {
@@ -102,7 +101,7 @@ export async function POST() {
           drive_todo_id: null,
           prep_report: {
             ...((row.prep_report as object) ?? {}),
-            upscayl: { source: file.name, countersCleared, finalScale: Math.round(scale * 100) / 100, size: `${PRINT_W}×${PRINT_H}`, dpi: PRINT_DPI },
+            upscayl: { source: file.name, finalScale: Math.round(scale * 100) / 100, size: `${PRINT_W}×${PRINT_H}`, dpi: PRINT_DPI },
             drive: `Baskı Dosyaları/${shop} klasörüne kondu`,
             driveLink: up.webViewLink,
             finishedAt: new Date().toISOString(),
