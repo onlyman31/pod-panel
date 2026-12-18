@@ -4,6 +4,7 @@ import { getWalletBalance, PodbulError } from "@/lib/podbul";
 import { deleteShop } from "../actions";
 import { FolderForm } from "./folder-form";
 import { AddShopForm } from "./add-shop-form";
+import { ProductsForm } from "./products-form";
 
 type Shop = {
   id: string;
@@ -11,6 +12,7 @@ type Shop = {
   producer: string;
   drive_folder: string;
   order_mode: "auto" | "manual";
+  products: string[];
   created_at: string;
 };
 
@@ -18,7 +20,7 @@ export default async function ShopsPage() {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("shops")
-    .select("id, name, producer, drive_folder, order_mode, created_at")
+    .select("id, name, producer, drive_folder, order_mode, products, created_at")
     .order("created_at", { ascending: true });
 
   const shops = (data ?? []) as Shop[];
@@ -91,6 +93,8 @@ export default async function ShopsPage() {
             </div>
 
             <FolderForm shopId={shop.id} defaultValue={shop.drive_folder} />
+
+            <ProductsForm shopId={shop.id} selected={shop.products ?? []} />
 
             <p className="text-xs leading-relaxed text-muted">
               Siparişler manuel: eşlemeyi Podbul&apos;da sen yaparsın, panel hangi eşlemeyi seçeceğini gösterir.

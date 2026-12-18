@@ -15,6 +15,7 @@ export async function POST(req: NextRequest) {
 
   const body = (await req.json().catch(() => null)) as {
     cardId?: string | null;
+    shopId?: string | null;
     concept?: string;
     conceptTr?: string;
     product?: string;
@@ -24,6 +25,16 @@ export async function POST(req: NextRequest) {
   const product = (body?.product && body.product in PRODUCTS ? body.product : "tshirt") as ProductType;
   const quality = (body?.quality && body.quality in QUALITIES ? body.quality : "medium") as Quality;
   if (concept.length < 5) return NextResponse.json({ ok: false, error: "Konsept boş." }, { status: 400 });
+
+  let shopId: string | null = null;
+  if (body?.shopId) {
+    const { data: shop } = await supabase.from("shops").select("id, products").eq("id", body.shopId).maybeSingle();
+    if (shop) {
+      if (!(shop.products as string[]).includes(product))
+        return NextResponse.json({ ok: false, error: "Bu ürün bu mağazanın ürünleri arasında yok." }, { status: 400 });
+      shopId = shop.id;
+    }
+  }
 
   let groupTitle = "Serbest tasarım";
   let cardId: string | null = null;
@@ -41,6 +52,7 @@ export async function POST(req: NextRequest) {
     .from("designs")
     .insert({
       card_id: cardId,
+      shop_id: shopId,
       group_title: groupTitle,
       product_type: product,
       concept: (body?.conceptTr || concept).slice(0, 2000),

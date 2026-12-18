@@ -8,6 +8,7 @@ import { IpTermsPanel } from "./ip-terms";
 import { CalendarTab } from "./calendar-tab";
 import { SalesTab } from "./sales-tab";
 import { CardsView, type CardRow, type PickRow } from "./cards-view";
+import { PRODUCTS, isProduct } from "@/lib/products";
 import { DesignsTab } from "./designs-tab";
 
 export const maxDuration = 300;
@@ -32,15 +33,25 @@ const PERIODS = [
   { id: "all", label: "Tüm zamanlar", hours: 24 * 365 },
 ];
 
-async function cardsContent(supabase: Awaited<ReturnType<typeof createClient>>, donem: string) {
+async function cardsContent(supabase: Awaited<ReturnType<typeof createClient>>, donem: string, shopParam: string | null) {
   const period = PERIODS.find((p) => p.id === donem) ?? PERIODS[1];
+  const { data: shopsData } = await supabase.from("shops").select("id, name, products").order("created_at", { ascending: true });
+  const shops = (shopsData ?? []) as { id: string; name: string; products: string[] }[];
+  if (shops.length === 0) {
+    return (
+      <div className="rounded-xl border border-line bg-white p-8 text-center text-muted">
+        Önce <Link href="/magazalar" className="font-semibold text-accent underline">Mağazalarım</Link>&apos;dan bir mağaza ekle.
+      </div>
+    );
+  }
+  const shop = shops.find((s) => s.id === shopParam) ?? shops[0];
   const since = new Date(Date.now() - period.hours * 3600_000).toISOString();
   const [{ data: ai }, { data: cards }, { data: last }, { data: designs }, { data: pickRow }] = await Promise.all([
     supabase.from("openai_connections").select("owner_id").maybeSingle(),
     supabase.from("trend_cards").select("*").gte("updated_at", since).order("pod_score", { ascending: false }).limit(400),
     supabase.from("trend_cards").select("updated_at").order("updated_at", { ascending: false }).limit(1),
     supabase.from("designs").select("card_id").eq("status", "ok").not("card_id", "is", null),
-    supabase.from("daily_picks").select("created_at, items, context").maybeSingle(),
+    supabase.from("daily_picks").select("created_at, items, context").eq("shop_id", shop.id).maybeSingle(),
   ]);
   const picks = ((pickRow?.items ?? []) as PickRow[]).filter((p) => p && p.card_id);
   const pickIds = picks.map((p) => p.card_id);
@@ -52,10 +63,26 @@ async function cardsContent(supabase: Awaited<ReturnType<typeof createClient>>, 
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span className="font-semibold">Mağaza:</span>
+        {shops.map((s) => (
+          <Link
+            key={s.id}
+            href={`/trendler?magaza=${s.id}&donem=${period.id}`}
+            className={"rounded-full border px-3 py-1 font-semibold " + (s.id === shop.id ? "border-[#f05a22] bg-[#f05a22] text-white" : "border-line-strong bg-white hover:border-ink")}
+          >
+            {s.name}
+          </Link>
+        ))}
+        <span className="text-xs text-muted">
+          · satılan ürünler: {shop.products.map((k) => (isProduct(k) ? PRODUCTS[k].label : k)).join(", ")} (
+          <Link href="/magazalar" className="underline">değiştir</Link>)
+        </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
         {PERIODS.map((p) => (
           <Link
             key={p.id}
-            href={`/trendler?donem=${p.id}`}
+            href={`/trendler?magaza=${shop.id}&donem=${p.id}`}
             className={"rounded-full border px-3 py-1 font-semibold " + (p.id === period.id ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
           >
             {p.label}
@@ -71,6 +98,9 @@ async function cardsContent(supabase: Awaited<ReturnType<typeof createClient>>, 
         picksAt={(pickRow?.created_at as string | undefined) ?? null}
         picksContext={((pickRow?.context as { sales?: string } | null)?.sales) ?? ""}
         pickCards={(pickCards ?? []) as CardRow[]}
+        shopId={shop.id}
+        shopName={shop.name}
+        shopProducts={shop.products.filter(isProduct)}
       />
     </>
   );
@@ -91,7 +121,7 @@ export default async function TrendsPage({ searchParams }: PageProps<"/trendler"
 
   let content: React.ReactNode = null;
   if (tab === "trendler") {
-    content = await cardsContent(supabase, String(sp.donem ?? "72"));
+    content = await cardsContent(supabase, String(sp.donem ?? "72"), typeof sp.magaza === "string" ? sp.magaza : null);
   } else if (tab === "tasarimlar") {
     content = <DesignsTab cardId={typeof sp.kart === "string" ? sp.kart : null} onlySaved={sp.saklanan === "1"} />;
   } else if (tab === "gundem") {

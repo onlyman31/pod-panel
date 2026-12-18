@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { newConcepts, refreshDailyPicks, refreshTrendCards } from "../actions";
+import { PRODUCTS, isProduct, type ProductType } from "@/lib/products";
 
 export type CardRow = {
   id: string;
@@ -57,13 +58,7 @@ const LIFE: Record<string, string> = {
   birkac_hafta: "Birkaç hafta",
   surekli: "Sürekli",
 };
-const PRODUCTS: Record<string, string> = {
-  tshirt: "Tişört (ön baskı)",
-  sweatshirt: "Sweatshirt (ön baskı)",
-  ornament: "Yuvarlak ağaç süsü",
-  mug: "Kupa (sarmal)",
-  poster: "Poster (dik)",
-};
+
 const QUALITY: Record<string, string> = { low: "Taslak (en ucuz)", medium: "Normal", high: "Yüksek (en pahalı)" };
 
 const dateFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", timeZone: "Europe/Istanbul" });
@@ -99,6 +94,9 @@ export function CardsView({
   picksAt,
   picksContext,
   pickCards,
+  shopId,
+  shopName,
+  shopProducts,
 }: {
   cards: CardRow[];
   connected: boolean;
@@ -108,6 +106,9 @@ export function CardsView({
   picksAt: string | null;
   picksContext: string;
   pickCards: CardRow[];
+  shopId: string;
+  shopName: string;
+  shopProducts: ProductType[];
 }) {
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -127,7 +128,7 @@ export function CardsView({
   const runPicks = () =>
     startPick(async () => {
       setPickMsg("Bugünün önerileri hazırlanıyor… (yaklaşık 30 saniye)");
-      const r = await refreshDailyPicks();
+      const r = await refreshDailyPicks(shopId);
       setPickMsg(r.ok ? null : r.message);
       router.refresh();
     });
@@ -203,7 +204,7 @@ export function CardsView({
       <section className="flex flex-col gap-3 rounded-xl border-2 border-[#f5b08f] bg-[#fff9f5] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="font-display text-lg font-bold">🎯 Bugün ne üretmeli</h2>
+            <h2 className="font-display text-lg font-bold">🎯 {shopName}: bugün ne üretmeli</h2>
             <p className="text-xs text-muted">
               Ömrü Etsy&apos;ye yeten, telifsiz potansiyeli yüksek trendler; senin satışların ve Esra Hoca&apos;nın kurallarına
               (ürün ailesi, grup siparişi) göre sıralı.{picksContext ? ` ${picksContext}.` : ""}
@@ -233,7 +234,7 @@ export function CardsView({
                     </button>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    <Chip cls="border-[#f5b08f] bg-[#fff7f2] text-[#b3361b]">{PRODUCTS[p.product] ?? p.product}</Chip>
+                    <Chip cls="border-[#f5b08f] bg-[#fff7f2] text-[#b3361b]">{isProduct(p.product) ? PRODUCTS[p.product].label : p.product}</Chip>
                     <Chip cls="border-line text-ink">POD {c.pod_score}</Chip>
                     <Chip cls="border-line text-muted">⚡ {LIFE[c.lifespan] ?? c.lifespan}</Chip>
                   </div>
@@ -388,7 +389,7 @@ export function CardsView({
           }}
         />
       )}
-      {gen && <GenerateModal card={gen.card} initialProduct={gen.product} onClose={() => setGen(null)} />}
+      {gen && <GenerateModal card={gen.card} initialProduct={gen.product} shopId={shopId} shopName={shopName} shopProducts={shopProducts} onClose={() => setGen(null)} />}
     </div>
   );
 }
@@ -469,9 +470,24 @@ function DetailModal({ card: c, onClose, onGenerate }: { card: CardRow; onClose:
 
 type Job = { label: string; state: "wait" | "run" | "ok" | "err"; error?: string };
 
-function GenerateModal({ card, initialProduct, onClose }: { card: CardRow; initialProduct?: string; onClose: () => void }) {
+function GenerateModal({
+  card,
+  initialProduct,
+  shopId,
+  shopName,
+  shopProducts,
+  onClose,
+}: {
+  card: CardRow;
+  initialProduct?: string;
+  shopId: string;
+  shopName: string;
+  shopProducts: ProductType[];
+  onClose: () => void;
+}) {
   const router = useRouter();
-  const [product, setProduct] = useState(initialProduct && initialProduct in PRODUCTS ? initialProduct : "tshirt");
+  const options = shopProducts.length ? shopProducts : (["tshirt"] as ProductType[]);
+  const [product, setProduct] = useState<string>(initialProduct && options.includes(initialProduct as ProductType) ? initialProduct : options[0]);
   const [quality, setQuality] = useState("medium");
   const [concepts, setConcepts] = useState(card.concepts);
   const [picked, setPicked] = useState<boolean[]>(card.concepts.map(() => true));
@@ -498,7 +514,7 @@ function GenerateModal({ card, initialProduct, onClose }: { card: CardRow; initi
           const res = await fetch("/api/designs/generate", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ cardId: card.id, concept: k.en, conceptTr: k.tr, product, quality }),
+            body: JSON.stringify({ cardId: card.id, shopId, concept: k.en, conceptTr: k.tr, product, quality }),
           });
           const r = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
           setJobs((js) => js && js.map((j, n) => (n === i ? { ...j, state: r?.ok ? "ok" : "err", error: r?.error ?? "Hata" } : j)));
@@ -521,11 +537,11 @@ function GenerateModal({ card, initialProduct, onClose }: { card: CardRow; initi
         <>
           <div className="flex flex-wrap gap-3">
             <label className="flex flex-col gap-1 text-[13px] font-semibold">
-              Ürün tipi
+              Ürün tipi ({shopName})
               <select value={product} onChange={(e) => setProduct(e.target.value)} className={sel}>
-                {Object.entries(PRODUCTS).map(([k, v]) => (
+                {options.map((k) => (
                   <option key={k} value={k}>
-                    {v}
+                    {PRODUCTS[k].label}
                   </option>
                 ))}
               </select>

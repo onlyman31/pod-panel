@@ -491,8 +491,12 @@ export async function deleteDesign(id: string) {
 }
 
 /** "Bugün ne üretmeli": adayları eler, satış verisiyle yapay zekâya sıralatır, kaydeder */
-export async function refreshDailyPicks(): Promise<{ ok: boolean; message: string }> {
+export async function refreshDailyPicks(shopId: string): Promise<{ ok: boolean; message: string }> {
   const { supabase } = await requireUser();
+  const { data: shop } = await supabase.from("shops").select("id, name, products").eq("id", shopId).maybeSingle();
+  if (!shop) return { ok: false, message: "Mağaza bulunamadı." };
+  const { isProduct } = await import("@/lib/products");
+  const shopProducts = ((shop.products ?? []) as string[]).filter(isProduct);
   const { data: conn } = await supabase.from("openai_connections").select("owner_id").maybeSingle();
   if (!conn) return { ok: false, message: "OpenAI bağlı değil." };
   const { pickToday } = await import("@/lib/trend-cards");
@@ -518,10 +522,12 @@ export async function refreshDailyPicks(): Promise<{ ok: boolean; message: strin
     if (pb) {
       const { getRecentOrders } = await import("@/lib/podbul");
       const { analyzeSales } = await import("@/lib/sales-analysis");
-      const s = analyzeSales((await getRecentOrders()).items, 30);
+      const s = analyzeSales((await getRecentOrders()).items, 30, Date.now(), shop.name);
       const fmt = (xs: { key: string; now: number }[]) => xs.slice(0, 5).map((x) => `${x.key} (${x.now})`).join(", ");
       sales = `orders: ${s.ordersNow}; product types: ${fmt(s.products)}; colors: ${fmt(s.colors)}; stores: ${fmt(s.stores)}`;
-      salesTr = `Son 30 gün: ${s.ordersNow} sipariş · en çok: ${s.products.slice(0, 3).map((x) => x.key).join(", ")}`;
+      salesTr = s.ordersNow
+        ? `${shop.name} son 30 gün: ${s.ordersNow} sipariş · en çok: ${s.products.slice(0, 2).map((x) => x.key).join(", ")} · renk: ${s.colors.slice(0, 3).map((x) => x.key).join(", ")}`
+        : `${shop.name}: son 30 günde Podbul siparişi yok`;
     }
   } catch {
     sales = "unknown";
@@ -532,15 +538,29 @@ export async function refreshDailyPicks(): Promise<{ ok: boolean; message: strin
     .join("; ");
 
   try {
-    const picks = await pickToday(cards, sales, occasions);
+    const picks = await pickToday(cards, sales, occasions, { name: shop.name, products: shopProducts });
     if (picks.length === 0) return { ok: false, message: "Öneri çıkmadı, tekrar dene." };
     const { error } = await supabase
       .from("daily_picks")
-      .upsert({ items: picks, context: { sales: salesTr }, created_at: new Date().toISOString() }, { onConflict: "owner_id" });
+      .upsert({ shop_id: shop.id, items: picks, context: { sales: salesTr }, created_at: new Date().toISOString() }, { onConflict: "owner_id,shop_id" });
     if (error) return { ok: false, message: "Öneriler kaydedilemedi." };
     revalidatePath("/trendler");
     return { ok: true, message: `Bugün için ${picks.length} öneri hazır.` };
   } catch (e) {
     return { ok: false, message: e instanceof AiError ? e.message : "Öneriler hazırlanamadı." };
   }
+}
+
+
+/** Mağazanın sattığı ürün tipleri (trend önerileri ve Tasarım üret buna göre çalışır) */
+export async function saveShopProducts(shopId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase } = await requireUser();
+  const { isProduct } = await import("@/lib/products");
+  const products = formData.getAll("products").map(String).filter(isProduct);
+  if (products.length === 0) return { error: "En az bir ürün seç." };
+  const { error } = await supabase.from("shops").update({ products }).eq("id", shopId);
+  if (error) return { error: "Kaydedilemedi." };
+  revalidatePath("/magazalar");
+  revalidatePath("/trendler");
+  return { error: null, ok: true };
 }

@@ -20,7 +20,8 @@ const top = (m: Map<string, Count>, n: number) =>
   [...m.values()].sort((a, b) => b.now - a.now || b.prev - a.prev).slice(0, n);
 
 /** Son `days` gün ile ondan önceki aynı uzunluktaki dönemi karşılaştırır (iptaller hariç, ürün adedi bazında) */
-export function analyzeSales(orders: PodbulOrder[], days = 30, now = Date.now()) {
+export function analyzeSales(orders: PodbulOrder[], days = 30, now = Date.now(), store?: string) {
+  const only = store?.trim().toLowerCase();
   const nowStart = now - days * DAY;
   const prevStart = now - 2 * days * DAY;
   const stores = new Map<string, Count>();
@@ -36,6 +37,7 @@ export function analyzeSales(orders: PodbulOrder[], days = 30, now = Date.now())
 
   for (const o of orders) {
     if (o.orderStatus === "Canceled" || !o.orderCreatedDate) continue;
+    if (only && cleanStoreName(o.storeName).toLowerCase() !== only) continue;
     const t = new Date(o.orderCreatedDate).getTime();
     const w = Math.floor((now - t) / (7 * DAY));
     if (w >= 0 && w < 12) weeks[11 - w]++;

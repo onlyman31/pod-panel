@@ -1,6 +1,7 @@
 import "server-only";
 import { askJson } from "@/lib/openai";
 import { BUILTIN_RED, type IpTerm, type Topic } from "@/lib/trend-analysis";
+import { PRODUCTS, type ProductType } from "@/lib/products";
 
 export const DEMAND = ["viral", "yuksek", "orta", "dusuk"] as const;
 export const IP_RISK = ["yok", "dusuk", "orta", "yuksek"] as const;
@@ -65,7 +66,7 @@ export function ipRulesText(custom: IpTerm[]) {
   return `Never use: brand names, logos, trademarks, sports team/league names or logos, player or celebrity names or likenesses, copyrighted characters, movie/TV/song titles or lyrics, the red cross / medical cross symbol, recognizable vehicle silhouettes (VW bus/van, Beetle, Airstream), the phrases "Most Likely To" and "Road Trip". Known risky terms: ${base}${extra ? ". Seller's own list: " + extra : ""}.`;
 }
 
-const SYSTEM = (rules: string) => `You are a senior print-on-demand (POD) trend analyst for a US Etsy seller who sells t-shirts, sweatshirts, Christmas ornaments, mugs and posters to American buyers. The seller is Turkish and does NOT read English: every *_tr field must be natural Turkish.
+const SYSTEM = (rules: string) => `You are a senior print-on-demand (POD) trend analyst for a US Etsy seller whose shops sell mostly Comfort Colors t-shirts (short and long sleeve) to American buyers, with some other shops selling other POD products. The seller is Turkish and does NOT read English: every *_tr field must be natural Turkish.
 
 For each news/search topic you get (with real headlines from US outlets), produce one card:
 - key: copy the given key exactly.
@@ -78,7 +79,7 @@ For each news/search topic you get (with real headlines from US outlets), produc
 - ip_risk: yok | dusuk | orta | yuksek — how many protected names/logos/characters are tied to this topic (= what the seller must NOT use). It does not lower pod_score; it only warns.
 - ip_note: one Turkish sentence: which exact names, logos, phrases must never appear, and the safe generic angle to use instead.
 - lifespan: cok_kisa (1-2 days) | birkac_gun (days) | birkac_hafta (weeks) | surekli (evergreen/recurring).
-- concepts: exactly 4 IP-safe design concepts. "en" = a precise English art-direction brief for an image model (layout, exact text in quotes in English, typography style, illustration subject, palette, vibe; generic subjects only). "tr" = Turkish translation so the seller understands it. Make the 4 concepts clearly different (typography-only, illustration+text, vintage/retro badge, humorous). Concepts must NEVER contain the protected names/logos of the topic; build them on the generic mood/joke/occasion instead. If the topic is weak, still give the best safe generic angle.
+- concepts: exactly 4 IP-safe design concepts. "en" = a precise English art-direction brief for an image model describing ONLY the artwork (layout, exact text in quotes in English, typography style, illustration subject, palette, vibe; generic subjects only). Do NOT name a product type (no "mug", "ornament", "sweatshirt", "poster") — the seller picks the product later. "tr" = Turkish translation so the seller understands it. Make the 4 concepts clearly different (typography-only, illustration+text, vintage/retro badge, humorous). Concepts must NEVER contain the protected names/logos of the topic; build them on the generic mood/joke/occasion instead. If the topic is weak, still give the best safe generic angle.
 
 IP RULES (mandatory for concepts): ${rules}`;
 
@@ -125,14 +126,7 @@ export async function rewriteConcepts(card: { title_en: string; summary_tr: stri
   return (r.concepts ?? []).slice(0, 4);
 }
 
-export const PRODUCTS = {
-  tshirt: { label: "Tişört (ön baskı)", width: 1536, height: 1920, transparent: true, hint: "a t-shirt front chest print, vertical composition, centered" },
-  sweatshirt: { label: "Sweatshirt (ön baskı)", width: 1536, height: 1920, transparent: true, hint: "a sweatshirt front print, vertical composition, centered" },
-  ornament: { label: "Yuvarlak ağaç süsü", width: 1536, height: 1536, transparent: true, hint: "a round Christmas ornament: circular composition that fills a circle, important elements away from the edge" },
-  mug: { label: "Kupa (sarmal)", width: 2560, height: 1088, transparent: true, hint: "an 11oz mug wrap: wide horizontal composition, main artwork centered, nothing important at the far left/right edges" },
-  poster: { label: "Poster (dik)", width: 1536, height: 1920, transparent: false, hint: "a full-bleed vertical wall art poster with a designed background" },
-} as const;
-export type ProductType = keyof typeof PRODUCTS;
+export { PRODUCTS, type ProductType };
 
 export const QUALITIES = {
   low: "Taslak (en ucuz)",
@@ -241,16 +235,18 @@ export async function pickToday(
   candidates: { id: string; title_en: string; title_tr: string; summary_tr: string; pod_score: number; trend_score: number; demand: string; lifespan: string; ip_risk: string; category: string }[],
   sales: string,
   occasions: string,
+  shop: { name: string; products: ProductType[] },
 ): Promise<Pick[]> {
+  const allowed = shop.products.length ? shop.products : (["tshirt"] as ProductType[]);
   const r = await askJson<{ picks: Pick[] }>({
-    system: `You are the production planner for a US Etsy print-on-demand shop (SahinKayaStudio). The owner is Turkish: every *_tr field must be natural, short Turkish.
+    system: `You are the production planner for the US Etsy print-on-demand shop "${shop.name}". This shop sells ONLY these products: ${allowed.map((k) => PRODUCTS[k].label).join(", ")}. Recommend only from these. The owner is Turkish: every *_tr field must be natural, short Turkish.
 Choose the 5 best trends to design TODAY from the candidates and rank them. Decide with these rules, in order:
 1) Etsy timing: new listings need days-weeks to rank, so prefer lifespan "birkac_hafta"/"surekli" or an occasion whose date leaves enough time; never pick something that will be over before it can rank.
 2) High pod_score (IP-safe generic potential) and real demand.
-3) Fit with what this shop already sells (product types, colors) — recommend the product type that fits best.
+3) Fit with what this shop already sells (its sales data: product types, colors) — recommend the best product among the allowed ones.
 4) The owner's teacher's rules: prefer ideas that can become a PRODUCT FAMILY (same idea in several styles, or same style with several animals/occupations), and ideas that bring GROUP/MATCHING orders (family, teacher/school team, office team, friends).
 5) Variety: don't pick 5 near-identical topics.
-Fields: card_id (copy exactly), product (tshirt|sweatshirt|ornament|mug|poster), score 1-100, why_tr (1-2 sentences why this one now), family_tr (one concrete product-family idea), group_tr (one concrete group-order idea, or "" if none), timing_tr (e.g. "3 hafta ömrü var, bu hafta listele").`,
+Fields: card_id (copy exactly), product (one of: ${allowed.join("|")}), score 1-100, why_tr (1-2 sentences why this one now), family_tr (one concrete product-family idea), group_tr (one concrete group-order idea, or "" if none), timing_tr (e.g. "3 hafta ömrü var, bu hafta listele").`,
     user: JSON.stringify({ shop_sales_last_30_days: sales, upcoming_occasions: occasions, candidates }),
     schemaName: "daily_picks",
     schema: {
@@ -266,7 +262,7 @@ Fields: card_id (copy exactly), product (tshirt|sweatshirt|ornament|mug|poster),
             required: ["card_id", "product", "score", "why_tr", "family_tr", "group_tr", "timing_tr"],
             properties: {
               card_id: { type: "string" },
-              product: { type: "string", enum: Object.keys(PRODUCTS) },
+              product: { type: "string", enum: allowed },
               score: { type: "integer" },
               why_tr: { type: "string" },
               family_tr: { type: "string" },

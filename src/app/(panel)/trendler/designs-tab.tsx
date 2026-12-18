@@ -3,7 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { DesignTile, type DesignItem } from "./design-tile";
 
 const PRODUCT_LABEL: Record<string, string> = {
-  tshirt: "Tişört",
+  tshirt: "Kısa kol tişört",
+  longsleeve: "Uzun kol tişört",
   sweatshirt: "Sweatshirt",
   ornament: "Ağaç süsü",
   mug: "Kupa",
