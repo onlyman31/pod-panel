@@ -106,7 +106,7 @@ begin
   if uid is null then raise exception 'yetkisiz'; end if;
   if not p_failed then
     insert into public.keyword_bank (owner_id, keyword, avg_searches, avg_clicks, ctr, competition, chars, trend, seed, fetched_at)
-    select uid,
+    select distinct on (lower(left(trim(i->>'keyword'), 140))) uid,
       lower(left(trim(i->>'keyword'), 140)),
       coalesce((i->>'searches')::integer, 0),
       coalesce((i->>'clicks')::integer, 0),
@@ -118,6 +118,7 @@ begin
       now()
     from jsonb_array_elements(coalesce(p_items, '[]'::jsonb)) as i
     where coalesce(trim(i->>'keyword'), '') <> ''
+    order by lower(left(trim(i->>'keyword'), 140)), coalesce((i->>'searches')::integer, 0) desc
     on conflict (owner_id, keyword) do update set
       avg_searches = excluded.avg_searches, avg_clicks = excluded.avg_clicks, ctr = excluded.ctr,
       competition = excluded.competition, chars = excluded.chars, trend = excluded.trend, fetched_at = now();
