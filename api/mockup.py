@@ -1,0 +1,83 @@
+# -*- coding: utf-8 -*-
+"""POD Panel — mockup motoru (Mockup Studio engine.py'nin birebir aynısı, sunucuda).
+
+POST /api/mockup
+  Authorization: Bearer <Supabase oturum anahtarı>
+  {"design_url": "...", "template_url": "...", "cfg": {...mockup_ayarlari.json'daki kayıt...}, "quality": 90}
+Cevap: image/jpeg (mockup), başlık X-Mockup-Report: json (düzeltmeler/uyarılar)
+"""
+import io
+import json
+import os
+import sys
+import urllib.parse
+import urllib.request
+from http.server import BaseHTTPRequestHandler
+
+sys.path.insert(0, os.path.dirname(__file__))
+import _mockup_engine as engine  # noqa: E402
+from PIL import Image  # noqa: E402
+
+Image.MAX_IMAGE_PIXELS = 60_000_000
+
+SUPA_URL = (os.environ.get("NEXT_PUBLIC_SUPABASE_URL") or "").rstrip("/")
+SUPA_KEY = os.environ.get("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY") or ""
+SUPA_HOST = urllib.parse.urlparse(SUPA_URL).hostname or ""
+
+
+def _user_ok(token: str) -> bool:
+    if not token or not SUPA_URL:
+        return False
+    req = urllib.request.Request(SUPA_URL + "/auth/v1/user", headers={"Authorization": "Bearer " + token, "apikey": SUPA_KEY})
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def _fetch(url: str) -> bytes:
+    u = urllib.parse.urlparse(url)
+    if u.scheme != "https" or u.hostname != SUPA_HOST or "/storage/v1/object/sign/" not in u.path:
+        raise ValueError("izin verilmeyen adres")
+    with urllib.request.urlopen(url, timeout=60) as r:
+        return r.read()
+
+
+class handler(BaseHTTPRequestHandler):
+    def _send(self, code, body: bytes, ctype="application/json", extra=None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _err(self, code, msg):
+        self._send(code, json.dumps({"ok": False, "error": msg}).encode("utf-8"))
+
+    def do_POST(self):
+        auth = self.headers.get("Authorization", "")
+        if not _user_ok(auth.replace("Bearer ", "", 1).strip()):
+            return self._err(401, "Giriş yapılmamış.")
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+            req = json.loads(self.rfile.read(min(n, 200_000)) or b"{}")
+            cfg = req.get("cfg") or {}
+            design = Image.open(io.BytesIO(_fetch(str(req.get("design_url", ""))))).convert("RGBA")
+            mock = Image.open(io.BytesIO(_fetch(str(req.get("template_url", "")))))
+            ctxs = engine.prepare_all(mock, cfg)
+            img, rep = engine.render_auto(ctxs, design)
+            buf = io.BytesIO()
+            q = int(req.get("quality") or 90)
+            img.convert("RGB").save(buf, "JPEG", quality=max(70, min(95, q)), optimize=False, progressive=True)
+            report = json.dumps({"fixes": rep.get("fixes", []), "warnings": rep.get("warnings", []), "tries": rep.get("tries", 1)}, ensure_ascii=True)
+            self._send(200, buf.getvalue(), "image/jpeg", {"X-Mockup-Report": report})
+        except ValueError as e:
+            self._err(400, str(e))
+        except Exception as e:  # noqa: BLE001
+            self._err(500, "Mockup yapılamadı: " + type(e).__name__)
+
+    def do_GET(self):
+        self._send(200, json.dumps({"ok": True, "engine": "mockup-studio"}).encode())
