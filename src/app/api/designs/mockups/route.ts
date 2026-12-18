@@ -104,7 +104,7 @@ export async function POST(req: NextRequest) {
         body: JSON.stringify({ design_url: ds.signedUrl, template_url: url, cfg: t.cfg, quality: 90 }),
         signal: AbortSignal.timeout(120000),
       });
-      if (!res.ok) {
+      if (!res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/jpeg")) {
         const e = (await res.json().catch(() => null)) as { error?: string } | null;
         return results.push({ name: t.name, ok: false, error: e?.error ?? `motor hatası (${res.status})` });
       }
