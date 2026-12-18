@@ -143,12 +143,14 @@ export async function POST(req: NextRequest) {
     }
   };
 
-  const queue = tpls.map((t, i) => () => one(t, i));
-  await Promise.all(
-    Array.from({ length: 3 }, async () => {
-      while (queue.length) await queue.shift()!();
-    }),
-  );
+  // Motor her mockupta ~1,3 GB bellek kullanır: sırayla çalıştır, olmayanı bir kez daha dene
+  for (let i = 0; i < tpls.length; i++) await one(tpls[i], i);
+  const failedIdx = tpls.map((t, i) => [t, i] as const).filter(([t]) => results.some((r) => r.name === t.name && !r.ok));
+  for (const [t, i] of failedIdx) {
+    const at = results.findIndex((r) => r.name === t.name && !r.ok);
+    results.splice(at, 1);
+    await one(t, i);
+  }
 
   await supabase
     .from("designs")
