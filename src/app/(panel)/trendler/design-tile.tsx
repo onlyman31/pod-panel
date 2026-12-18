@@ -192,7 +192,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
                 onClick={d.mockups.length ? () => setGallery(true) : makeMockups}
                 className="h-8 flex-1 cursor-pointer rounded-md bg-accent text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60"
               >
-                {mk === "run" ? "Mockuplar yapılıyor… (~1 dk)" : d.mockups.length ? `🖼 Mockuplar (${d.mockups.length})` : "🖼 Mockup üret"}
+                {mk === "run" ? "Mockuplar yapılıyor… (~2 dk)" : d.mockups.length ? `🖼 Mockuplar (${d.mockups.length})` : "🖼 Mockup üret"}
               </button>
               {d.mockups.length > 0 && mk !== "run" && (
                 <button type="button" onClick={makeMockups} title="Yeniden üret" className="h-8 cursor-pointer rounded-md border border-line-strong px-2 text-xs hover:border-ink">
