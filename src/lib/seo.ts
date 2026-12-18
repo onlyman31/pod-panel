@@ -102,7 +102,7 @@ export async function writeSeo(opts: {
   const notes: string[] = [];
   const ok = opts.pool.filter((r) => r.avg_searches >= TAG_MIN_SEARCHES && !isBlocked(r.keyword, opts.custom));
   const scored = ok.map((r) => ({ r, rel: relevance(r.keyword, opts.words, opts.seeds) }));
-  const tagOk = (r: BankRow) => r.keyword.length <= TAG_MAX_CHARS && r.keyword.includes(" ");
+  const tagOk = (r: BankRow) => r.keyword.length <= TAG_MAX_CHARS && r.keyword.includes(" ") && !/\b(png|svg|sticker|mug|download|digital|printable|clipart|mockup|cricut|sublimation|decal)\b/.test(r.keyword);
   // Rekabete göre: aynı aramada daha az rakip daha iyi
   const value = (r: BankRow) => r.avg_searches / Math.sqrt(Math.max(1, r.competition ?? 50000));
   const specific = scored.filter((x) => x.rel > 0 && tagOk(x.r)).sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r)).map((x) => x.r);
@@ -115,7 +115,7 @@ export async function writeSeo(opts: {
 
   const r = await askJson<{ title: string; tags: string[]; intro: string }>({
     system: `You write Etsy SEO for a US shop selling Comfort Colors t-shirts. Use ONLY the verified eRank keywords given for tags; never invent tag keywords.
-TAGS: up to 13 tags copied EXACTLY (character-for-character) from the candidate lists. Fill most tags from SPECIFIC_CANDIDATES (they match what is on this design). Use AT MOST 3 tags from BROAD_CANDIDATES (generic occasion/gift tags), and only if they fit. Order: product-specific first, then design style/theme, then gift/recipient tags. Prefer high searches with LOW competition. No near-duplicates (e.g. both "valentine shirt" and "valentines shirt"). If fewer than 13 good candidates exist, return fewer — never pad with irrelevant tags.
+TAGS: up to 13 tags copied EXACTLY (character-for-character) from the candidate lists. Fill most tags from SPECIFIC_CANDIDATES (they match what is on this design). Use AT MOST 3 tags from BROAD_CANDIDATES (generic occasion/gift tags), and only if they fit. Order: product-specific first, then design style/theme, then gift/recipient tags. Prefer high searches with LOW competition. No near-duplicates (e.g. both "valentine shirt" and "valentines shirt"). Every tag must be TRUE for this exact design and its buyer (adults buying a Comfort Colors tee): never pick a tag naming an audience, age group, occupation, place, pet breed, relationship or quoted phrase that the design does not show or clearly target (e.g. classroom, preschool, kids, toddler, teacher, nurse, girlfriend, boyfriend, dog mom, a breed, "i love my ...") unless the brief clearly targets it. Never pick png/svg/sticker/mug/digital-download tags. If fewer than 13 good candidates exist, return fewer — never pad with irrelevant tags.
 TITLE: 13-14 words, max 140 characters. Start with the most specific phrase that describes THIS design (from TITLE_KEYWORDS, or the design's own theme words: ${JSON.stringify(opts.words)}), then add relevant searched phrases. Include "Comfort Colors" within the first 6 words. The title must NOT start with any of these openings already used by other listings: ${JSON.stringify(opts.usedLeads)}. Natural and readable, no keyword spam, no word more than twice, phrases separated by commas only.
 INTRO: 2-3 friendly English sentences for the top of the description, describing the design and who it is a gift for. No price, no shipping promises.
 Never use brand, team, celebrity, character, movie, song names or trademarks, the phrases "Most Likely To" or "Road Trip".`,
