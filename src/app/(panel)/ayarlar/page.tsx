@@ -1,21 +1,34 @@
 import { createClient } from "@/lib/supabase/server";
-import { deleteDriveKey, deleteOpenAiKey, deletePodbulCredentials } from "../actions";
+import { deleteDriveKey, deleteDriveOAuth, deleteOpenAiKey, deletePodbulCredentials } from "../actions";
 import { OpenAiForm } from "./openai-form";
+import { DriveOAuthForm } from "./drive-oauth-form";
 import { DriveForm } from "./drive-form";
 import { CompanyForm } from "./company-form";
 import { PodbulForm } from "./podbul-form";
 
-export default async function SettingsPage() {
+export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar">) {
+  const sp = await searchParams;
   const supabase = await createClient();
   const { data: userData } = await supabase.auth.getUser();
   const uid = userData.user?.id ?? "";
 
-  const [{ data: profile }, { data: conn }, { data: drive }, { data: ai }] = await Promise.all([
+  const [{ data: profile }, { data: conn }, { data: drive }, { data: ai }, { data: dw }] = await Promise.all([
     supabase.from("profiles").select("company_name").eq("id", uid).maybeSingle(),
     supabase.from("podbul_connections").select("key_hint, updated_at").eq("owner_id", uid).maybeSingle(),
     supabase.from("drive_connections").select("client_email").eq("owner_id", uid).maybeSingle(),
     supabase.from("openai_connections").select("key_hint").eq("owner_id", uid).maybeSingle(),
+    supabase.from("drive_oauth").select("client_id, google_email, root_folder_id, connected_at").eq("owner_id", uid).maybeSingle(),
   ]);
+  const driveMsg: Record<string, [boolean, string]> = {
+    bagli: [true, "Google Drive bağlandı. POD Panel klasörleri kuruldu."],
+    reddedildi: [false, "Google izin ekranında izin verilmedi."],
+    gecersiz: [false, "Bağlantı yarıda kaldı ya da süresi doldu. Tekrar dene."],
+    "yenileme-yok": [false, "Google kalıcı izin vermedi. Tekrar 'Google ile bağlan'a bas."],
+    "istemci-yok": [false, "Önce istemci kimliği ve gizli anahtarı kaydet."],
+    "kayit-hatasi": [false, "İzin kaydedilemedi. Tekrar dene."],
+    hata: [false, typeof sp.m === "string" ? sp.m : "Bir hata oldu."],
+  };
+  const dmsg = typeof sp.drive === "string" ? driveMsg[sp.drive] : undefined;
 
   return (
     <>
@@ -126,6 +139,65 @@ export default async function SettingsPage() {
               <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
               <form action={deleteOpenAiKey} className="mt-2 flex items-center gap-2">
                 <span className="text-xs text-muted">Anahtar panelden silinir. OpenAI hesabına dokunulmaz.</span>
+                <button type="submit" className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white">
+                  Evet, kaldır
+                </button>
+              </form>
+            </details>
+          )}
+        </section>
+
+        <section className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-white p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-bold">Drive&apos;a yazma (tasarım klasörleri)</h2>
+            {dw?.connected_at ? (
+              <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı</span>
+            ) : (
+              <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
+            )}
+          </div>
+          {dmsg && (
+            <p className={"rounded-lg px-3 py-2 text-sm font-semibold " + (dmsg[0] ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>{dmsg[1]}</p>
+          )}
+          <p className="text-sm leading-relaxed text-muted">
+            Panel, baskıya hazırlanan tasarımları Drive&apos;ındaki <strong className="text-ink">POD Panel</strong> klasörüne yazar
+            (Büyütülecek, Büyütülmüş, Baskı Dosyaları). İzin sadece panelin kendi oluşturduğu dosyalar içindir; Drive&apos;ındaki
+            diğer dosyaları göremez.
+          </p>
+          {dw?.connected_at ? (
+            <div className="flex flex-col gap-2 text-sm">
+              <p>
+                Hesap: <strong>{dw.google_email || "—"}</strong>
+              </p>
+              {dw.root_folder_id && (
+                <a href={`https://drive.google.com/drive/folders/${dw.root_folder_id}`} target="_blank" rel="noreferrer" className="font-semibold text-accent underline">
+                  POD Panel klasörünü Drive&apos;da aç
+                </a>
+              )}
+              <a href="/api/drive/oauth/start" className="text-xs text-muted underline">
+                Yeniden bağlan
+              </a>
+            </div>
+          ) : (
+            <>
+              <p className="rounded-lg bg-[#f0f2f5] px-3 py-2 text-xs">
+                Google Cloud&apos;daki yönlendirme adresi (birebir bu olmalı):
+                <br />
+                <span className="break-all font-mono text-ink">https://pod-panel.vercel.app/api/drive/oauth/callback</span>
+              </p>
+              <DriveOAuthForm hasClient={!!dw} />
+              {dw && (
+                <a href="/api/drive/oauth/start" className="flex h-11 items-center justify-center rounded-lg bg-accent text-sm font-semibold text-white hover:bg-accent-dark">
+                  Google ile bağlan
+                </a>
+              )}
+            </>
+          )}
+          {dw && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
+              <form action={deleteDriveOAuth} className="mt-2 flex items-center gap-2">
+                <span className="text-xs text-muted">İzin panelden silinir. Drive&apos;daki dosyalara dokunulmaz.</span>
                 <button type="submit" className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white">
                   Evet, kaldır
                 </button>

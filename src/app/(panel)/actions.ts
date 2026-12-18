@@ -570,3 +570,24 @@ export async function saveShopProducts(shopId: string, _prev: FormState, formDat
   revalidatePath("/trendler");
   return { error: null, ok: true };
 }
+
+// ───────── Drive'a yazma (OAuth) ─────────
+
+export async function saveDriveOAuthClient(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase } = await requireUser();
+  const clientId = String(formData.get("client_id") ?? "").trim();
+  const secret = String(formData.get("client_secret") ?? "").trim();
+  if (!/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId))
+    return { error: "İstemci kimliği ...apps.googleusercontent.com ile bitmeli." };
+  if (secret.length < 10) return { error: "İstemci gizli anahtarı eksik." };
+  const { error } = await supabase.rpc("drive_oauth_save_client", { p_client_id: clientId, p_client_secret: secret });
+  if (error) return { error: "Kaydedilemedi. Bilgileri kontrol et." };
+  revalidatePath("/ayarlar");
+  return { error: null, ok: true };
+}
+
+export async function deleteDriveOAuth() {
+  const { supabase } = await requireUser();
+  await supabase.rpc("drive_oauth_delete");
+  revalidatePath("/ayarlar");
+}

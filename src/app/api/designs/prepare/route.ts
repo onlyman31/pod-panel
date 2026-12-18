@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { cleanDesign, fitToPrint } from "@/lib/print-prep";
+import { accessToken, uploadFile } from "@/lib/drive-oauth";
 
 export const maxDuration = 120;
 
@@ -24,13 +25,29 @@ export async function POST(req: NextRequest) {
     const up1 = await supabase.storage.from("designs").upload(`${base}-clean.png`, clean, { contentType: "image/png", upsert: true });
     const up2 = await supabase.storage.from("designs").upload(`${base}-print.png`, print, { contentType: "image/png", upsert: true });
     if (up1.error || up2.error) throw new Error("Dosya kaydedilemedi.");
+
+    // Drive bağlıysa: temiz dosyayı "Büyütülecek" klasörüne koy (Upscayl oradan alır)
+    let driveTodoId: string | null = null;
+    let driveNote = "Drive bağlı değil";
+    const { data: dw } = await supabase.from("drive_oauth").select("todo_folder_id").maybeSingle();
+    if (dw?.todo_folder_id) {
+      try {
+        const token = await accessToken();
+        const f = await uploadFile(token, dw.todo_folder_id as string, `tasarim-${d.id.slice(0, 8)}.png`, clean);
+        driveTodoId = f.id;
+        driveNote = "Büyütülecek klasörüne kondu";
+      } catch {
+        driveNote = "Drive'a yazılamadı";
+      }
+    }
     await supabase
       .from("designs")
       .update({
         clean_path: `${base}-clean.png`,
         print_path: `${base}-print.png`,
         print_status: "clean",
-        prep_report: { ...report, classicScale: Math.round(scale * 100) / 100, preparedAt: new Date().toISOString() },
+        drive_todo_id: driveTodoId,
+        prep_report: { ...report, classicScale: Math.round(scale * 100) / 100, preparedAt: new Date().toISOString(), drive: driveNote },
       })
       .eq("id", d.id);
     return NextResponse.json({ ok: true, report, scale });

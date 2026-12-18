@@ -27,6 +27,7 @@ export type DesignItem = {
     specksRemoved?: number;
     haloPixels?: number;
     classicScale?: number;
+    drive?: string;
   };
 };
 
@@ -198,6 +199,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
               <li>Silinen leke: {d.report.specksRemoved ?? 0}</li>
               <li>Temizlenen kenar halesi: {d.report.haloPixels ?? 0} piksel</li>
               <li>Boş kenarlar kırpıldı, tasarım baskı alanının üst ortasına yerleşti</li>
+              {d.report.drive && <li>Drive: {d.report.drive}</li>}
             </ul>
             <div className="flex flex-wrap gap-2">
               {d.cleanDownload && (
