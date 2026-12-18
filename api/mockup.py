@@ -67,8 +67,18 @@ class handler(BaseHTTPRequestHandler):
             cfg = req.get("cfg") or {}
             design = Image.open(io.BytesIO(_fetch(str(req.get("design_url", ""))))).convert("RGBA")
             mock = Image.open(io.BytesIO(_fetch(str(req.get("template_url", "")))))
-            ctxs = engine.prepare_all(mock, cfg)
-            img, rep = engine.render_auto(ctxs, design)
+            # Gerçek baskı renkleri: koyu tişörtte koyuyu çıkarma / kreme çevirme kuralları kapalı.
+            # Baskı makinesi tasarımı kendi renkleriyle basar; mockup da öyle göstermeli.
+            if req.get("true_color", True):
+                for a in (cfg.get("areas") or []):
+                    a["light_text"] = False
+                    a["knockout"] = "off"
+                ctxs = engine.prepare_all(mock, cfg)
+                img = engine.render_all(ctxs, design)
+                rep = {"fixes": [], "warnings": [], "tries": 1}
+            else:
+                ctxs = engine.prepare_all(mock, cfg)
+                img, rep = engine.render_auto(ctxs, design)
             buf = io.BytesIO()
             q = int(req.get("quality") or 90)
             img.convert("RGB").save(buf, "JPEG", quality=max(70, min(95, q)), optimize=False, progressive=True)
