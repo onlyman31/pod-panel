@@ -23,6 +23,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
     bagli: [true, "Google Drive bağlandı. POD Panel klasörleri kuruldu."],
     reddedildi: [false, "Google izin ekranında izin verilmedi."],
     gecersiz: [false, "Bağlantı yarıda kaldı ya da süresi doldu. Tekrar dene."],
+    kutu: [false, "Google izin ekranında Drive izninin yanındaki kutu işaretlenmedi. 'Google ile bağlan'a tekrar bas ve izin ekranında Drive kutusunu işaretle."],
     "yenileme-yok": [false, "Google kalıcı izin vermedi. Tekrar 'Google ile bağlan'a bas."],
     "istemci-yok": [false, "Önce istemci kimliği ve gizli anahtarı kaydet."],
     "kayit-hatasi": [false, "İzin kaydedilemedi. Tekrar dene."],
@@ -150,7 +151,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
         <section className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-white p-5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="font-display text-lg font-bold">Drive&apos;a yazma (tasarım klasörleri)</h2>
-            {dw?.connected_at ? (
+            {dw?.connected_at && dw.root_folder_id ? (
               <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı</span>
             ) : (
               <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
@@ -164,7 +165,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
             (Büyütülecek, Büyütülmüş, Baskı Dosyaları). İzin sadece panelin kendi oluşturduğu dosyalar içindir; Drive&apos;ındaki
             diğer dosyaları göremez.
           </p>
-          {dw?.connected_at ? (
+          {dw?.connected_at && dw.root_folder_id ? (
             <div className="flex flex-col gap-2 text-sm">
               <p>
                 Hesap: <strong>{dw.google_email || "—"}</strong>
@@ -185,7 +186,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
                 <br />
                 <span className="break-all font-mono text-ink">https://pod-panel.vercel.app/api/drive/oauth/callback</span>
               </p>
-              <DriveOAuthForm hasClient={!!dw} />
+              {!dw?.connected_at && <DriveOAuthForm hasClient={!!dw} />}
               {dw && (
                 <a href="/api/drive/oauth/start" className="flex h-11 items-center justify-center rounded-lg bg-accent text-sm font-semibold text-white hover:bg-accent-dark">
                   Google ile bağlan

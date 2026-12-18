@@ -26,6 +26,8 @@ export async function GET(req: NextRequest) {
   try {
     const t = await exchangeCode(code, req.nextUrl.origin);
     if (!t.refresh) return back(req, "drive=yenileme-yok");
+    // Google'ın yeni izin ekranında Drive kutusu işaretlenmeden devam edilebiliyor
+    if (!t.scope.includes("drive.file")) return back(req, "drive=kutu");
     const { error } = await supabase.rpc("drive_oauth_save_token", { p_refresh: t.refresh, p_email: t.email });
     if (error) return back(req, "drive=kayit-hatasi");
 

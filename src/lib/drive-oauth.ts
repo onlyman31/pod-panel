@@ -41,7 +41,7 @@ export async function exchangeCode(code: string, origin: string) {
     }),
     cache: "no-store",
   });
-  const body = (await res.json().catch(() => null)) as { refresh_token?: string; access_token?: string; id_token?: string; error?: string } | null;
+  const body = (await res.json().catch(() => null)) as { refresh_token?: string; access_token?: string; id_token?: string; scope?: string; error?: string } | null;
   if (!res.ok || !body?.access_token) throw new DriveWriteError(`Google izni tamamlanamadı (${body?.error ?? res.status}).`, "auth");
   let email = "";
   if (body.id_token) {
@@ -51,7 +51,7 @@ export async function exchangeCode(code: string, origin: string) {
       email = "";
     }
   }
-  return { refresh: body.refresh_token ?? null, access: body.access_token, email };
+  return { refresh: body.refresh_token ?? null, access: body.access_token, email, scope: body.scope ?? "" };
 }
 
 const cache = new Map<string, { token: string; exp: number }>();
