@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { cleanDesign, fitToPrint } from "@/lib/print-prep";
+import { cleanDesign, clearCounters, fitToPrint } from "@/lib/print-prep";
 import { accessToken, uploadFile } from "@/lib/drive-oauth";
 
 export const maxDuration = 120;
@@ -19,7 +19,8 @@ export async function POST(req: NextRequest) {
   if (dlErr || !file) return NextResponse.json({ ok: false, error: "Tasarım dosyası okunamadı." }, { status: 500 });
 
   try {
-    const { png: clean, report } = await cleanDesign(Buffer.from(await file.arrayBuffer()));
+    const { png: clean0, report } = await cleanDesign(Buffer.from(await file.arrayBuffer()));
+    const { png: clean, removed: countersCleared } = await clearCounters(clean0);
     const { png: print, scale } = await fitToPrint(clean);
     const base = `${u.user.id}/${d.id}`;
     const up1 = await supabase.storage.from("designs").upload(`${base}-clean.png`, clean, { contentType: "image/png", upsert: true });
@@ -54,7 +55,7 @@ export async function POST(req: NextRequest) {
         print_path: `${base}-print.png`,
         print_status: "clean",
         drive_todo_id: driveTodoId,
-        prep_report: { ...report, classicScale: Math.round(scale * 100) / 100, preparedAt: new Date().toISOString(), drive: driveNote },
+        prep_report: { ...report, countersCleared, classicScale: Math.round(scale * 100) / 100, preparedAt: new Date().toISOString(), drive: driveNote },
       })
       .eq("id", d.id);
     return NextResponse.json({ ok: true, report, scale });

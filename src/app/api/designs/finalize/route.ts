@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { fitToPrint, PRINT_W, PRINT_H, PRINT_DPI } from "@/lib/print-prep";
+import { clearCounters, fitToPrint, PRINT_W, PRINT_H, PRINT_DPI } from "@/lib/print-prep";
 import { listImagesDeep, downloadFile, DriveError } from "@/lib/drive";
 import { accessToken, createFolder, deleteFile, uploadLarge, DriveWriteError } from "@/lib/drive-oauth";
 
@@ -27,7 +27,7 @@ export async function POST() {
 
   const { data: waiting } = await supabase
     .from("designs")
-    .select("id, shop_id, drive_todo_id, prep_report, print_path")
+    .select("id, shop_id, drive_todo_id, drive_print_id, prep_report, print_path")
     .eq("print_status", "clean")
     .order("created_at", { ascending: true })
     .limit(200);
@@ -75,7 +75,8 @@ export async function POST() {
     const shop = row.shop_id ? (shopNames.get(row.shop_id) ?? "Genel") : "Genel";
     try {
       const src = await downloadFile(file.id);
-      const { png, scale } = await fitToPrint(src);
+      const { png: src2, removed: countersCleared } = await clearCounters(src);
+      const { png, scale } = await fitToPrint(src2);
 
       let folderId = folders[shop];
       if (!folderId) {
@@ -89,6 +90,8 @@ export async function POST() {
       const st = await supabase.storage.from("designs").upload(printPath, png, { contentType: "image/png", upsert: true });
 
       if (row.drive_todo_id) await deleteFile(token, row.drive_todo_id as string);
+      // yeniden tamamlanıyorsa eski baskı dosyası Drive'da çift kalmasın
+      if (row.drive_print_id && row.drive_print_id !== up.id) await deleteFile(token, row.drive_print_id as string);
 
       await supabase
         .from("designs")
@@ -99,7 +102,7 @@ export async function POST() {
           drive_todo_id: null,
           prep_report: {
             ...((row.prep_report as object) ?? {}),
-            upscayl: { source: file.name, finalScale: Math.round(scale * 100) / 100, size: `${PRINT_W}×${PRINT_H}`, dpi: PRINT_DPI },
+            upscayl: { source: file.name, countersCleared, finalScale: Math.round(scale * 100) / 100, size: `${PRINT_W}×${PRINT_H}`, dpi: PRINT_DPI },
             drive: `Baskı Dosyaları/${shop} klasörüne kondu`,
             driveLink: up.webViewLink,
             finishedAt: new Date().toISOString(),
