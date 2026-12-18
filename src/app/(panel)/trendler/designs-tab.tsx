@@ -20,7 +20,7 @@ export async function DesignsTab({ cardId, onlySaved }: { cardId: string | null;
   const supabase = await createClient();
   let qb = supabase
     .from("designs")
-    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report")
+    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report, seo")
     .order("created_at", { ascending: false })
     .limit(240);
   if (cardId) qb = qb.eq("card_id", cardId);
@@ -90,6 +90,7 @@ export async function DesignsTab({ cardId, onlySaved }: { cardId: string | null;
       report: (r.prep_report ?? {}) as DesignItem["report"],
       createdAt: r.created_at,
       mockups: mockMap.get(r.id) ?? [],
+      seo: (r.seo ?? null) as DesignItem["seo"],
     });
     groups.set(key, g);
   }

@@ -1,0 +1,176 @@
+"use client";
+
+import { useState } from "react";
+import type { SeoResult } from "@/lib/seo";
+
+const fmt = (n: number) => n.toLocaleString("tr-TR");
+
+/** Tasarım kartındaki "✍️ SEO" düğmesi ve penceresi */
+export function SeoButton({ designId, initial }: { designId: string; initial: SeoResult | null }) {
+  const [seo, setSeo] = useState<SeoResult | null>(initial);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [copied, setCopied] = useState("");
+  const [tpl, setTpl] = useState<string | null>(null);
+  const [tplSaved, setTplSaved] = useState(false);
+
+  const run = async (fresh = false) => {
+    setBusy(true);
+    setErr("");
+    try {
+      const r = await fetch("/api/designs/seo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ designId, fresh }) });
+      const j = (await r.json()) as { ok: boolean; seo?: SeoResult; error?: string };
+      if (j.ok && j.seo) setSeo(j.seo);
+      else setErr(j.error ?? "Yazılamadı.");
+    } catch {
+      setErr("Bağlantı koptu, tekrar dene.");
+    }
+    setBusy(false);
+  };
+
+  const copy = async (what: string, text: string) => {
+    await navigator.clipboard.writeText(text);
+    setCopied(what);
+    setTimeout(() => setCopied(""), 1500);
+  };
+
+  const label = busy ? "SEO yazılıyor…" : seo?.status === "ready" ? "✍️ SEO · gör" : seo?.status === "waiting" ? "⏳ SEO · eRank bekleniyor" : "✍️ SEO yaz";
+
+  return (
+    <>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setOpen(true);
+          if (!seo || seo.status === "error" || seo.status === "waiting") run();
+        }}
+        className={
+          "h-8 cursor-pointer rounded-md border text-xs font-semibold disabled:opacity-60 " +
+          (seo?.status === "ready" ? "border-[#9fd9b4] bg-ok-bg text-ok" : "border-line-strong bg-white hover:border-ink")
+        }
+      >
+        {label}
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 pt-10" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
+          <div className="flex w-full max-w-3xl flex-col gap-4 rounded-xl bg-white p-5">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold">SEO · eRank doğrulamalı</h2>
+              <button type="button" onClick={() => setOpen(false)} className="cursor-pointer text-sm text-muted hover:text-ink">
+                Kapat ✕
+              </button>
+            </div>
+
+            {busy && <p className="text-sm">Yazılıyor… (yaklaşık 30 sn)</p>}
+            {err && <p className="text-sm font-semibold text-warn">{err}</p>}
+
+            {!busy && seo?.status === "waiting" && (
+              <div className="rounded-lg border border-line bg-[#fff6e0] p-3 text-sm">
+                <p className="font-semibold">Bu konu için eRank verisi henüz yok.</p>
+                <p className="mt-1">
+                  Şu aramalar eRank kuyruğuna eklendi; günlük eRank görevi bunları senin hesabında arayıp bankaya yazar. Sonra bu düğmeye tekrar bas:
+                </p>
+                <ul className="mt-2 list-inside list-disc">
+                  {seo.seeds.map((s) => (
+                    <li key={s}>{s}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {!busy && seo?.status === "error" && <p className="text-sm text-warn">{seo.error}</p>}
+
+            {!busy && seo?.status === "ready" && (
+              <>
+                <section className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold">Başlık ({seo.title?.split(" ").length ?? 0} kelime · {seo.title?.length ?? 0} karakter)</h3>
+                    <button type="button" onClick={() => copy("title", seo.title ?? "")} className="cursor-pointer text-xs font-semibold text-accent">
+                      {copied === "title" ? "Kopyalandı ✓" : "Kopyala"}
+                    </button>
+                  </div>
+                  <p className="rounded-lg border border-line bg-[#f7f8fa] p-2 text-sm">{seo.title}</p>
+                </section>
+
+                <section className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold">Etiketler ({seo.tags?.length ?? 0}/13) · eRank aylık arama / rekabet</h3>
+                    <button type="button" onClick={() => copy("tags", (seo.tags ?? []).map((t) => t.k).join(", "))} className="cursor-pointer text-xs font-semibold text-accent">
+                      {copied === "tags" ? "Kopyalandı ✓" : "Hepsini kopyala"}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(seo.tags ?? []).map((t) => (
+                      <span key={t.k} className="rounded-full border border-line-strong bg-white px-2.5 py-1 text-xs">
+                        <strong>{t.k}</strong> <span className="text-muted">· {fmt(t.searches)} / {t.competition != null ? fmt(t.competition) : "?"}</span>
+                      </span>
+                    ))}
+                  </div>
+                </section>
+
+                <section className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold">Açıklama</h3>
+                    <button type="button" onClick={() => copy("desc", seo.description ?? "")} className="cursor-pointer text-xs font-semibold text-accent">
+                      {copied === "desc" ? "Kopyalandı ✓" : "Kopyala"}
+                    </button>
+                  </div>
+                  <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-[#f7f8fa] p-2 font-sans text-sm">{seo.description}</pre>
+                </section>
+
+                {!!seo.notes?.length && (
+                  <ul className="list-inside list-disc text-xs text-muted">
+                    {seo.notes.map((n) => (
+                      <li key={n}>{n}</li>
+                    ))}
+                  </ul>
+                )}
+                <p className="text-xs text-muted">
+                  Kullanılan eRank aramaları: {seo.seeds.join(" · ")} — havuzda {seo.pool} doğrulanmış kelime vardı.
+                </p>
+              </>
+            )}
+
+            <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+              <button type="button" disabled={busy} onClick={() => run(false)} className="h-9 cursor-pointer rounded-lg bg-ink px-3 text-sm font-semibold text-white disabled:opacity-50">
+                ↻ Yeniden yaz
+              </button>
+              <button type="button" disabled={busy} onClick={() => run(true)} className="h-9 cursor-pointer rounded-lg border border-line-strong px-3 text-sm font-semibold disabled:opacity-50">
+                Yeni kelimelerle yeniden
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (tpl !== null) return setTpl(null);
+                  const r = await fetch("/api/designs/seo");
+                  setTpl(((await r.json()) as { template: string }).template);
+                }}
+                className="h-9 cursor-pointer rounded-lg px-3 text-sm text-muted hover:text-ink"
+              >
+                📄 Açıklama şablonu
+              </button>
+            </div>
+            {tpl !== null && (
+              <div className="flex flex-col gap-2">
+                <p className="text-xs text-muted">Her ilanda aynı kalan bölümler. {"{INTRO}"} yazan yere tasarıma özel giriş cümleleri gelir.</p>
+                <textarea value={tpl} onChange={(e) => (setTpl(e.target.value), setTplSaved(false))} rows={12} className="rounded-lg border border-line-strong p-2 font-mono text-xs" />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const r = await fetch("/api/designs/seo", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ template: tpl }) });
+                    setTplSaved(((await r.json()) as { ok: boolean }).ok);
+                  }}
+                  className="h-9 w-fit cursor-pointer rounded-lg bg-ink px-3 text-sm font-semibold text-white"
+                >
+                  {tplSaved ? "Kaydedildi ✓" : "Şablonu kaydet"}
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

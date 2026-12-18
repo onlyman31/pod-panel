@@ -3,6 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { deleteDesign, setDesignSaved } from "../actions";
+import type { SeoResult } from "@/lib/seo";
+import { SeoButton } from "./seo-button";
 
 export type DesignItem = {
   id: string;
@@ -18,6 +20,7 @@ export type DesignItem = {
   download: string | null;
   createdAt: string;
   mockups: { name: string; view: string | null; download: string | null }[];
+  seo: SeoResult | null;
   printStatus: "none" | "clean" | "upscaled" | "ready";
   cleanView: string | null;
   cleanDownload: string | null;
@@ -202,6 +205,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
               )}
             </div>
           )}
+          {d.printStatus === "ready" && <SeoButton designId={d.id} initial={d.seo} />}
           {mkMsg && <span className="text-[10px] font-semibold text-warn">{mkMsg}</span>}
           {prepErr && <span className="text-[10px] font-semibold text-warn">{prepErr}</span>}
         </div>
