@@ -1,0 +1,120 @@
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { fitToPrint, PRINT_W, PRINT_H, PRINT_DPI } from "@/lib/print-prep";
+import { listImagesDeep, downloadFile, DriveError } from "@/lib/drive";
+import { accessToken, createFolder, deleteFile, uploadLarge, DriveWriteError } from "@/lib/drive-oauth";
+
+export const maxDuration = 300;
+
+const PER_CALL = 4;
+const TIME_BUDGET = 200_000;
+
+const safeName = (s: string) => s.replace(/[^A-Za-z0-9]+/g, "") || "Genel";
+
+/**
+ * "Büyütülenleri tamamla": Upscayl'ın "Büyütülmüş" klasörüne bıraktığı dosyaları bulur,
+ * 4200×4800 · 300 DPI son haline getirir ve "Baskı Dosyaları/<Mağaza>" klasörüne koyar.
+ */
+export async function POST() {
+  const started = Date.now();
+  const supabase = await createClient();
+  const { data: u } = await supabase.auth.getUser();
+  if (!u.user) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
+
+  const { data: dw } = await supabase.from("drive_oauth").select("upscaled_folder_id, print_folder_id, shop_folders").maybeSingle();
+  if (!dw?.upscaled_folder_id || !dw.print_folder_id)
+    return NextResponse.json({ ok: false, error: "Drive klasörleri kurulmamış. Ayarlar'dan Drive'a yazmayı bağla." });
+
+  const { data: waiting } = await supabase
+    .from("designs")
+    .select("id, shop_id, drive_todo_id, prep_report, print_path")
+    .eq("print_status", "clean")
+    .order("created_at", { ascending: true })
+    .limit(200);
+  const rows = waiting ?? [];
+  if (rows.length === 0) return NextResponse.json({ ok: true, done: 0, remaining: 0, missing: 0, notes: ["Büyütme bekleyen tasarım yok."] });
+
+  let files;
+  try {
+    files = await listImagesDeep(dw.upscaled_folder_id as string);
+  } catch (e) {
+    const msg = e instanceof DriveError ? e.message : "Büyütülmüş klasörü okunamadı.";
+    return NextResponse.json({ ok: false, error: msg + " (Panelin okuma bağlantısı Ayarlar'da bağlı olmalı.)" });
+  }
+
+  // Her tasarım için dosya adında "-<ilk 8 hane>" geçen en büyük dosyayı seç
+  const matches: { row: (typeof rows)[number]; file: (typeof files)[number] }[] = [];
+  let notPng = 0;
+  for (const r of rows) {
+    const key = "-" + r.id.slice(0, 8);
+    const cands = files.filter((f) => f.name.includes(key));
+    const png = cands.filter((f) => f.mimeType === "image/png").sort((a, b) => (b.size ?? 0) - (a.size ?? 0));
+    if (png[0]) matches.push({ row: r, file: png[0] });
+    else if (cands.length) notPng++;
+  }
+
+  const shopNames = new Map<string, string>();
+  const shopIds = [...new Set(rows.map((r) => r.shop_id).filter(Boolean))] as string[];
+  if (shopIds.length) {
+    const { data: shops } = await supabase.from("shops").select("id, name").in("id", shopIds);
+    for (const s of shops ?? []) shopNames.set(s.id as string, s.name as string);
+  }
+  const folders = { ...((dw.shop_folders as Record<string, string>) ?? {}) };
+
+  let token: string;
+  try {
+    token = await accessToken();
+  } catch (e) {
+    return NextResponse.json({ ok: false, error: e instanceof DriveWriteError ? e.message : "Drive'a yazma izni alınamadı." });
+  }
+
+  const notes: string[] = [];
+  let done = 0;
+  for (const { row, file } of matches.slice(0, PER_CALL)) {
+    if (Date.now() - started > TIME_BUDGET) break;
+    const shop = row.shop_id ? (shopNames.get(row.shop_id) ?? "Genel") : "Genel";
+    try {
+      const src = await downloadFile(file.id);
+      const { png, scale } = await fitToPrint(src);
+
+      let folderId = folders[shop];
+      if (!folderId) {
+        folderId = await createFolder(token, shop, dw.print_folder_id as string);
+        folders[shop] = folderId;
+        await supabase.rpc("drive_oauth_set_shop_folder", { p_shop: shop, p_folder: folderId });
+      }
+      const up = await uploadLarge(token, folderId, `${safeName(shop)}-${row.id.slice(0, 8)}.png`, png);
+
+      const printPath = (row.print_path as string | null) ?? `${u.user.id}/${row.id}-print.png`;
+      const st = await supabase.storage.from("designs").upload(printPath, png, { contentType: "image/png", upsert: true });
+
+      if (row.drive_todo_id) await deleteFile(token, row.drive_todo_id as string);
+
+      await supabase
+        .from("designs")
+        .update({
+          print_status: "ready",
+          print_path: printPath,
+          drive_print_id: up.id,
+          drive_todo_id: null,
+          prep_report: {
+            ...((row.prep_report as object) ?? {}),
+            upscayl: { source: file.name, finalScale: Math.round(scale * 100) / 100, size: `${PRINT_W}×${PRINT_H}`, dpi: PRINT_DPI },
+            drive: `Baskı Dosyaları/${shop} klasörüne kondu`,
+            driveLink: up.webViewLink,
+            finishedAt: new Date().toISOString(),
+            ...(st.error ? { storageNote: "Panel kopyası kaydedilemedi" } : {}),
+          },
+        })
+        .eq("id", row.id);
+      done++;
+    } catch (e) {
+      notes.push(`${row.id.slice(0, 8)}: ${e instanceof Error ? e.message : "tamamlanamadı"}`);
+    }
+  }
+
+  const remaining = Math.max(0, matches.length - done - notes.length);
+  const missing = rows.length - matches.length;
+  if (notPng) notes.push(`${notPng} dosya PNG değil — Upscayl Ayarlar'da "Save Image As: PNG" seçili olmalı.`);
+  return NextResponse.json({ ok: true, done, remaining, missing, notes });
+}

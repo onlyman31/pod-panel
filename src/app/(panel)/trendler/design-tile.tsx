@@ -28,6 +28,8 @@ export type DesignItem = {
     haloPixels?: number;
     classicScale?: number;
     drive?: string;
+    driveLink?: string | null;
+    upscayl?: { source?: string; finalScale?: number };
   };
 };
 
@@ -148,8 +150,15 @@ export function DesignTile({ d }: { d: DesignItem }) {
               {prep === "run" ? "Temizleniyor…" : "🧼 Baskıya hazırla"}
             </button>
           ) : (
-            <button type="button" onClick={() => setCompare(true)} className="h-8 cursor-pointer rounded-md border border-[#9fd9b4] bg-ok-bg text-xs font-semibold text-ok">
-              ✓ Temizlendi · önce/sonra
+            <button
+              type="button"
+              onClick={() => setCompare(true)}
+              className={
+                "h-8 cursor-pointer rounded-md border text-xs font-semibold " +
+                (d.printStatus === "ready" ? "border-[#9fd9b4] bg-ok-bg text-ok" : "border-line-strong bg-[#fff6e0] text-[#8a5a00]")
+              }
+            >
+              {d.printStatus === "ready" ? "✅ Baskıya hazır · gör" : "⏳ Upscayl bekliyor · önce/sonra"}
             </button>
           )}
           {prepErr && <span className="text-[10px] font-semibold text-warn">{prepErr}</span>}
@@ -209,13 +218,19 @@ export function DesignTile({ d }: { d: DesignItem }) {
               )}
               {d.printDownload && (
                 <a href={d.printDownload} className="flex h-9 items-center rounded-lg border border-line-strong px-3 text-sm font-semibold hover:border-ink">
-                  ⬇ 4200×4800 · 300 DPI (klasik büyütme, geçici)
+                  {d.printStatus === "ready" ? "⬇ Baskı dosyası 4200×4800 · 300 DPI (Upscayl)" : "⬇ 4200×4800 · 300 DPI (klasik büyütme, geçici)"}
+                </a>
+              )}
+              {d.printStatus === "ready" && d.report.driveLink && (
+                <a href={d.report.driveLink} target="_blank" rel="noreferrer" className="flex h-9 items-center rounded-lg border border-line-strong px-3 text-sm font-semibold hover:border-ink">
+                  Drive&apos;da aç ↗
                 </a>
               )}
             </div>
             <p className="text-xs text-muted">
-              4200×4800 dosyası şimdilik klasik büyütmeyle yapıldı ({d.report.classicScale ?? "?"}× büyütme). Upscayl kurulunca
-              aynı dosya yapay zekâ büyütmesiyle keskin hale gelecek.
+              {d.printStatus === "ready"
+                ? "Baskı dosyası Upscayl'ın yapay zekâ büyütmesiyle yapıldı ve Drive'da Baskı Dosyaları / mağaza klasöründe."
+                : `4200×4800 dosyası şimdilik klasik büyütmeyle (${d.report.classicScale ?? "?"}×). Upscayl'da büyütüp "Büyütülenleri tamamla"ya basınca keskin hali gelir.`}
             </p>
           </div>
         </div>

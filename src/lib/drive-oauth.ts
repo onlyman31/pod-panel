@@ -121,6 +121,37 @@ export async function uploadFile(token: string, folderId: string, name: string, 
   return r;
 }
 
+/** Büyük dosyalar için parça parça olmayan "resumable" yükleme (tek PUT) */
+export async function uploadLarge(token: string, folderId: string, name: string, data: Buffer, mime = "image/png") {
+  let init: Response;
+  try {
+    init = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,webViewLink", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json; charset=UTF-8",
+        "X-Upload-Content-Type": mime,
+        "X-Upload-Content-Length": String(data.length),
+      },
+      body: JSON.stringify({ name, parents: [folderId] }),
+      cache: "no-store",
+    });
+  } catch {
+    throw new DriveWriteError("Google Drive'a ulaşılamadı.", "network");
+  }
+  const loc = init.headers.get("location");
+  if (!init.ok || !loc) throw new DriveWriteError(`Google Drive yüklemeyi başlatmadı (${init.status}).`, "api");
+  let res: Response;
+  try {
+    res = await fetch(loc, { method: "PUT", headers: { "Content-Type": mime }, body: new Uint8Array(data), cache: "no-store", signal: AbortSignal.timeout(180000) });
+  } catch {
+    throw new DriveWriteError("Yükleme yarıda kesildi.", "network");
+  }
+  const body = (await res.json().catch(() => null)) as { id?: string; webViewLink?: string } | null;
+  if (!res.ok || !body?.id) throw new DriveWriteError(`Dosya Drive'a yüklenemedi (${res.status}).`, "api");
+  return { id: body.id, webViewLink: body.webViewLink ?? null };
+}
+
 export async function deleteFile(token: string, id: string) {
   await fetch(`https://www.googleapis.com/drive/v3/files/${id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
 }

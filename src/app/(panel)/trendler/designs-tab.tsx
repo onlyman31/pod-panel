@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { DesignTile, type DesignItem } from "./design-tile";
+import { FinalizeButton } from "./finalize-button";
 
 const PRODUCT_LABEL: Record<string, string> = {
   tshirt: "Kısa kol tişört",
@@ -68,11 +69,17 @@ export async function DesignsTab({ cardId, onlySaved }: { cardId: string | null;
     groups.set(key, g);
   }
 
+  const [{ count: waitingCount }, { count: readyCount }] = await Promise.all([
+    supabase.from("designs").select("id", { count: "exact", head: true }).eq("print_status", "clean"),
+    supabase.from("designs").select("id", { count: "exact", head: true }).eq("print_status", "ready"),
+  ]);
+
   const pill = (on: boolean) => "rounded-full border px-3 py-1 text-sm font-semibold " + (on ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink");
   const timeFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
 
   return (
     <div className="flex flex-col gap-4">
+      {(waitingCount ?? 0) + (readyCount ?? 0) > 0 && <FinalizeButton waiting={waitingCount ?? 0} ready={readyCount ?? 0} />}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Link href="/trendler?sekme=tasarimlar" className={pill(!onlySaved && !cardId)}>
           Tümü

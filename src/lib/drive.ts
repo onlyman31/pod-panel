@@ -231,3 +231,40 @@ export async function fetchFileThumbnail(id: string, size = 200): Promise<Respon
   if (!f.thumbnailLink) throw new DriveError("Küçük resim yok.", "not_found");
   return fetchThumbnail(f.thumbnailLink.replace(/=s\d+$/, `=s${size}`));
 }
+
+export type UpscaledFile = { id: string; name: string; mimeType: string; size: number | null };
+
+/** Büyütülmüş klasöründeki görselleri alt klasörleriyle (Upscayl kendi alt klasörünü açar) listeler */
+export async function listImagesDeep(folderId: string, depth = 2): Promise<UpscaledFile[]> {
+  const out: UpscaledFile[] = [];
+  const walk = async (id: string, d: number) => {
+    const items = await listFolder(id);
+    for (const it of items) {
+      if (it.isFolder) {
+        if (d > 0) await walk(it.id, d - 1);
+      } else if (it.mimeType.startsWith("image/")) {
+        out.push({ id: it.id, name: it.name, mimeType: it.mimeType, size: it.size });
+      }
+    }
+  };
+  await walk(folderId, depth);
+  return out;
+}
+
+/** Dosyanın içeriğini servis hesabıyla indirir */
+export async function downloadFile(id: string): Promise<Buffer> {
+  if (!FILE_ID_RE.test(id)) throw new DriveError("Geçersiz dosya.", "api");
+  const token = await getToken();
+  let res: Response;
+  try {
+    res = await fetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store",
+      signal: AbortSignal.timeout(120000),
+    });
+  } catch {
+    throw new DriveError("Google Drive'a ulaşılamadı.", "network");
+  }
+  if (!res.ok) throw new DriveError(`Dosya indirilemedi (${res.status}).`, res.status === 404 ? "not_found" : "api");
+  return Buffer.from(await res.arrayBuffer());
+}
