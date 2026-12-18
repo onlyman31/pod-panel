@@ -348,10 +348,13 @@ export function buildTopics(rows: TrendRow[], custom: IpTerm[], windowHours = 24
 }
 
 export const researchLinks = (label: string) => {
-  const q = encodeURIComponent(label + " shirt");
+  const term = label + " shirt";
+  const q = encodeURIComponent(term);
   return {
+    term,
+    label,
     etsy: `https://www.etsy.com/search?q=${q}`,
-    erank: `https://members.erank.com/keyword-tool?keywords=${encodeURIComponent(label)}&country=USA&source=etsy`,
+    erank: `https://members.erank.com/keyword-tool?keyword=${q}&source=etsy&country=USA`,
     uspto: `https://tmsearch.uspto.gov/search/search-results?query=${encodeURIComponent(label)}&section=default`,
     gtrends: `https://trends.google.com/explore?geo=US&date=now%207-d&q=${encodeURIComponent(label)}`,
   };

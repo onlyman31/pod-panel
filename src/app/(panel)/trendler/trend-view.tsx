@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { CATEGORY_LABELS, researchLinks, type Topic } from "@/lib/trend-analysis";
+import { RLink } from "./research-link";
 
 const num = new Intl.NumberFormat("tr-TR");
 const time = new Intl.DateTimeFormat("tr-TR", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short", timeZone: "Europe/Istanbul" });
@@ -163,13 +164,13 @@ export function TrendView({ topics }: { topics: Topic[] }) {
                       <RiskBadge t={t} />
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap text-xs font-semibold">
-                      <a href={l.erank} target="_blank" rel="noreferrer" className="text-accent hover:underline">eRank</a>
+                      <RLink href={l.erank} term={l.term}>eRank</RLink>
                       {" · "}
-                      <a href={l.etsy} target="_blank" rel="noreferrer" className="text-accent hover:underline">Etsy</a>
+                      <RLink href={l.etsy} term={l.term}>Etsy</RLink>
                       {" · "}
-                      <a href={l.uspto} target="_blank" rel="noreferrer" className="text-accent hover:underline">USPTO</a>
+                      <RLink href={l.uspto} term={l.label}>USPTO</RLink>
                       {" · "}
-                      <a href={l.gtrends} target="_blank" rel="noreferrer" className="text-accent hover:underline">Trends</a>
+                      <RLink href={l.gtrends} term={l.label}>Trends</RLink>
                     </td>
                   </tr>
                   {isOpen && (

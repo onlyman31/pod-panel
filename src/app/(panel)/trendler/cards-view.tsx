@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { RLink } from "./research-link";
 import { newConcepts, refreshDailyPicks, refreshTrendCards } from "../actions";
 import { PRODUCTS, isProduct, type ProductType } from "@/lib/products";
 
@@ -493,7 +494,18 @@ function Modal({ title, onClose, children, wide }: { title: string; onClose: () 
 }
 
 function DetailModal({ card: c, onClose, onGenerate }: { card: CardRow; onClose: () => void; onGenerate: () => void }) {
-  const q = encodeURIComponent(c.title_en);
+  // Başlık uzun bir haber cümlesi; aramada işe yarayan ilk 3 anlamlı kelimeyi al
+  const STOP = new Set("the a an and or of for to in on at with by from is are be as its it this that new now early starts start gets get your our their more most why how what who".split(" "));
+  const core = c.title_en
+    .replace(/[^A-Za-z0-9' ]+/g, " ")
+    .split(/\s+/)
+    .filter((w) => w && !STOP.has(w.toLowerCase()))
+    .slice(0, 3)
+    .join(" ")
+    .toLowerCase();
+  const term = core + " shirt";
+  const q = encodeURIComponent(term);
+  const qc = encodeURIComponent(core);
   return (
     <Modal title={c.title_tr} onClose={onClose} wide>
       <p className="-mt-3 text-sm text-muted">{c.title_en}</p>
@@ -537,10 +549,11 @@ function DetailModal({ card: c, onClose, onGenerate }: { card: CardRow; onClose:
         </ul>
       </div>
       <div className="flex flex-wrap gap-3 border-t border-line pt-3 text-xs font-semibold">
-        <a className="text-accent hover:underline" target="_blank" rel="noreferrer" href={`https://members.erank.com/keyword-tool?keywords=${q}&country=USA&source=etsy`}>eRank</a>
-        <a className="text-accent hover:underline" target="_blank" rel="noreferrer" href={`https://www.etsy.com/search?q=${q}`}>Etsy&apos;de ara</a>
-        <a className="text-accent hover:underline" target="_blank" rel="noreferrer" href={`https://tmsearch.uspto.gov/search/search-results?query=${q}&section=default`}>USPTO marka</a>
-        <a className="text-accent hover:underline" target="_blank" rel="noreferrer" href={`https://trends.google.com/explore?geo=US&date=now%207-d&q=${q}`}>Google Trends</a>
+        <span className="text-muted">Aranacak: &quot;{term}&quot; (tıklayınca kopyalanır)</span>
+        <RLink href={`https://members.erank.com/keyword-tool?keyword=${q}&source=etsy&country=USA`} term={term}>eRank</RLink>
+        <RLink href={`https://www.etsy.com/search?q=${q}`} term={term}>Etsy&apos;de ara</RLink>
+        <RLink href={`https://tmsearch.uspto.gov/search/search-results?query=${qc}&section=default`} term={core}>USPTO marka</RLink>
+        <RLink href={`https://trends.google.com/explore?geo=US&date=now%207-d&q=${qc}`} term={core}>Google Trends</RLink>
       </div>
     </Modal>
   );

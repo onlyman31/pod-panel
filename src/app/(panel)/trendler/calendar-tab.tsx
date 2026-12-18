@@ -1,4 +1,5 @@
 import { upcomingEvents } from "@/lib/us-calendar";
+import { RLink } from "./research-link";
 
 const fmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 const short = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", timeZone: "UTC" });
@@ -35,7 +36,8 @@ export function CalendarTab() {
           <tbody>
             {events.map((e) => {
               const st = STATUS[e.status];
-              const q = encodeURIComponent(e.name.replace(/ season| \/.*$/i, "") + " shirt");
+              const term = e.name.replace(/ season| \/.*$/i, "") + " shirt";
+              const q = encodeURIComponent(term);
               return (
                 <tr key={e.name + e.date.toISOString()} className="border-b border-line align-top last:border-0">
                   <td className="px-4 py-3">
@@ -55,9 +57,9 @@ export function CalendarTab() {
                   </td>
                   <td className="max-w-[320px] px-4 py-3 text-xs leading-relaxed">{e.ideas}</td>
                   <td className="whitespace-nowrap px-4 py-3 text-xs font-semibold">
-                    <a href={`https://members.erank.com/keyword-tool?keywords=${q}&country=USA&source=etsy`} target="_blank" rel="noreferrer" className="text-accent hover:underline">eRank</a>
+                    <RLink href={`https://members.erank.com/keyword-tool?keyword=${q}&source=etsy&country=USA`} term={term}>eRank</RLink>
                     {" · "}
-                    <a href={`https://www.etsy.com/search?q=${q}`} target="_blank" rel="noreferrer" className="text-accent hover:underline">Etsy</a>
+                    <RLink href={`https://www.etsy.com/search?q=${q}`} term={term}>Etsy</RLink>
                   </td>
                 </tr>
               );
