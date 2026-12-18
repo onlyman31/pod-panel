@@ -21,6 +21,7 @@ export type CardRow = {
   ip_risk: string;
   ip_note: string;
   lifespan: string;
+  peak_date: string | null;
   concepts: { en: string; tr: string }[];
   traffic: number | null;
   first_seen: string;
@@ -56,7 +57,8 @@ const LIFE: Record<string, string> = {
   cok_kisa: "Çok kısa",
   birkac_gun: "Birkaç gün",
   birkac_hafta: "Birkaç hafta",
-  surekli: "Sürekli",
+  sezonluk: "Sezonluk",
+  surekli: "Sürekli (yıl boyu)",
 };
 
 const QUALITY: Record<string, string> = { low: "Taslak (en ucuz)", medium: "Normal", high: "Yüksek (en pahalı)" };
@@ -69,6 +71,27 @@ const orangeBtn = "inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-l
 
 function Chip({ cls, children }: { cls: string; children: React.ReactNode }) {
   return <span className={"whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-semibold " + cls}>{children}</span>;
+}
+
+const peakFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", timeZone: "UTC" });
+
+/** Zirve tarihine kalan gün; 21 günden azsa Etsy için geç */
+function PeakChip({ date }: { date: string | null }) {
+  if (!date) return null;
+  const today = new Date(new Date().toISOString().slice(0, 10) + "T00:00:00Z").getTime();
+  const days = Math.round((new Date(date + "T00:00:00Z").getTime() - today) / 86400_000);
+  if (days < 0) return <Chip cls="border-line text-muted">Zirve geçti</Chip>;
+  if (days < 21)
+    return (
+      <Chip cls="border-[#f3b8a5] bg-[#fff1ec] text-[#b3361b]">
+        ⛔ Etsy için geç · zirve {peakFmt.format(new Date(date + "T00:00:00Z"))} ({days} gün)
+      </Chip>
+    );
+  return (
+    <Chip cls={days < 45 ? "border-[#f0d48a] bg-[#fffaeb] text-[#9a6700]" : "border-line text-ink"}>
+      ⏳ Zirve {peakFmt.format(new Date(date + "T00:00:00Z"))} ({days} gün)
+    </Chip>
+  );
 }
 
 function sourcesText(s: string[]) {
@@ -237,6 +260,7 @@ export function CardsView({
                     <Chip cls="border-[#f5b08f] bg-[#fff7f2] text-[#b3361b]">{isProduct(p.product) ? PRODUCTS[p.product].label : p.product}</Chip>
                     <Chip cls="border-line text-ink">POD {c.pod_score}</Chip>
                     <Chip cls="border-line text-muted">⚡ {LIFE[c.lifespan] ?? c.lifespan}</Chip>
+                    <PeakChip date={c.peak_date} />
                   </div>
                   <p className="text-xs leading-relaxed">{p.why_tr}</p>
                   <p className="text-xs text-muted">⏱ {p.timing_tr}</p>
@@ -360,6 +384,7 @@ export function CardsView({
                     <Chip cls={DEMAND[c.demand]?.cls ?? DEMAND.orta.cls}>{DEMAND[c.demand]?.label ?? c.demand}</Chip>
                     <Chip cls={RISK[c.ip_risk]?.cls ?? RISK.orta.cls}>🛡 {RISK[c.ip_risk]?.label ?? c.ip_risk}</Chip>
                     <Chip cls="border-line text-muted">⚡ {LIFE[c.lifespan] ?? c.lifespan}</Chip>
+                    <PeakChip date={c.peak_date} />
                   </div>
                 </button>
                 <div className="mt-auto flex items-center gap-2 border-t border-line pt-3">
@@ -426,6 +451,7 @@ function DetailModal({ card: c, onClose, onGenerate }: { card: CardRow; onClose:
         <Chip cls={DEMAND[c.demand]?.cls ?? ""}>{DEMAND[c.demand]?.label}</Chip>
         <Chip cls={RISK[c.ip_risk]?.cls ?? ""}>🛡 {RISK[c.ip_risk]?.label}</Chip>
         <Chip cls="border-line text-muted">⚡ {LIFE[c.lifespan]}</Chip>
+        <PeakChip date={c.peak_date} />
         {c.traffic ? <Chip cls="border-line text-muted">Google: {c.traffic.toLocaleString("tr-TR")}+ arama</Chip> : null}
       </div>
       <button type="button" onClick={onGenerate} className={orangeBtn + " justify-center"}>

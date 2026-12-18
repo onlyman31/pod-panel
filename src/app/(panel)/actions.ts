@@ -380,7 +380,7 @@ export async function refreshTrendCards(force = false): Promise<CardsResult> {
   const chunks: (typeof pick)[] = [];
   for (let i = 0; i < pick.length; i += 12) chunks.push(pick.slice(i, i + 12));
   const [newsRes, researchRes] = await Promise.all([
-    Promise.allSettled(chunks.map((c) => writeCards(c, custom))),
+    Promise.allSettled(chunks.map((c) => writeCards(c, custom, new Date().toISOString().slice(0, 10)))),
     doResearch ? researchCards(custom, occasions, new Date().toISOString().slice(0, 10)).then(
       (v) => ({ ok: true as const, v }),
       (e) => ({ ok: false as const, e }),
@@ -408,6 +408,7 @@ export async function refreshTrendCards(force = false): Promise<CardsResult> {
         ip_risk: c.ip_risk,
         ip_note: c.ip_note.slice(0, 400),
         lifespan: c.lifespan,
+        peak_date: /^\d{4}-\d{2}-\d{2}$/.test(c.peak_date) ? c.peak_date : null,
         concepts: c.concepts,
         traffic: t.traffic,
         first_seen: t.firstSeen,
@@ -432,6 +433,7 @@ export async function refreshTrendCards(force = false): Promise<CardsResult> {
         ip_risk: c.ip_risk,
         ip_note: c.ip_note.slice(0, 400),
         lifespan: c.lifespan,
+        peak_date: /^\d{4}-\d{2}-\d{2}$/.test(c.peak_date) ? c.peak_date : null,
         concepts: c.concepts,
         traffic: null,
         first_seen: now,
@@ -504,15 +506,19 @@ export async function refreshDailyPicks(shopId: string): Promise<{ ok: boolean; 
   const { AiError } = await import("@/lib/openai");
 
   const since = new Date(Date.now() - 72 * 3600_000).toISOString();
-  const { data: cards } = await supabase
+  const { data: cardsAll } = await supabase
     .from("trend_cards")
-    .select("id, title_en, title_tr, summary_tr, pod_score, trend_score, demand, lifespan, ip_risk, category")
+    .select("id, title_en, title_tr, summary_tr, pod_score, trend_score, demand, lifespan, peak_date, ip_risk, category")
     .gte("updated_at", since)
     .gte("pod_score", 5)
     .neq("lifespan", "cok_kisa")
     .order("pod_score", { ascending: false })
-    .limit(25);
-  if (!cards || cards.length === 0) return { ok: false, message: "Önerilecek uygun trend yok. Önce kartları güncelle." };
+    .limit(40);
+  // Zirvesine 21 günden az kalan konular Etsy için geç: öneriye girmez
+  const tooLate = new Date(Date.now() + 21 * 86400_000).toISOString().slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  const cards = (cardsAll ?? []).filter((c) => !c.peak_date || (c.peak_date as string) >= tooLate).slice(0, 25);
+  if (cards.length === 0) return { ok: false, message: "Önerilecek uygun trend yok. Önce kartları güncelle." };
 
   // Satış özeti (Podbul bağlıysa)
   let sales = "unknown";
@@ -538,7 +544,7 @@ export async function refreshDailyPicks(shopId: string): Promise<{ ok: boolean; 
     .join("; ");
 
   try {
-    const picks = await pickToday(cards, sales, occasions, { name: shop.name, products: shopProducts });
+    const picks = await pickToday(cards, sales, occasions, { name: shop.name, products: shopProducts }, today);
     if (picks.length === 0) return { ok: false, message: "Öneri çıkmadı, tekrar dene." };
     const { error } = await supabase
       .from("daily_picks")

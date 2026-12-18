@@ -5,7 +5,7 @@ import { PRODUCTS, type ProductType } from "@/lib/products";
 
 export const DEMAND = ["viral", "yuksek", "orta", "dusuk"] as const;
 export const IP_RISK = ["yok", "dusuk", "orta", "yuksek"] as const;
-export const LIFESPAN = ["cok_kisa", "birkac_gun", "birkac_hafta", "surekli"] as const;
+export const LIFESPAN = ["cok_kisa", "birkac_gun", "birkac_hafta", "sezonluk", "surekli"] as const;
 export const CARD_CATEGORIES = ["spor", "eglence", "ozel_gun", "politika", "kultur", "teknoloji", "hayvan_doga", "mizah", "is", "dunya", "gundem"] as const;
 
 export type Concept = { en: string; tr: string };
@@ -20,6 +20,7 @@ export type AiCard = {
   ip_risk: (typeof IP_RISK)[number];
   ip_note: string;
   lifespan: (typeof LIFESPAN)[number];
+  peak_date: string;
   concepts: Concept[];
 };
 
@@ -33,7 +34,7 @@ const schema = {
       items: {
         type: "object",
         additionalProperties: false,
-        required: ["key", "title_en", "title_tr", "summary_tr", "category", "pod_score", "demand", "ip_risk", "ip_note", "lifespan", "concepts"],
+        required: ["key", "title_en", "title_tr", "summary_tr", "category", "pod_score", "demand", "ip_risk", "ip_note", "lifespan", "peak_date", "concepts"],
         properties: {
           key: { type: "string" },
           title_en: { type: "string" },
@@ -45,6 +46,7 @@ const schema = {
           ip_risk: { type: "string", enum: [...IP_RISK] },
           ip_note: { type: "string" },
           lifespan: { type: "string", enum: [...LIFESPAN] },
+          peak_date: { type: "string" },
           concepts: {
             type: "array",
             items: {
@@ -66,7 +68,8 @@ export function ipRulesText(custom: IpTerm[]) {
   return `Never use: brand names, logos, trademarks, sports team/league names or logos, player or celebrity names or likenesses, copyrighted characters, movie/TV/song titles or lyrics, the red cross / medical cross symbol, recognizable vehicle silhouettes (VW bus/van, Beetle, Airstream), the phrases "Most Likely To" and "Road Trip". Known risky terms: ${base}${extra ? ". Seller's own list: " + extra : ""}.`;
 }
 
-const SYSTEM = (rules: string) => `You are a senior print-on-demand (POD) trend analyst for a US Etsy seller whose shops sell mostly Comfort Colors t-shirts (short and long sleeve) to American buyers, with some other shops selling other POD products. The seller is Turkish and does NOT read English: every *_tr field must be natural Turkish.
+const SYSTEM = (rules: string, today: string) => `TODAY IS ${today}. All dates and timing must be relative to today.
+You are a senior print-on-demand (POD) trend analyst for a US Etsy seller whose shops sell mostly Comfort Colors t-shirts (short and long sleeve) to American buyers, with some other shops selling other POD products. The seller is Turkish and does NOT read English: every *_tr field must be natural Turkish.
 
 For each news/search topic you get (with real headlines from US outlets), produce one card:
 - key: copy the given key exactly.
@@ -78,12 +81,13 @@ For each news/search topic you get (with real headlines from US outlets), produc
 - demand: viral | yuksek (high) | orta (medium) | dusuk (low) — expected buyer interest.
 - ip_risk: yok | dusuk | orta | yuksek — how many protected names/logos/characters are tied to this topic (= what the seller must NOT use). It does not lower pod_score; it only warns.
 - ip_note: one Turkish sentence: which exact names, logos, phrases must never appear, and the safe generic angle to use instead.
-- lifespan: cok_kisa (1-2 days) | birkac_gun (days) | birkac_hafta (weeks) | surekli (evergreen/recurring).
+- lifespan: cok_kisa (1-2 days) | birkac_gun (days) | birkac_hafta (weeks) | sezonluk (tied to a holiday/season that peaks on a date and then stops selling until next year — e.g. Christmas, Valentine's, Halloween) | surekli (evergreen: sells all year, e.g. dog mom humor, coffee, hobbies). A holiday is NEVER "surekli".
+- peak_date: if the topic peaks or ends on a specific date (holiday, event, season end), give the NEXT such date after today as YYYY-MM-DD; otherwise "". Etsy listings need about 3-6 weeks to rank: if the peak is less than 21 days away, say in summary_tr that it is too late for this season (and that it can be prepared for next year).
 - concepts: exactly 4 IP-safe design concepts. "en" = a precise English art-direction brief for an image model describing ONLY the artwork (layout, exact text in quotes in English, typography style, illustration subject, palette, vibe; generic subjects only). Do NOT name a product type (no "mug", "ornament", "sweatshirt", "poster") — the seller picks the product later. "tr" = Turkish translation so the seller understands it. Make the 4 concepts clearly different (typography-only, illustration+text, vintage/retro badge, humorous). Concepts must NEVER contain the protected names/logos of the topic; build them on the generic mood/joke/occasion instead. If the topic is weak, still give the best safe generic angle.
 
 IP RULES (mandatory for concepts): ${rules}`;
 
-export async function writeCards(topics: Topic[], custom: IpTerm[]): Promise<AiCard[]> {
+export async function writeCards(topics: Topic[], custom: IpTerm[], today: string): Promise<AiCard[]> {
   const items = topics.map((t) => ({
     key: t.key,
     topic: t.label,
@@ -93,7 +97,7 @@ export async function writeCards(topics: Topic[], custom: IpTerm[]): Promise<AiC
     headlines: t.headlines.slice(0, 5).map((h) => `${h.source}: ${h.title}`),
   }));
   const r = await askJson<{ cards: AiCard[] }>({
-    system: SYSTEM(ipRulesText(custom)),
+    system: SYSTEM(ipRulesText(custom), today),
     user: JSON.stringify({ topics: items }),
     schemaName: "trend_cards",
     schema,
@@ -188,7 +192,7 @@ const researchSchema = (() => {
  */
 export async function researchCards(custom: IpTerm[], occasions: string[], today: string): Promise<ResearchCard[]> {
   const system =
-    SYSTEM(ipRulesText(custom)) +
+    SYSTEM(ipRulesText(custom), today) +
     `
 
 RESEARCH MODE: Use web search. Today is ${today}. Find 15 DIFFERENT topics that are rising in the United States RIGHT NOW (last 1-14 days) and could sell as print-on-demand merch on Etsy within their lifespan. Look beyond hard news: viral memes and slang, TikTok/Reddit/X culture moments, seasonal and holiday moods, upcoming occasions, hobbies and lifestyle trends, new sayings, weather/nature events, pet and animal trends, family/teacher/nurse/occupation humor, music charts and box-office moments (only as generic themes), trending shirt themes on Etsy/Amazon. Avoid pure politics, crimes, deaths and anything that only works with a protected name or logo.
@@ -232,16 +236,17 @@ export type Pick = {
 
 /** Adaylar arasından bugün üretilecek en iyi 5 trendi seçer (satış verisi + Esra Hoca kuralları) */
 export async function pickToday(
-  candidates: { id: string; title_en: string; title_tr: string; summary_tr: string; pod_score: number; trend_score: number; demand: string; lifespan: string; ip_risk: string; category: string }[],
+  candidates: { id: string; title_en: string; title_tr: string; summary_tr: string; pod_score: number; trend_score: number; demand: string; lifespan: string; peak_date: string | null; ip_risk: string; category: string }[],
   sales: string,
   occasions: string,
   shop: { name: string; products: ProductType[] },
+  today: string,
 ): Promise<Pick[]> {
   const allowed = shop.products.length ? shop.products : (["tshirt"] as ProductType[]);
   const r = await askJson<{ picks: Pick[] }>({
     system: `You are the production planner for the US Etsy print-on-demand shop "${shop.name}". This shop sells ONLY these products: ${allowed.map((k) => PRODUCTS[k].label).join(", ")}. Recommend only from these. The owner is Turkish: every *_tr field must be natural, short Turkish.
 Choose the 5 best trends to design TODAY from the candidates and rank them. Decide with these rules, in order:
-1) Etsy timing: new listings need days-weeks to rank, so prefer lifespan "birkac_hafta"/"surekli" or an occasion whose date leaves enough time; never pick something that will be over before it can rank.
+1) Etsy timing (TODAY IS ${today}): a new listing needs ~3-6 weeks to rank. Never pick a topic whose peak_date is less than 21 days away (it is too late for this season). Prefer "surekli" (evergreen), "birkac_hafta", or "sezonluk" topics whose peak_date is 4+ weeks away. In timing_tr give a real date after today.
 2) High pod_score (IP-safe generic potential) and real demand.
 3) Fit with what this shop already sells (its sales data: product types, colors) — recommend the best product among the allowed ones.
 4) The owner's teacher's rules: prefer ideas that can become a PRODUCT FAMILY (same idea in several styles, or same style with several animals/occupations), and ideas that bring GROUP/MATCHING orders (family, teacher/school team, office team, friends).
