@@ -29,9 +29,10 @@ export async function POST(req: NextRequest) {
     // 1) Tohumlar: daha önce seçildiyse aynısı (bankası dolmuş olur), "yeniden" istenirse yenisi
     let seeds: string[];
     let words: string[];
-    if (!body?.fresh && prev?.seeds?.length && prev.words?.length) {
+    if (!body?.fresh && prev?.seeds?.length) {
+      // Aynı aramalar (eRank'te zaten var); tasarım kelimeleri eksikse sadece onlar çıkarılır
       seeds = prev.seeds;
-      words = prev.words;
+      words = prev.words?.length ? prev.words : (await seedKeywords(d.concept as string, product, custom)).words;
     } else {
       const s = await seedKeywords(d.concept as string, product, custom);
       seeds = s.seeds;
