@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
+import { DARK_SHIRTS } from "@/lib/print-prep";
 import { accessToken, createFolder, deleteFile, uploadFile } from "@/lib/drive-oauth";
 
 export const maxDuration = 300;
@@ -57,6 +58,18 @@ export async function POST(req: NextRequest) {
     const small = await sharp(buf).resize(2100, 2400, { kernel: "lanczos3" }).png({ compressionLevel: 6 }).toBuffer();
     const up = await supabase.storage.from("designs").upload(mockPath, small, { contentType: "image/png", upsert: true });
     if (up.error) return NextResponse.json({ ok: false, error: "Tasarım hazırlanamadı." });
+  }
+  // Koyu tişörtler için krem yazılı sürüm (varsa)
+  let darkUrl: string | null = null;
+  const darkSrc = (d.prep_report as { dark?: { path?: string } | null } | null)?.dark?.path;
+  if (darkSrc) {
+    const { data: f2 } = await supabase.storage.from("designs").download(darkSrc);
+    if (f2) {
+      const small2 = await sharp(Buffer.from(await f2.arrayBuffer())).resize(2100, 2400, { kernel: "lanczos3" }).png({ compressionLevel: 6 }).toBuffer();
+      const p2 = `${uid}/${d.id}-mock-dark.png`;
+      const up2 = await supabase.storage.from("designs").upload(p2, small2, { contentType: "image/png", upsert: true });
+      if (!up2.error) darkUrl = (await supabase.storage.from("designs").createSignedUrl(p2, 900)).data?.signedUrl ?? null;
+    }
   }
   const { data: ds } = await supabase.storage.from("designs").createSignedUrl(mockPath, 900);
   const { data: ts } = await supabase.storage.from("mockups").createSignedUrls(tpls.map((t) => t.storage_path), 900);
@@ -116,7 +129,7 @@ export async function POST(req: NextRequest) {
       const res = await fetch(`${origin}/api/mockup`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-        body: JSON.stringify({ design_url: ds.signedUrl, template_url: url, cfg: wideCfg(t), quality: 90 }),
+        body: JSON.stringify({ design_url: darkUrl && DARK_SHIRTS.includes(t.color) ? darkUrl : ds.signedUrl, template_url: url, cfg: wideCfg(t), quality: 90 }),
         signal: AbortSignal.timeout(120000),
       });
       if (!res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/jpeg")) {

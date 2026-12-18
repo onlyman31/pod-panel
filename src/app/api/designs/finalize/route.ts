@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { fitToPrint, PRINT_W, PRINT_H, PRINT_DPI } from "@/lib/print-prep";
+import { darkShirtVersion, fitToPrint, PRINT_W, PRINT_H, PRINT_DPI } from "@/lib/print-prep";
 import { listImagesDeep, downloadFile, DriveError } from "@/lib/drive";
 import { accessToken, createFolder, deleteFile, uploadLarge, DriveWriteError } from "@/lib/drive-oauth";
 
@@ -88,6 +88,23 @@ export async function POST() {
       const printPath = (row.print_path as string | null) ?? `${u.user.id}/${row.id}-print.png`;
       const st = await supabase.storage.from("designs").upload(printPath, png, { contentType: "image/png", upsert: true });
 
+      // Koyu tişört sürümü: koyu tişörtte okunmayan yazılar krem
+      const oldDark = (row.prep_report as { dark?: { driveId?: string | null } | null } | null)?.dark?.driveId ?? null;
+      if (oldDark) await deleteFile(token, oldDark);
+      let dark: { path: string; driveId: string | null; recolored: number } | null = null;
+      const dv = await darkShirtVersion(png);
+      if (dv.recolored > 0) {
+        const darkPath = `${u.user.id}/${row.id}-print-dark.png`;
+        await supabase.storage.from("designs").upload(darkPath, dv.png, { contentType: "image/png", upsert: true });
+        let darkDrive: string | null = null;
+        try {
+          darkDrive = (await uploadLarge(token, folderId, `${safeName(shop)}-${row.id.slice(0, 8)}-KOYU.png`, dv.png)).id;
+        } catch {
+          darkDrive = null;
+        }
+        dark = { path: darkPath, driveId: darkDrive, recolored: dv.recolored };
+      }
+
       if (row.drive_todo_id) await deleteFile(token, row.drive_todo_id as string);
       // yeniden tamamlanıyorsa eski baskı dosyası Drive'da çift kalmasın
       if (row.drive_print_id && row.drive_print_id !== up.id) await deleteFile(token, row.drive_print_id as string);
@@ -103,6 +120,7 @@ export async function POST() {
             ...((row.prep_report as object) ?? {}),
             upscayl: { source: file.name, finalScale: Math.round(scale * 100) / 100, size: `${PRINT_W}×${PRINT_H}`, dpi: PRINT_DPI },
             drive: `Baskı Dosyaları/${shop} klasörüne kondu`,
+            dark,
             driveLink: up.webViewLink,
             finishedAt: new Date().toISOString(),
             ...(st.error ? { storageNote: "Panel kopyası kaydedilemedi" } : {}),

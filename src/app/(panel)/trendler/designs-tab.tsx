@@ -32,6 +32,7 @@ export async function DesignsTab({ cardId, onlySaved }: { cardId: string | null;
     ...rows.filter((r) => r.status === "ok" && r.storage_path).map((r) => r.storage_path as string),
     ...rows.filter((r) => r.clean_path).map((r) => r.clean_path as string),
     ...rows.filter((r) => r.print_path).map((r) => r.print_path as string),
+    ...rows.map((r) => (r.prep_report as { dark?: { path?: string } | null } | null)?.dark?.path).filter((x): x is string => !!x),
   ];
   const [view, dl] = paths.length
     ? await Promise.all([
@@ -82,6 +83,10 @@ export async function DesignsTab({ cardId, onlySaved }: { cardId: string | null;
       cleanView: r.clean_path ? (viewMap.get(r.clean_path) ?? null) : null,
       cleanDownload: r.clean_path ? (dlMap.get(r.clean_path) ?? null) : null,
       printDownload: r.print_path ? (dlMap.get(r.print_path) ?? null) : null,
+      darkDownload: (() => {
+        const dp = (r.prep_report as { dark?: { path?: string } | null } | null)?.dark?.path;
+        return dp ? (dlMap.get(dp) ?? null) : null;
+      })(),
       report: (r.prep_report ?? {}) as DesignItem["report"],
       createdAt: r.created_at,
       mockups: mockMap.get(r.id) ?? [],

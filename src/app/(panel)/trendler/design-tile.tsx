@@ -22,6 +22,7 @@ export type DesignItem = {
   cleanView: string | null;
   cleanDownload: string | null;
   printDownload: string | null;
+  darkDownload: string | null;
   report: {
     hadTransparency?: boolean;
     backgroundRemoved?: boolean;
@@ -260,6 +261,11 @@ export function DesignTile({ d }: { d: DesignItem }) {
               {d.printDownload && (
                 <a href={d.printDownload} className="flex h-9 items-center rounded-lg border border-line-strong px-3 text-sm font-semibold hover:border-ink">
                   {d.printStatus === "ready" ? "⬇ Baskı dosyası 4200×4800 · 300 DPI (Upscayl)" : "⬇ 4200×4800 · 300 DPI (klasik büyütme, geçici)"}
+                </a>
+              )}
+              {d.printStatus === "ready" && d.darkDownload && (
+                <a href={d.darkDownload} className="flex h-9 items-center rounded-lg border border-line-strong bg-[#3b3b37] px-3 text-sm font-semibold text-white hover:opacity-90">
+                  ⬇ KOYU tişört baskı dosyası (Pepper, Espresso…)
                 </a>
               )}
               {d.printStatus === "ready" && d.report.driveLink && (

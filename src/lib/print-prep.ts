@@ -196,3 +196,135 @@ export async function fitToPrint(input: Buffer): Promise<{ png: Buffer; scale: n
     .toBuffer();
   return { png, scale };
 }
+
+/* ------------------------------------------------------------------ */
+/* Koyu tişört sürümü: koyu tişörtte okunmayan, tek başına duran koyu    */
+/* yazı ve süsleri krem renge çevirir. Açık bir dolguya yaslanan koyu    */
+/* konturlara, 3D gölgelere ve harf içlerine dokunmaz.                   */
+/* ------------------------------------------------------------------ */
+
+export const CREAM: [number, number, number] = [243, 234, 215];
+export const DARK_SHIRTS = ["Pepper", "Espresso", "Black", "Navy", "Graphite"];
+
+function luminance100(r: number, g: number, b: number) {
+  const lin = (c: number) => {
+    c /= 255;
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  };
+  const Y = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  return Y > 0.008856 ? 116 * Math.cbrt(Y) - 16 : 903.3 * Y;
+}
+
+function dilate1(mask: Uint8Array, w: number, h: number, r: number): Uint8Array {
+  const tmp = new Uint8Array(w * h);
+  const out = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    let last = -1e9;
+    for (let x = 0; x < w; x++) {
+      if (mask[y * w + x]) last = x;
+      if (x - last <= r) tmp[y * w + x] = 1;
+    }
+    last = 1e9;
+    for (let x = w - 1; x >= 0; x--) {
+      if (mask[y * w + x]) last = x;
+      if (last - x <= r) tmp[y * w + x] = 1;
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let last = -1e9;
+    for (let y = 0; y < h; y++) {
+      if (tmp[y * w + x]) last = y;
+      if (y - last <= r) out[y * w + x] = 1;
+    }
+    last = 1e9;
+    for (let y = h - 1; y >= 0; y--) {
+      if (tmp[y * w + x]) last = y;
+      if (last - y <= r) out[y * w + x] = 1;
+    }
+  }
+  return out;
+}
+
+export async function darkShirtVersion(input: Buffer): Promise<{ png: Buffer; recolored: number }> {
+  const meta = await sharp(input).metadata();
+  const W = meta.width ?? 1;
+  const H = meta.height ?? 1;
+  const s = Math.min(1, 1200 / Math.max(W, H));
+  const w = Math.max(1, Math.round(W * s));
+  const h = Math.max(1, Math.round(H * s));
+  const { data } = await sharp(input).ensureAlpha().resize(w, h, { kernel: "cubic" }).raw().toBuffer({ resolveWithObject: true });
+  const n = w * h;
+  const dark = new Uint8Array(n);
+  const light = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const p = i * 4;
+    if (data[p + 3] <= 128) continue;
+    if (luminance100(data[p], data[p + 1], data[p + 2]) < 32) dark[i] = 1;
+    else light[i] = 1;
+  }
+  const lab = new Int32Array(n);
+  const rec = new Uint8Array(n);
+  let recolored = 0;
+  const stack: number[] = [];
+  let id = 0;
+  for (let i = 0; i < n; i++) {
+    if (!dark[i] || lab[i]) continue;
+    id++;
+    const px: number[] = [];
+    let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    stack.push(i);
+    lab[i] = id;
+    while (stack.length) {
+      const q = stack.pop()!;
+      px.push(q);
+      const x = q % w, y = (q - x) / w;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const nq = ny * w + nx;
+        if (dark[nq] && !lab[nq]) { lab[nq] = id; stack.push(nq); }
+      }
+    }
+    if (px.length < 15) continue;
+    // bileşenin çevresindeki 2 piksellik bant: ne kadarı açık renkli dolguya değiyor?
+    const bx0 = Math.max(0, x0 - 3), by0 = Math.max(0, y0 - 3), bx1 = Math.min(w - 1, x1 + 3), by1 = Math.min(h - 1, y1 + 3);
+    const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
+    const cm = new Uint8Array(bw * bh);
+    for (const q of px) { const x = q % w, y = (q - x) / w; cm[(y - by0) * bw + (x - bx0)] = 1; }
+    const dl = dilate1(cm, bw, bh, 2);
+    let ring = 0, touch = 0;
+    for (let yy = 0; yy < bh; yy++) for (let xx = 0; xx < bw; xx++) {
+      const li = yy * bw + xx;
+      if (!dl[li] || cm[li]) continue;
+      ring++;
+      if (light[(yy + by0) * w + (xx + bx0)]) touch++;
+    }
+    if (!ring || touch / ring >= 0.25) continue;
+    for (const q of px) rec[q] = 255;
+    recolored++;
+  }
+  if (!recolored) return { png: input, recolored: 0 };
+  const mask = await sharp(Buffer.from(rec), { raw: { width: w, height: h, channels: 1 } })
+    .resize(W, H, { kernel: "cubic" })
+    .blur(1)
+    .extractChannel(0)
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+    .then((r) => {
+      if (r.info.channels !== 1 || r.info.width !== W || r.info.height !== H) throw new Error("maske boyutu tutmadı");
+      return r.data;
+    });
+  const full = await sharp(input).ensureAlpha().raw().toBuffer();
+  for (let i = 0, N = W * H; i < N; i++) {
+    const m = mask[i] / 255;
+    if (!m) continue;
+    const p = i * 4;
+    full[p] = Math.round(full[p] * (1 - m) + CREAM[0] * m);
+    full[p + 1] = Math.round(full[p + 1] * (1 - m) + CREAM[1] * m);
+    full[p + 2] = Math.round(full[p + 2] * (1 - m) + CREAM[2] * m);
+  }
+  const png = await sharp(full, { raw: { width: W, height: H, channels: 4 } }).withMetadata({ density: PRINT_DPI }).png({ compressionLevel: 6 }).toBuffer();
+  return { png, recolored };
+}
