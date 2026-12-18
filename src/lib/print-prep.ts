@@ -328,28 +328,3 @@ export async function darkShirtVersion(input: Buffer): Promise<{ png: Buffer; re
   const png = await sharp(full, { raw: { width: W, height: H, channels: 4 } }).withMetadata({ density: PRINT_DPI }).png({ compressionLevel: 6 }).toBuffer();
   return { png, recolored };
 }
-
-/* ------------------------------------------------------------------ */
-/* Mockup için: tasarımın etrafındaki boş (şeffaf) alanı kırpar.        */
-/* Baskı dosyası 4200×4800 tuvalde üstten başlar; altındaki boşluk     */
-/* mockupta yüksekliğe sayılıp tasarımı küçültmesin.                   */
-/* ------------------------------------------------------------------ */
-export async function trimTransparent(png: Buffer): Promise<Buffer> {
-  const { data, info } = await sharp(png).ensureAlpha().extractChannel(3).raw().toBuffer({ resolveWithObject: true });
-  const w = info.width;
-  const h = info.height;
-  let x0 = w, y0 = h, x1 = -1, y1 = -1;
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    for (let x = 0; x < w; x++) {
-      if (data[row + x] > 8) {
-        if (x < x0) x0 = x;
-        if (x > x1) x1 = x;
-        if (y < y0) y0 = y;
-        y1 = y;
-      }
-    }
-  }
-  if (x1 < 0) return png;
-  return sharp(png).extract({ left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 }).png({ compressionLevel: 6 }).toBuffer();
-}
