@@ -83,14 +83,16 @@ export async function POST() {
         folders[shop] = folderId;
         await supabase.rpc("drive_oauth_set_shop_folder", { p_shop: shop, p_folder: folderId });
       }
+      // yeniden tamamlanıyorsa önce eski dosyaları sil: aynı adla iki dosya olunca Drive "(1)" ekliyor
+      if (row.drive_print_id) await deleteFile(token, row.drive_print_id as string);
+      const oldDarkFirst = (row.prep_report as { dark?: { driveId?: string | null } | null } | null)?.dark?.driveId ?? null;
+      if (oldDarkFirst) await deleteFile(token, oldDarkFirst);
       const up = await uploadLarge(token, folderId, `${safeName(shop)}-${row.id.slice(0, 8)}.png`, png);
 
       const printPath = (row.print_path as string | null) ?? `${u.user.id}/${row.id}-print.png`;
       const st = await supabase.storage.from("designs").upload(printPath, png, { contentType: "image/png", upsert: true });
 
       // Koyu tişört sürümü: koyu tişörtte okunmayan yazılar krem
-      const oldDark = (row.prep_report as { dark?: { driveId?: string | null } | null } | null)?.dark?.driveId ?? null;
-      if (oldDark) await deleteFile(token, oldDark);
       let dark: { path: string; driveId: string | null; recolored: number } | null = null;
       const dv = await darkShirtVersion(png);
       if (dv.recolored > 0) {
@@ -106,8 +108,7 @@ export async function POST() {
       }
 
       if (row.drive_todo_id) await deleteFile(token, row.drive_todo_id as string);
-      // yeniden tamamlanıyorsa eski baskı dosyası Drive'da çift kalmasın
-      if (row.drive_print_id && row.drive_print_id !== up.id) await deleteFile(token, row.drive_print_id as string);
+
 
       await supabase
         .from("designs")
