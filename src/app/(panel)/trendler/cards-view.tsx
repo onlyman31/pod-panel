@@ -575,6 +575,24 @@ function GenerateModal({
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [rewriting, startRewrite] = useTransition();
   const [rwMsg, setRwMsg] = useState<string | null>(null);
+  const autoFixed = useRef(false);
+
+  // Eski usul konseptler (ürün adı ya da [NAME] gibi yer tutucu içeren) pencere açılınca kendiliğinden yeniden yazılır
+  useEffect(() => {
+    if (autoFixed.current) return;
+    const stale = card.concepts.some((k) => /\[[A-Z ]+\]|\b(mug|ornament|poster|sweatshirt|tote)\b/i.test(k.en));
+    if (!stale) return;
+    autoFixed.current = true;
+    startRewrite(async () => {
+      setRwMsg("Konseptler güncelleniyor…");
+      const r = await newConcepts(card.id, "");
+      if (r.ok && r.concepts) {
+        setConcepts(r.concepts);
+        setPicked(r.concepts.map(() => true));
+        setRwMsg(null);
+      } else setRwMsg(r.message ?? "Konseptler güncellenemedi.");
+    });
+  }, [card]);
 
   const chosen = [
     ...concepts.filter((_, i) => picked[i]).map((k) => ({ en: k.en, tr: k.tr })),
@@ -677,7 +695,7 @@ function GenerateModal({
                 {rewriting ? "Yazılıyor…" : "↻ Yeni konseptler yaz"}
               </button>
             </div>
-            {rwMsg && <p className="text-xs font-semibold text-warn">{rwMsg}</p>}
+            {rwMsg && <p className={"text-xs font-semibold " + (rewriting ? "text-muted" : "text-warn")}>{rwMsg}</p>}
             <button type="button" onClick={() => setShowOwn(!showOwn)} className="w-fit cursor-pointer text-sm font-semibold text-accent">
               {showOwn ? "▾" : "▸"} Kendi yönergemi yazayım
             </button>
@@ -696,7 +714,7 @@ function GenerateModal({
             Arka plan şeffaf üretilir (poster hariç). Telif kuralların (kızıl haç, marka, takım, ünlü adı, araç silueti, &quot;Road
             Trip&quot;, &quot;Most Likely To&quot;…) her tasarıma otomatik eklenir. Ücret OpenAI bakiyenden düşer.
           </p>
-          <button type="button" disabled={chosen.length === 0} onClick={generate} className={orangeBtn + " h-11 justify-center text-base"}>
+          <button type="button" disabled={chosen.length === 0 || rewriting} onClick={generate} className={orangeBtn + " h-11 justify-center text-base"}>
             ✦ {chosen.length} tasarım üret
           </button>
         </>

@@ -83,7 +83,7 @@ For each news/search topic you get (with real headlines from US outlets), produc
 - ip_note: one Turkish sentence: which exact names, logos, phrases must never appear, and the safe generic angle to use instead.
 - lifespan: cok_kisa (1-2 days) | birkac_gun (days) | birkac_hafta (weeks) | sezonluk (tied to a holiday/season that peaks on a date and then stops selling until next year — e.g. Christmas, Valentine's, Halloween) | surekli (evergreen: sells all year, e.g. dog mom humor, coffee, hobbies). A holiday is NEVER "surekli".
 - peak_date: if the topic peaks or ends on a specific date (holiday, event, season end), give the NEXT such date after today as YYYY-MM-DD; otherwise "". Etsy listings need about 3-6 weeks to rank: if the peak is less than 21 days away, say in summary_tr that it is too late for this season (and that it can be prepared for next year).
-- concepts: exactly 4 IP-safe design concepts. "en" = a precise English art-direction brief for an image model describing ONLY the artwork (layout, exact text in quotes in English, typography style, illustration subject, palette, vibe; generic subjects only). Do NOT name a product type (no "mug", "ornament", "sweatshirt", "poster") — the seller picks the product later. "tr" = Turkish translation so the seller understands it. Make the 4 concepts clearly different (typography-only, illustration+text, vintage/retro badge, humorous). Concepts must NEVER contain the protected names/logos of the topic; build them on the generic mood/joke/occasion instead. If the topic is weak, still give the best safe generic angle.
+- concepts: exactly 4 IP-safe design concepts. "en" = a precise English art-direction brief for an image model describing ONLY the artwork (layout, exact text in quotes in English, typography style, illustration subject, palette, vibe; generic subjects only). Do NOT name a product type (no "mug", "ornament", "sweatshirt", "poster", "tote") — the seller picks the product later. The artwork must be COMPLETE and print-ready: never use placeholders or brackets like [NAME], [YEAR], [DATE], [CITY]; no personalization fields — write the final text. "tr" = Turkish translation so the seller understands it. Make the 4 concepts clearly different (typography-only, illustration+text, vintage/retro badge, humorous). Concepts must NEVER contain the protected names/logos of the topic; build them on the generic mood/joke/occasion instead. If the topic is weak, still give the best safe generic angle.
 
 IP RULES (mandatory for concepts): ${rules}`;
 
@@ -112,7 +112,7 @@ export async function writeCards(topics: Topic[], custom: IpTerm[], today: strin
 /** Bir kart için yeni konseptler ister (Geliştir / Yeniden yaz) */
 export async function rewriteConcepts(card: { title_en: string; summary_tr: string }, custom: IpTerm[], hint: string): Promise<Concept[]> {
   const r = await askJson<{ concepts: Concept[] }>({
-    system: `You write IP-safe print-on-demand design concepts for a US Etsy seller. Return exactly 4 different concepts. "en" = precise English art-direction brief for an image model describing ONLY the artwork (layout, exact text in quotes, typography, subject, palette). Never name a product type (no mug, ornament, poster, sweatshirt, t-shirt). "tr" = Turkish translation. IP RULES: ${ipRulesText(custom)}`,
+    system: `You write IP-safe print-on-demand design concepts for a US Etsy seller. Return exactly 4 different concepts. "en" = precise English art-direction brief for an image model describing ONLY the artwork (layout, exact text in quotes, typography, subject, palette). Never name a product type (no mug, ornament, poster, sweatshirt, tote, t-shirt). The artwork must be COMPLETE and print-ready: never use placeholders or brackets like [NAME], [YEAR], [DATE], [CITY]; no personalization fields — write the final text. "tr" = Turkish translation. IP RULES: ${ipRulesText(custom)}`,
     user: JSON.stringify({ trend: card.title_en, context_tr: card.summary_tr, seller_wish_tr: hint || "(yok)" }),
     schemaName: "concepts",
     schema: {
@@ -144,7 +144,7 @@ export function buildImagePrompt(product: ProductType, concept: string, custom: 
   return [
     `Create a print-ready graphic design for ${p.hint}, for print-on-demand.`,
     `Design brief: ${concept}`,
-    `IMPORTANT: this artwork is for ${p.hint}. If the brief mentions any other product (mug, ornament, poster, sweatshirt, sticker, etc.), ignore that word and design it for this product only.`,
+    `IMPORTANT: this artwork is for ${p.hint}. If the brief mentions any other product (mug, ornament, poster, sweatshirt, sticker, etc.), ignore that word and design it for this product only. If the brief contains bracketed placeholders like [NAME] or [YEAR], leave that line out completely — never draw brackets or placeholder words.`,
     p.transparent
       ? "Isolated artwork on a fully transparent background. Do NOT draw a shirt, mug, mockup, model, product photo, frame or background color."
       : "Complete poster artwork with its own background. No frame, no mockup, no wall.",
