@@ -89,6 +89,28 @@ export function relevance(keyword: string, words: string[], seeds: string[]) {
   return score;
 }
 
+/** Yapay zekâ çıktısını temizler: Latin harfleri ve normal noktalama dışında bir şey görürse orada keser */
+export function cleanText(t: string) {
+  const m = t.replace(/\s+/g, " ").match(/^[A-Za-z0-9\s.,!?'’"“”&()\-–—:;/%$#+*]+/);
+  return (m ? m[0] : "").trim().replace(/[\s,;:–—-]+$/, "");
+}
+
+/** Yakın tekrar etiketleri yakalamak için anlam anahtarı (çoğul eki, "day", tee/tshirt farkı yok sayılır) */
+export function dupKey(k: string) {
+  const stop = new Set(["day", "the", "a", "for", "and", "of"]);
+  return [
+    ...new Set(
+      k
+        .split(" ")
+        .map((w) => (w === "tee" || w === "tees" || w === "tshirt" || w === "t-shirt" || w === "shirts" ? "shirt" : w))
+        .map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
+        .filter((w) => !stop.has(w)),
+    ),
+  ]
+    .sort()
+    .join(" ");
+}
+
 /** Banktaki doğrulanmış kelimelerden başlık, etiket ve açıklama yazar; etiketleri sunucuda tekrar denetler */
 export async function writeSeo(opts: {
   concept: string;
@@ -115,8 +137,8 @@ export async function writeSeo(opts: {
 
   const r = await askJson<{ title: string; tags: string[]; intro: string }>({
     system: `You write Etsy SEO for a US shop selling Comfort Colors t-shirts. Use ONLY the verified eRank keywords given for tags; never invent tag keywords.
-TAGS: up to 13 tags copied EXACTLY (character-for-character) from the candidate lists. Fill most tags from SPECIFIC_CANDIDATES (they match what is on this design). Use AT MOST 3 tags from BROAD_CANDIDATES (generic occasion/gift tags), and only if they fit. Order: product-specific first, then design style/theme, then gift/recipient tags. Prefer high searches with LOW competition. No near-duplicates (e.g. both "valentine shirt" and "valentines shirt"). Every tag must be TRUE for this exact design and its buyer (adults buying a Comfort Colors tee): never pick a tag naming an audience, age group, occupation, place, pet breed, relationship or quoted phrase that the design does not show or clearly target (e.g. classroom, preschool, kids, toddler, teacher, nurse, girlfriend, boyfriend, dog mom, a breed, "i love my ...") unless the brief clearly targets it. Never pick png/svg/sticker/mug/digital-download tags. If fewer than 13 good candidates exist, return fewer — never pad with irrelevant tags.
-TITLE: 13-14 words, max 140 characters. Start with the most specific phrase that describes THIS design (from TITLE_KEYWORDS, or the design's own theme words: ${JSON.stringify(opts.words)}), then add relevant searched phrases. Include "Comfort Colors" within the first 6 words. The title must NOT start with any of these openings already used by other listings: ${JSON.stringify(opts.usedLeads)}. Natural and readable, no keyword spam, no word more than twice, phrases separated by commas only.
+TAGS: up to 20 tags in priority order (best first), copied EXACTLY (character-for-character) from the candidate lists. Fill most tags from SPECIFIC_CANDIDATES (they match what is on this design). Use AT MOST 3 tags from BROAD_CANDIDATES (generic occasion/gift tags), and only if they fit. Order: product-specific first, then design style/theme, then gift/recipient tags. Prefer high searches with LOW competition. Avoid near-duplicates (e.g. "valentine shirt", "valentines shirt", "valentines day shirt", "valentines day tee" count as the same tag; pick only the best one) — vary the meaning across tags. Every tag must be TRUE for this exact design and its buyer (adults buying a Comfort Colors tee): never pick a tag naming an audience, age group, occupation, place, pet breed, relationship or quoted phrase that the design does not show or clearly target (e.g. classroom, preschool, kids, toddler, teacher, nurse, girlfriend, boyfriend, dog mom, a breed, "i love my ...") unless the brief clearly targets it. Never pick png/svg/sticker/mug/digital-download tags. If fewer than 13 good candidates exist, return fewer — never pad with irrelevant tags.
+TITLE: EXACTLY 13 or 14 words (count them), max 140 characters. Start with the most specific phrase that describes THIS design (from TITLE_KEYWORDS, or the design's own theme words: ${JSON.stringify(opts.words)}), then add relevant searched phrases. Include "Comfort Colors" within the first 6 words. The title must NOT start with any of these openings already used by other listings: ${JSON.stringify(opts.usedLeads)}. Natural and readable, no keyword spam, no word more than twice, phrases separated by commas only.
 INTRO: 2-3 friendly English sentences for the top of the description, describing the design and who it is a gift for. No price, no shipping promises.
 Never use brand, team, celebrity, character, movie, song names or trademarks, the phrases "Most Likely To" or "Road Trip".`,
     user: JSON.stringify({
@@ -138,24 +160,46 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   });
 
   const byKw = new Map(tagPool.map((x) => [x.keyword, x]));
+  const specSet = new Set(specific.map((x) => x.keyword));
   const tags: SeoTag[] = [];
+  const keys = new Set<string>();
+  let broadUsed = 0;
   for (const t of r.tags ?? []) {
     const row = byKw.get(normKw(t));
     if (!row) {
       notes.push(`"${t}" eRank verisi olmadığı için çıkarıldı`);
       continue;
     }
-    if (tags.some((x) => x.k === row.keyword)) continue;
-    if (!specific.includes(row) && tags.filter((x) => !specific.some((sp) => sp.keyword === x.k)).length >= 3) continue;
+    const key = dupKey(row.keyword);
+    if (keys.has(key)) continue; // aynı anlamda etiket zaten var
+    const isBroad = !specSet.has(row.keyword);
+    if (isBroad && broadUsed >= 3) continue;
+    keys.add(key);
+    if (isBroad) broadUsed++;
     tags.push({ k: row.keyword, searches: row.avg_searches, competition: row.competition });
     if (tags.length >= MAX_TAGS) break;
   }
-  let title = (r.title ?? "").replace(/\s+/g, " ").trim().slice(0, 140);
+  let title = cleanText(r.title ?? "").slice(0, 140);
+  const wc = title.split(/\s+/).filter(Boolean).length;
+  if (title && (wc < 12 || wc > 15)) {
+    // Kelime sayısı tutmadıysa bir kez düzelttir
+    const fix = await askJson<{ title: string }>({
+      system: `Rewrite this Etsy title to EXACTLY 13 or 14 words (max 140 characters), keeping the same keywords and order as much as possible, "Comfort Colors" within the first 6 words, commas only. Return only the title.`,
+      user: title,
+      schemaName: "title",
+      schema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" } } },
+      timeoutMs: 45000,
+    }).catch(() => null);
+    const t2 = cleanText(fix?.title ?? "");
+    const wc2 = t2.split(/\s+/).filter(Boolean).length;
+    if (t2 && wc2 >= 12 && wc2 <= 15) title = t2.slice(0, 140);
+    else notes.push(`Başlık ${wc} kelime oldu; 13-14 olmalı, "Yeniden yaz" ile tekrar dene.`);
+  }
   if (isBlocked(title, opts.custom)) {
     notes.push("Başlıkta telif riskli kelime vardı; yeniden yazdır.");
     title = "";
   }
   if (title && !/comfort colors/i.test(title.split(" ").slice(0, 7).join(" "))) notes.push("Başlıkta 'Comfort Colors' başa yakın değil.");
   if (tags.length < MAX_TAGS) notes.push(`Kurallara uyan ${tags.length} etiket bulundu; boş kalanlar uydurma etiketle doldurulmadı.`);
-  return { title, tags, intro: (r.intro ?? "").trim(), notes };
+  return { title, tags, intro: cleanText(r.intro ?? ""), notes };
 }
