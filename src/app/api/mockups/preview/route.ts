@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
-import { DARK_SHIRTS } from "@/lib/print-prep";
+import { DARK_SHIRTS, trimTransparent } from "@/lib/print-prep";
 
 export const maxDuration = 120;
 
@@ -29,13 +29,13 @@ export async function POST(req: NextRequest) {
   const color = typeof body?.color === "string" ? body.color : (t.color as string);
   const darkSrc = (d.prep_report as { dark?: { path?: string } | null } | null)?.dark?.path;
   const useDark = !!darkSrc && DARK_SHIRTS.includes(color);
-  const mockPath = `${uid}/${d.id}-mock${useDark ? "-dark" : ""}.png`;
+  const mockPath = `${uid}/${d.id}-mockt${useDark ? "-dark" : ""}.png`;
   let ds = (await supabase.storage.from("designs").createSignedUrl(mockPath, 600)).data?.signedUrl ?? null;
   if (ds && !(await fetch(ds, { method: "HEAD" }).then((r) => r.ok).catch(() => false))) ds = null;
   if (!ds) {
     const { data: f } = await supabase.storage.from("designs").download(useDark ? darkSrc! : (d.print_path as string));
     if (!f) return NextResponse.json({ ok: false, error: "Baskı dosyası okunamadı." });
-    const small = await sharp(Buffer.from(await f.arrayBuffer())).resize(2100, 2400, { kernel: "lanczos3" }).png({ compressionLevel: 6 }).toBuffer();
+    const small = await trimTransparent(await sharp(Buffer.from(await f.arrayBuffer())).resize(2100, 2400, { kernel: "lanczos3" }).png().toBuffer());
     const up = await supabase.storage.from("designs").upload(mockPath, small, { contentType: "image/png", upsert: true });
     if (up.error) return NextResponse.json({ ok: false, error: "Tasarım hazırlanamadı." });
     ds = (await supabase.storage.from("designs").createSignedUrl(mockPath, 600)).data?.signedUrl ?? null;
