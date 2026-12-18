@@ -97,7 +97,7 @@ export function cleanText(t: string) {
 
 /** Yakın tekrar etiketleri yakalamak için anlam anahtarı (çoğul eki, "day", tee/tshirt farkı yok sayılır) */
 export function dupKey(k: string) {
-  const stop = new Set(["day", "the", "a", "for", "and", "of"]);
+  const stop = new Set(["day", "the", "a", "for", "and", "of", "t"]);
   return [
     ...new Set(
       k
