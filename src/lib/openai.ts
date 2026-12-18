@@ -75,8 +75,10 @@ export async function askJson<T>(opts: {
   timeoutMs?: number;
   model?: string;
   webSearch?: boolean;
+  /** Arka plan işleri (oturum yok) için: anahtar doğrudan verilir */
+  apiKey?: string;
 }): Promise<T> {
-  const key = await myKey();
+  const key = opts.apiKey ?? (await myKey());
   type Resp = { output?: { type: string; content?: { type: string; text?: string }[] }[]; output_text?: string };
   const r = await call<Resp>(key, "/responses", {
     method: "POST",

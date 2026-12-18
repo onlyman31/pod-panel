@@ -53,6 +53,13 @@ async function cardsContent(supabase: Awaited<ReturnType<typeof createClient>>, 
     supabase.from("designs").select("card_id").eq("status", "ok").not("card_id", "is", null),
     supabase.from("daily_picks").select("created_at, items, context").eq("shop_id", shop.id).maybeSingle(),
   ]);
+  const { data: hotCards } = await supabase
+    .from("trend_cards")
+    .select("*")
+    .eq("hot", true)
+    .gte("updated_at", new Date(Date.now() - 24 * 3600_000).toISOString())
+    .order("trend_score", { ascending: false })
+    .limit(12);
   const picks = ((pickRow?.items ?? []) as PickRow[]).filter((p) => p && p.card_id);
   const pickIds = picks.map((p) => p.card_id);
   const { data: pickCards } = pickIds.length
@@ -101,6 +108,7 @@ async function cardsContent(supabase: Awaited<ReturnType<typeof createClient>>, 
         shopId={shop.id}
         shopName={shop.name}
         shopProducts={shop.products.filter(isProduct)}
+        hotCards={(hotCards ?? []) as CardRow[]}
       />
     </>
   );

@@ -1,8 +1,9 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { scanAll } from "@/lib/trend-sources";
+import { runHotCards } from "@/lib/hot-trends";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 /** Zamanlayıcı (Supabase) buraya gizli anahtarla istek atar; panel tarar ve veritabanına yazar */
 export async function POST(req: NextRequest) {
@@ -24,5 +25,9 @@ export async function POST(req: NextRequest) {
     p_failed: scan.failed,
   });
   if (error) return NextResponse.json({ error: "kaydedilemedi" }, { status: 500 });
+  // Cevaptan sonra: o gün patlayan olaylar için "sıcak gündem" kartları
+  after(async () => {
+    await runHotCards(supabase, token);
+  });
   return NextResponse.json({ ok: scan.ok, failed: scan.failed.length, items: scan.items.length, added });
 }

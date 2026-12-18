@@ -282,3 +282,53 @@ Fields: card_id (copy exactly), product (one of: ${allowed.join("|")}), score 1-
   const ids = new Set(candidates.map((c) => c.id));
   return (r.picks ?? []).filter((p) => ids.has(p.card_id)).slice(0, 5);
 }
+
+export type HotCard = AiCard & { fast_tr: string; lasting_tr: string };
+
+/** Bugün patlayan olaylar için kart: hızlı yol (reklamla) ve kalıcı slogan potansiyeli */
+export async function writeHotCards(topics: Topic[], custom: IpTerm[], today: string, apiKey: string): Promise<HotCard[]> {
+  const base = schema.properties.cards.items as { properties: Record<string, unknown>; required: string[] };
+  const hotSchema = {
+    type: "object",
+    additionalProperties: false,
+    required: ["cards"],
+    properties: {
+      cards: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: [...base.required, "fast_tr", "lasting_tr"],
+          properties: { ...base.properties, fast_tr: { type: "string" }, lasting_tr: { type: "string" } },
+        },
+      },
+    },
+  };
+  const items = topics.map((t) => ({
+    key: t.key,
+    topic: t.label,
+    category_hint: t.category,
+    sources: t.sources.length,
+    google_searches: t.traffic,
+    headlines: t.headlines.slice(0, 5).map((h) => `${h.source}: ${h.title}`),
+  }));
+  const r = await askJson<{ cards: HotCard[] }>({
+    apiKey,
+    system:
+      SYSTEM(ipRulesText(custom), today) +
+      `
+
+HOT NEWS MODE: these topics EXPLODED in the US in the last 24 hours (politics, sports, entertainment, viral moments). Organic Etsy ranking is too slow for them, so also write:
+- fast_tr: Turkish, 1-2 sentences: the fast path — is it worth designing TODAY and publishing TOMORROW with Etsy Ads to catch the spike? Say clearly "değmez" if the spike is too short, too sad, or only works with protected names.
+- lasting_tr: Turkish, 1 sentence: is there a LASTING angle — a phrase/saying, joke or feeling born from this event that people may keep using for weeks (IP-safe, without names)? If none, say so.
+Politics: never use politicians' names, faces, campaign slogans or party logos; only generic, non-hateful humor or civic themes. Tragedies/deaths/crimes: pod_score 1, fast_tr "değmez".`,
+    user: JSON.stringify({ topics: items }),
+    schemaName: "hot_cards",
+    schema: hotSchema,
+    timeoutMs: 150000,
+  });
+  const keys = new Set(topics.map((t) => t.key));
+  return (r.cards ?? [])
+    .filter((c) => keys.has(c.key))
+    .map((c) => ({ ...c, pod_score: Math.max(1, Math.min(10, Math.round(c.pod_score))), concepts: c.concepts.slice(0, 4) }));
+}

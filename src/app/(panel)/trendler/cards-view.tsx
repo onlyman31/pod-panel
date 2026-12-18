@@ -22,6 +22,9 @@ export type CardRow = {
   ip_note: string;
   lifespan: string;
   peak_date: string | null;
+  hot?: boolean;
+  fast_tr?: string;
+  lasting_tr?: string;
   concepts: { en: string; tr: string }[];
   traffic: number | null;
   first_seen: string;
@@ -120,6 +123,7 @@ export function CardsView({
   shopId,
   shopName,
   shopProducts,
+  hotCards,
 }: {
   cards: CardRow[];
   connected: boolean;
@@ -132,6 +136,7 @@ export function CardsView({
   shopId: string;
   shopName: string;
   shopProducts: ProductType[];
+  hotCards: CardRow[];
 }) {
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -286,6 +291,53 @@ export function CardsView({
               );
             })}
           </ol>
+        )}
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-xl border border-[#f3b8a5] bg-white p-4">
+        <div>
+          <h2 className="font-display text-lg font-bold">🔥 Sıcak gündem: son 24 saatte patlayanlar</h2>
+          <p className="text-xs text-muted">
+            ABD&apos;de bugün çok yazılan ve aranan olaylar (politika, spor, eğlence, viral anlar). Saatlik taramayla birlikte
+            kendiliğinden yazılır. Normal Etsy sıralaması bunlar için yavaş: &quot;Hızlı yol&quot; bugün tasarla, yarın reklamla
+            yayınla demektir; &quot;Kalıcı açı&quot; olaydan haftalarca kullanılabilecek isimsiz bir slogan çıkıp çıkmadığını söyler.
+          </p>
+        </div>
+        {hotCards.length === 0 ? (
+          <p className="text-sm text-muted">Son 24 saatte patlayan olay yok ya da henüz yazılmadı (her saat başı 7 geçe güncellenir).</p>
+        ) : (
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
+            {hotCards.map((c) => {
+              const worthless = (c.fast_tr ?? "").toLocaleLowerCase("tr-TR").includes("değmez");
+              return (
+                <li key={c.id} className={"flex flex-col gap-2 rounded-xl border p-3 " + (worthless ? "border-line bg-ground" : "border-[#f3b8a5] bg-[#fff7f4]")}>
+                  <button type="button" onClick={() => setDetail(c)} className="cursor-pointer text-left">
+                    <h3 className="line-clamp-2 text-sm font-bold leading-snug hover:text-accent">{c.title_tr}</h3>
+                    <p className="line-clamp-1 text-[11px] text-muted">{c.title_en}</p>
+                  </button>
+                  <div className="flex flex-wrap gap-1.5">
+                    <span className={"rounded-md px-2 py-0.5 text-xs font-semibold " + (CAT[c.category]?.cls ?? CAT.gundem.cls)}>{CAT[c.category]?.label ?? c.category}</span>
+                    <Chip cls="border-line text-ink">{c.sources.length} kaynak</Chip>
+                    {c.traffic ? <Chip cls="border-line text-ink">Google {c.traffic.toLocaleString("tr-TR")}+</Chip> : null}
+                    <Chip cls="border-line text-ink">POD {c.pod_score}</Chip>
+                    <Chip cls={RISK[c.ip_risk]?.cls ?? ""}>🛡 {RISK[c.ip_risk]?.label}</Chip>
+                  </div>
+                  <p className="text-xs">
+                    <strong>⚡ Hızlı yol:</strong> {c.fast_tr}
+                  </p>
+                  <p className="text-xs">
+                    <strong>♾ Kalıcı açı:</strong> {c.lasting_tr}
+                  </p>
+                  <div className="mt-auto flex items-center gap-2 pt-1">
+                    <button type="button" onClick={() => setGen({ card: c })} className={worthless ? orangeBtn.replace("bg-[#f05a22]", "bg-[#9aa1ad]").replace("hover:bg-[#d84a15]", "hover:bg-[#7d8490]") : orangeBtn}>
+                      ✦ Tasarım üret
+                    </button>
+                    <span className="ml-auto text-[11px] text-muted">🕒 {timeFmt.format(new Date(c.first_seen))}</span>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
 
