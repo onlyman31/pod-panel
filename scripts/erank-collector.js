@@ -31,7 +31,7 @@
           searches: k.avg_searches?.order_value ?? 0,
           clicks: k.avg_clicks?.order_value ?? 0,
           ctr: k.ctr?.order_value ?? 0,
-          competition: k.competition?.value ? k.competition.order_value : null,
+          competition: k.competition?.order_value ? k.competition.order_value : null,
           chars: k.character_count ?? (k.keyword || "").length,
           trend: (k.search_trend || []).map((t) => ({ date: t.date, value: t.value })),
         });
@@ -39,6 +39,21 @@
       const total = j.meta?.total ?? 0;
       if (page * 100 >= total) break;
       await new Promise((res) => setTimeout(res, 1500 + Math.random() * 1500));
+    }
+    // Rekabet (Etsy'de kaç ilan) ayrı istekle gelir; sadece aranan (>=20) kelimeler için, 100'erli
+    const xsrf = decodeURIComponent((document.cookie.match(/XSRF-TOKEN=([^;]+)/) || [])[1] || "");
+    const need = items.filter((i) => i.searches >= 20).map((i) => i.keyword);
+    for (let k = 0; k < need.length; k += 100) {
+      const r = await fetch("/api/keyword-tool/competition", {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json", accept: "application/json", "x-requested-with": "XMLHttpRequest", "X-XSRF-TOKEN": xsrf },
+        body: JSON.stringify({ keyword: seed, marketplace: "etsy", country: "USA", keywords: need.slice(k, k + 100) }),
+      });
+      if (r.ok) {
+        const c = await r.json();
+        for (const it of items) if (c[it.keyword] && c[it.keyword].order_value != null) it.competition = c[it.keyword].order_value;
+      }
+      await new Promise((res) => setTimeout(res, 1000 + Math.random() * 1000));
     }
   } catch (e) {
     await post({ action: "ingest", seed, items: [], failed: true, note: String(e.message || e) });

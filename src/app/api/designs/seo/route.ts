@@ -27,9 +27,18 @@ export async function POST(req: NextRequest) {
 
   try {
     // 1) Tohumlar: daha önce seçildiyse aynısı (bankası dolmuş olur), "yeniden" istenirse yenisi
-    let seeds = !body?.fresh && prev?.seeds?.length ? prev.seeds : await seedKeywords(d.concept as string, product, custom);
+    let seeds: string[];
+    let words: string[];
+    if (!body?.fresh && prev?.seeds?.length && prev.words?.length) {
+      seeds = prev.seeds;
+      words = prev.words;
+    } else {
+      const s = await seedKeywords(d.concept as string, product, custom);
+      seeds = s.seeds;
+      words = s.words;
+    }
     seeds = seeds.map(normKw).filter(Boolean);
-    if (!seeds.length) return save({ status: "error", seeds: [], error: "Arama kelimesi çıkarılamadı, tekrar dene." });
+    if (!seeds.length) return save({ status: "error", seeds: [], words, error: "Arama kelimesi çıkarılamadı, tekrar dene." });
 
     // 2) Hangi tohumlar eRank'te arandı?
     const { data: st } = await supabase.from("keyword_seeds").select("seed, status").in("seed", seeds);
@@ -42,7 +51,7 @@ export async function POST(req: NextRequest) {
       );
     }
     const waiting = seeds.filter((s) => (known.get(s) ?? "pending") === "pending");
-    if (waiting.length) return save({ status: "waiting", seeds });
+    if (waiting.length) return save({ status: "waiting", seeds, words });
 
     // 3) Doğrulanmış kelime havuzu
     const { data: bank } = await supabase
@@ -51,9 +60,9 @@ export async function POST(req: NextRequest) {
       .in("seed", seeds)
       .gte("avg_searches", 20)
       .order("avg_searches", { ascending: false })
-      .limit(400);
+      .limit(1500);
     const pool = (bank ?? []) as BankRow[];
-    if (pool.length < 5) return save({ status: "error", seeds, pool: pool.length, error: "eRank'te bu konu için yeterli aranan kelime çıkmadı. 'Yeni kelimelerle yeniden' dene." });
+    if (pool.length < 5) return save({ status: "error", seeds, words, pool: pool.length, error: "eRank'te bu konu için yeterli aranan kelime çıkmadı. 'Yeni kelimelerle yeniden' dene." });
 
     // 4) Diğer tasarımların başlık girişleri (aynı kelimeyle başlamasın)
     const { data: others } = await supabase.from("designs").select("seo").not("seo", "is", null).neq("id", d.id).order("created_at", { ascending: false }).limit(40);
@@ -65,11 +74,11 @@ export async function POST(req: NextRequest) {
       ),
     ];
 
-    const w = await writeSeo({ concept: d.concept as string, productLabel: product, pool, usedLeads, custom });
+    const w = await writeSeo({ concept: d.concept as string, productLabel: product, pool, words, seeds, usedLeads, custom });
     const { data: set } = await supabase.from("seo_settings").select("description_template").maybeSingle();
     const tpl = (set?.description_template as string | undefined)?.trim() || DEFAULT_TEMPLATE;
     const description = tpl.includes("{INTRO}") ? tpl.replace("{INTRO}", w.intro) : `${w.intro}\n\n${tpl}`;
-    return save({ status: "ready", seeds, title: w.title, tags: w.tags, intro: w.intro, description, notes: w.notes, pool: pool.length, generatedAt: new Date().toISOString() });
+    return save({ status: "ready", seeds, words, title: w.title, tags: w.tags, intro: w.intro, description, notes: w.notes, pool: pool.length, generatedAt: new Date().toISOString() });
   } catch (e) {
     const msg = e instanceof AiError ? e.message : "SEO yazılamadı, tekrar dene.";
     return NextResponse.json({ ok: false, error: msg });

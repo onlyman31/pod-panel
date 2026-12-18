@@ -13,6 +13,7 @@ export type SeoTag = { k: string; searches: number; competition: number | null }
 export type SeoResult = {
   status: "ready" | "waiting" | "error";
   seeds: string[];
+  words?: string[];
   title?: string;
   tags?: SeoTag[];
   description?: string;
@@ -49,22 +50,43 @@ export function isBlocked(text: string, custom: IpTerm[]) {
   return ipCheck(t, custom, true).red.length > 0;
 }
 
-/** Tasarım konusundan eRank'te aranacak 3-4 tohum kelime */
-export async function seedKeywords(concept: string, productLabel: string, custom: IpTerm[]): Promise<string[]> {
-  const r = await askJson<{ seeds: string[] }>({
+/** Tasarım konusundan eRank'te aranacak 3-4 tohum kelime + tasarımı anlatan İngilizce kelimeler */
+export async function seedKeywords(concept: string, productLabel: string, custom: IpTerm[]): Promise<{ seeds: string[]; words: string[] }> {
+  const r = await askJson<{ seeds: string[]; design_words: string[] }>({
     system:
-      "You are an Etsy SEO expert for a US print-on-demand shop that sells only Comfort Colors t-shirts. Given a design brief, return 3 or 4 short Etsy search phrases (2-4 words, lowercase, English) that real US shoppers type to find exactly this kind of shirt. Use the main theme + 'shirt' (e.g. 'valentines day shirt', 'funny valentine shirt', 'love letter shirt'). Each phrase must be a different angle (occasion, style/humor, main subject, recipient/gift). Never use brand, team, celebrity, character, movie, song names or any trademark.",
+      "You are an Etsy SEO expert for a US print-on-demand shop that sells only Comfort Colors t-shirts. The design brief may be in Turkish. Return (1) seeds: 3 or 4 short Etsy search phrases (2-4 words, lowercase, English) that real US shoppers type to find exactly this kind of shirt — main theme + 'shirt', each a different angle (occasion, humor/style, main subject, recipient); prefer phrases specific to THIS design over generic ones; (2) design_words: 4-8 lowercase English words or 2-word phrases that describe what is actually drawn or written on this design (subject, objects, text theme, style), e.g. 'love letter', 'envelope', 'hearts', 'low key', 'weird'. Never use brand, team, celebrity, character, movie, song names or any trademark.",
     user: JSON.stringify({ product: productLabel, design_brief: concept }),
     schemaName: "seeds",
-    schema: { type: "object", additionalProperties: false, required: ["seeds"], properties: { seeds: { type: "array", items: { type: "string" } } } },
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["seeds", "design_words"],
+      properties: { seeds: { type: "array", items: { type: "string" } }, design_words: { type: "array", items: { type: "string" } } },
+    },
     timeoutMs: 60000,
   });
-  const out: string[] = [];
-  for (const s of r.seeds ?? []) {
-    const n = normKw(s);
-    if (n.split(" ").length >= 2 && n.length <= 60 && !isBlocked(n, custom) && !out.includes(n)) out.push(n);
+  const seeds: string[] = [];
+  for (const x of r.seeds ?? []) {
+    const n = normKw(x);
+    if (n.split(" ").length >= 2 && n.length <= 60 && !isBlocked(n, custom) && !seeds.includes(n)) seeds.push(n);
   }
-  return out.slice(0, 4);
+  const words = [...new Set((r.design_words ?? []).map(normKw).filter((w) => w.length >= 3 && !isBlocked(w, custom)))].slice(0, 10);
+  return { seeds: seeds.slice(0, 4), words };
+}
+
+/** Genel (her ilanda olan) kelimeler: alakayı bunlar belirlemez */
+const GENERIC = new Set(
+  "shirt shirts tee tees tshirt t-shirt t graphic comfort colors color colored gift gifts for her him women woman men man mom dad funny cute vintage retro aesthetic trendy oversized unisex top tops png svg design designs day the a and of with to in on my you me".split(" "),
+);
+
+/** Kelime tasarıma özel mi? (tasarım kelimelerinden / tohumların özel kelimelerinden biri geçiyorsa) */
+export function relevance(keyword: string, words: string[], seeds: string[]) {
+  const kw = " " + keyword + " ";
+  let score = 0;
+  for (const w of words) if (kw.includes(" " + w + " ")) score += w.includes(" ") ? 3 : 2;
+  const seedWords = new Set(seeds.flatMap((x) => x.split(" ")).filter((w) => !GENERIC.has(w) && w.length > 2));
+  for (const w of keyword.split(" ")) if (seedWords.has(w)) score += 1;
+  return score;
 }
 
 /** Banktaki doğrulanmış kelimelerden başlık, etiket ve açıklama yazar; etiketleri sunucuda tekrar denetler */
@@ -72,27 +94,38 @@ export async function writeSeo(opts: {
   concept: string;
   productLabel: string;
   pool: BankRow[];
+  words: string[];
+  seeds: string[];
   usedLeads: string[];
   custom: IpTerm[];
 }): Promise<{ title: string; tags: SeoTag[]; intro: string; notes: string[] }> {
   const notes: string[] = [];
-  const tagPool = opts.pool.filter(
-    (r) => r.avg_searches >= TAG_MIN_SEARCHES && r.keyword.length <= TAG_MAX_CHARS && r.keyword.includes(" ") && !isBlocked(r.keyword, opts.custom),
-  );
-  const titlePool = opts.pool.filter((r) => r.avg_searches >= TAG_MIN_SEARCHES && !isBlocked(r.keyword, opts.custom)).slice(0, 120);
+  const ok = opts.pool.filter((r) => r.avg_searches >= TAG_MIN_SEARCHES && !isBlocked(r.keyword, opts.custom));
+  const scored = ok.map((r) => ({ r, rel: relevance(r.keyword, opts.words, opts.seeds) }));
+  const tagOk = (r: BankRow) => r.keyword.length <= TAG_MAX_CHARS && r.keyword.includes(" ");
+  // Rekabete göre: aynı aramada daha az rakip daha iyi
+  const value = (r: BankRow) => r.avg_searches / Math.sqrt(Math.max(1, r.competition ?? 50000));
+  const specific = scored.filter((x) => x.rel > 0 && tagOk(x.r)).sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r)).map((x) => x.r);
+  const broad = scored.filter((x) => x.rel === 0 && tagOk(x.r)).sort((a, b) => value(b.r) - value(a.r)).map((x) => x.r);
+  const titleKw = [...scored.filter((x) => x.rel > 0).sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r)), ...scored.filter((x) => x.rel === 0)]
+    .slice(0, 120)
+    .map((x) => x.r);
   const fmt = (r: BankRow) => `${r.keyword} | searches ${r.avg_searches} | competition ${r.competition ?? "?"}`;
+  const tagPool = [...specific, ...broad];
 
   const r = await askJson<{ title: string; tags: string[]; intro: string }>({
-    system: `You write Etsy SEO for a US shop selling Comfort Colors t-shirts. Use ONLY the verified eRank keywords given; never invent keywords.
-TAGS: choose up to 13 tags, copied EXACTLY from TAG_CANDIDATES (character-for-character). Only tags that truly describe THIS design. Order: product-specific first, then design style/theme, then gift/recipient tags. Prefer higher searches with lower competition. Do not pick near-duplicates (e.g. both "valentine shirt" and "valentines shirt"). If fewer than 13 relevant candidates exist, return fewer — never pad with irrelevant tags.
-TITLE: 13-14 words, max 140 characters, built from TITLE_KEYWORDS phrases that fit this design, most important keyword first. Include "Comfort Colors" within the first 5 words. The title must NOT start with any of these openings already used by other listings: ${JSON.stringify(opts.usedLeads)}. Natural and readable, no keyword spam, no word repeated more than twice, separate phrases with commas only.
-INTRO: 2-3 friendly English sentences for the top of the description, describing the design and who it is a gift for. No price, no promises about shipping speed.
+    system: `You write Etsy SEO for a US shop selling Comfort Colors t-shirts. Use ONLY the verified eRank keywords given for tags; never invent tag keywords.
+TAGS: up to 13 tags copied EXACTLY (character-for-character) from the candidate lists. Fill most tags from SPECIFIC_CANDIDATES (they match what is on this design). Use AT MOST 3 tags from BROAD_CANDIDATES (generic occasion/gift tags), and only if they fit. Order: product-specific first, then design style/theme, then gift/recipient tags. Prefer high searches with LOW competition. No near-duplicates (e.g. both "valentine shirt" and "valentines shirt"). If fewer than 13 good candidates exist, return fewer — never pad with irrelevant tags.
+TITLE: 13-14 words, max 140 characters. Start with the most specific phrase that describes THIS design (from TITLE_KEYWORDS, or the design's own theme words: ${JSON.stringify(opts.words)}), then add relevant searched phrases. Include "Comfort Colors" within the first 6 words. The title must NOT start with any of these openings already used by other listings: ${JSON.stringify(opts.usedLeads)}. Natural and readable, no keyword spam, no word more than twice, phrases separated by commas only.
+INTRO: 2-3 friendly English sentences for the top of the description, describing the design and who it is a gift for. No price, no shipping promises.
 Never use brand, team, celebrity, character, movie, song names or trademarks, the phrases "Most Likely To" or "Road Trip".`,
     user: JSON.stringify({
       product: opts.productLabel,
       design_brief: opts.concept,
-      TAG_CANDIDATES: tagPool.slice(0, 150).map(fmt),
-      TITLE_KEYWORDS: titlePool.map(fmt),
+      design_words: opts.words,
+      SPECIFIC_CANDIDATES: specific.slice(0, 100).map(fmt),
+      BROAD_CANDIDATES: broad.slice(0, 40).map(fmt),
+      TITLE_KEYWORDS: titleKw.map(fmt),
     }),
     schemaName: "seo",
     schema: {
@@ -113,6 +146,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
       continue;
     }
     if (tags.some((x) => x.k === row.keyword)) continue;
+    if (!specific.includes(row) && tags.filter((x) => !specific.some((sp) => sp.keyword === x.k)).length >= 3) continue;
     tags.push({ k: row.keyword, searches: row.avg_searches, competition: row.competition });
     if (tags.length >= MAX_TAGS) break;
   }
@@ -121,7 +155,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     notes.push("Başlıkta telif riskli kelime vardı; yeniden yazdır.");
     title = "";
   }
-  if (title && !/comfort colors/i.test(title.split(" ").slice(0, 6).join(" "))) notes.push("Başlıkta 'Comfort Colors' başa yakın değil.");
+  if (title && !/comfort colors/i.test(title.split(" ").slice(0, 7).join(" "))) notes.push("Başlıkta 'Comfort Colors' başa yakın değil.");
   if (tags.length < MAX_TAGS) notes.push(`Kurallara uyan ${tags.length} etiket bulundu; boş kalanlar uydurma etiketle doldurulmadı.`);
   return { title, tags, intro: (r.intro ?? "").trim(), notes };
 }
