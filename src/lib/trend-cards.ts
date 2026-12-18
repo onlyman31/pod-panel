@@ -112,7 +112,7 @@ export async function writeCards(topics: Topic[], custom: IpTerm[], today: strin
 /** Bir kart için yeni konseptler ister (Geliştir / Yeniden yaz) */
 export async function rewriteConcepts(card: { title_en: string; summary_tr: string }, custom: IpTerm[], hint: string): Promise<Concept[]> {
   const r = await askJson<{ concepts: Concept[] }>({
-    system: `You write IP-safe print-on-demand design concepts for a US Etsy seller. Return exactly 4 different concepts. "en" = precise English art-direction brief for an image model (layout, exact text in quotes, typography, subject, palette). "tr" = Turkish translation. IP RULES: ${ipRulesText(custom)}`,
+    system: `You write IP-safe print-on-demand design concepts for a US Etsy seller. Return exactly 4 different concepts. "en" = precise English art-direction brief for an image model describing ONLY the artwork (layout, exact text in quotes, typography, subject, palette). Never name a product type (no mug, ornament, poster, sweatshirt, t-shirt). "tr" = Turkish translation. IP RULES: ${ipRulesText(custom)}`,
     user: JSON.stringify({ trend: card.title_en, context_tr: card.summary_tr, seller_wish_tr: hint || "(yok)" }),
     schemaName: "concepts",
     schema: {
@@ -144,6 +144,7 @@ export function buildImagePrompt(product: ProductType, concept: string, custom: 
   return [
     `Create a print-ready graphic design for ${p.hint}, for print-on-demand.`,
     `Design brief: ${concept}`,
+    `IMPORTANT: this artwork is for ${p.hint}. If the brief mentions any other product (mug, ornament, poster, sweatshirt, sticker, etc.), ignore that word and design it for this product only.`,
     p.transparent
       ? "Isolated artwork on a fully transparent background. Do NOT draw a shirt, mug, mockup, model, product photo, frame or background color."
       : "Complete poster artwork with its own background. No frame, no mockup, no wall.",
