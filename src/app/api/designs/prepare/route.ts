@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
   if (!u.user) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
   const body = (await req.json().catch(() => null)) as { id?: string } | null;
   const id = String(body?.id ?? "");
-  const { data: d } = await supabase.from("designs").select("id, storage_path, status").eq("id", id).maybeSingle();
+  const { data: d } = await supabase.from("designs").select("id, storage_path, status, shop_id").eq("id", id).maybeSingle();
   if (!d || d.status !== "ok" || !d.storage_path) return NextResponse.json({ ok: false, error: "Tasarım bulunamadı." }, { status: 404 });
 
   const { data: file, error: dlErr } = await supabase.storage.from("designs").download(d.storage_path);
@@ -33,7 +33,14 @@ export async function POST(req: NextRequest) {
     if (dw?.todo_folder_id) {
       try {
         const token = await accessToken();
-        const f = await uploadFile(token, dw.todo_folder_id as string, `tasarim-${d.id.slice(0, 8)}.png`, clean);
+        // Dosya adı mağaza adıyla başlar: ara klasörler ortak, karışmasın
+        let shopName = "Genel";
+        if (d.shop_id) {
+          const { data: shop } = await supabase.from("shops").select("name").eq("id", d.shop_id).maybeSingle();
+          if (shop?.name) shopName = shop.name as string;
+        }
+        const safe = shopName.replace(/[^A-Za-z0-9]+/g, "") || "Genel";
+        const f = await uploadFile(token, dw.todo_folder_id as string, `${safe}-${d.id.slice(0, 8)}.png`, clean);
         driveTodoId = f.id;
         driveNote = "Büyütülecek klasörüne kondu";
       } catch {
