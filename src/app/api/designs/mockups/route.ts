@@ -42,10 +42,19 @@ export async function POST(req: NextRequest) {
 
   // Motor için küçültülmüş tasarım (4200×4800 → 2100×2400, aynı yerleşim)
   const mockPath = `${uid}/${d.id}-mock.png`;
+  let wide = false;
   {
     const { data: f, error } = await supabase.storage.from("designs").download(d.print_path as string);
     if (error || !f) return NextResponse.json({ ok: false, error: "Baskı dosyası okunamadı." });
-    const small = await sharp(Buffer.from(await f.arrayBuffer())).resize(2100, 2400, { kernel: "lanczos3" }).png({ compressionLevel: 6 }).toBuffer();
+    const buf = Buffer.from(await f.arrayBuffer());
+    // render.py kuralı: geniş/kısa tasarım (yükseklik < genişliğin yarısı) yakadan biraz daha aşağı iner
+    try {
+      const { info } = await sharp(buf).trim({ threshold: 0 }).toBuffer({ resolveWithObject: true });
+      wide = info.height / Math.max(1, info.width) < 0.5;
+    } catch {
+      wide = false;
+    }
+    const small = await sharp(buf).resize(2100, 2400, { kernel: "lanczos3" }).png({ compressionLevel: 6 }).toBuffer();
     const up = await supabase.storage.from("designs").upload(mockPath, small, { contentType: "image/png", upsert: true });
     if (up.error) return NextResponse.json({ ok: false, error: "Tasarım hazırlanamadı." });
   }
@@ -93,6 +102,12 @@ export async function POST(req: NextRequest) {
   await supabase.from("design_mockups").delete().eq("design_id", d.id);
 
   const origin = req.nextUrl.origin;
+  const wideCfg = (t: Tpl) => {
+    if (!wide) return t.cfg;
+    const c = structuredClone(t.cfg) as { areas?: Record<string, unknown>[] };
+    for (const a of c.areas ?? []) a.top_gap = t.kind === "katli" ? 0.16 : 0.18;
+    return c;
+  };
   const results: { name: string; ok: boolean; error?: string }[] = [];
   const one = async (t: Tpl, idx: number) => {
     const url = tUrl.get(t.storage_path);
@@ -101,7 +116,7 @@ export async function POST(req: NextRequest) {
       const res = await fetch(`${origin}/api/mockup`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-        body: JSON.stringify({ design_url: ds.signedUrl, template_url: url, cfg: t.cfg, quality: 90 }),
+        body: JSON.stringify({ design_url: ds.signedUrl, template_url: url, cfg: wideCfg(t), quality: 90 }),
         signal: AbortSignal.timeout(120000),
       });
       if (!res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/jpeg")) {
