@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { loadIpTerms } from "@/lib/trend-data";
 import { PRODUCTS, type ProductType } from "@/lib/products";
 import { AiError } from "@/lib/openai";
-import { DEFAULT_TEMPLATE, normKw, seedKeywords, writeSeo, type BankRow, type SeoResult } from "@/lib/seo";
+import { DEFAULT_TEMPLATE, isBlocked, normKw, seedKeywords, writeSeo, type BankRow, type SeoResult } from "@/lib/seo";
 
 export const maxDuration = 180;
 
@@ -41,6 +41,13 @@ export async function POST(req: NextRequest) {
     seeds = seeds.map(normKw).filter(Boolean);
     if (!seeds.length) return save({ status: "error", seeds: [], words, error: "Arama kelimesi çıkarılamadı, tekrar dene." });
 
+    // Daha önce 13'e tamamlamak için eklenen ek aramalar da havuza girer
+    const extraPrev = !body?.fresh ? (prev?.extraSeeds ?? []) : [];
+    if (prev?.partial && extraPrev.length && !body?.fresh) {
+      const { data: ex } = await supabase.from("keyword_seeds").select("seed, status").in("seed", extraPrev);
+      if ((ex ?? []).some((x) => x.status === "pending")) return NextResponse.json({ ok: true, seo: prev });
+    }
+
     // 2) Hangi tohumlar eRank'te arandı?
     const { data: st } = await supabase.from("keyword_seeds").select("seed, status").in("seed", seeds);
     const known = new Map((st ?? []).map((s) => [s.seed as string, s.status as string]));
@@ -58,11 +65,20 @@ export async function POST(req: NextRequest) {
     const { data: bank } = await supabase
       .from("keyword_bank")
       .select("keyword, avg_searches, competition, chars")
-      .in("seed", seeds)
+      .in("seed", [...seeds, ...extraPrev])
       .gte("avg_searches", 20)
       .order("avg_searches", { ascending: false })
-      .limit(1500);
-    const pool = (bank ?? []) as BankRow[];
+      .limit(2500);
+    // Bankanın tamamındaki ürün etiketleri (comfort colors tee vb.) da aday: hepsi eRank'te doğrulanmış
+    const { data: prodRows } = await supabase
+      .from("keyword_bank")
+      .select("keyword, avg_searches, competition, chars")
+      .or("keyword.ilike.%comfort colors%,keyword.ilike.%garment dyed%,keyword.ilike.%oversized tee%,keyword.ilike.%oversized shirt%")
+      .gte("avg_searches", 20)
+      .order("avg_searches", { ascending: false })
+      .limit(60);
+    const seen = new Set<string>();
+    const pool = [...((bank ?? []) as BankRow[]), ...((prodRows ?? []) as BankRow[])].filter((r) => !seen.has(r.keyword) && !!seen.add(r.keyword));
     if (pool.length < 5) return save({ status: "error", seeds, words, pool: pool.length, error: "eRank'te bu konu için yeterli aranan kelime çıkmadı. 'Yeni kelimelerle yeniden' dene." });
 
     // 4) Diğer tasarımların başlık girişleri (aynı kelimeyle başlamasın)
@@ -79,7 +95,35 @@ export async function POST(req: NextRequest) {
     const { data: set } = await supabase.from("seo_settings").select("description_template").maybeSingle();
     const tpl = (set?.description_template as string | undefined)?.trim() || DEFAULT_TEMPLATE;
     const description = tpl.includes("{INTRO}") ? tpl.replace("{INTRO}", w.intro) : `${w.intro}\n\n${tpl}`;
-    return save({ status: "ready", seeds, words, title: w.title, tags: w.tags, intro: w.intro, description, notes: w.notes, pool: pool.length, generatedAt: new Date().toISOString() });
+    // 13'e ulaşmadıysa: eRank'te ek aramalar (tasarım kelimesi + shirt, ürün aramaları) kuyruğa konur; gelince kendiliğinden tamamlanır
+    let extraSeeds = extraPrev;
+    let partial = false;
+    if (w.tags.length < 13) {
+      const cand = [
+        ...words.filter((x) => x.length >= 4).slice(0, 4).map((x) => `${x} shirt`),
+        "comfort colors tee",
+        "comfort colors shirt",
+        ...words.filter((x) => x.length >= 4).slice(0, 2).map((x) => `${x} tee`),
+      ]
+        .map(normKw)
+        .filter((x) => x.split(" ").length >= 2 && !isBlocked(x, custom) && !seeds.includes(x) && !extraPrev.includes(x));
+      const { data: had } = await supabase.from("keyword_seeds").select("seed").in("seed", cand);
+      const hadSet = new Set((had ?? []).map((h) => h.seed as string));
+      const fresh = cand.filter((x) => !hadSet.has(x)).slice(0, 3);
+      // daha önce aranmış ama havuza girmemiş olanlar da eklenir
+      extraSeeds = [...new Set([...extraPrev, ...cand.filter((x) => hadSet.has(x)), ...fresh])].slice(0, 8);
+      if (fresh.length) {
+        await supabase.from("keyword_seeds").upsert(
+          fresh.map((seed) => ({ seed, design_id: d.id, status: "pending" })),
+          { onConflict: "owner_id,seed", ignoreDuplicates: true },
+        );
+        partial = true;
+      } else if (extraSeeds.length > extraPrev.length) {
+        // Zaten aranmış ek kelimeler var: hemen bir kez daha yaz
+        partial = true;
+      }
+    }
+    return save({ status: "ready", seeds, words, title: w.title, tags: w.tags, intro: w.intro, description, notes: w.notes, pool: pool.length, extraSeeds, partial, generatedAt: new Date().toISOString() });
   } catch (e) {
     const msg = e instanceof AiError ? e.message : "SEO yazılamadı, tekrar dene.";
     return NextResponse.json({ ok: false, error: msg });

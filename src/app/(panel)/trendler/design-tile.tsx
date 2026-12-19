@@ -138,7 +138,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
   // SEO eRank kelimelerini bekliyorsa: eklentiye "şimdi topla" de, kelimeler gelene kadar kendi kendine tekrar dene
   const [bridge, setBridge] = useState<"" | "yok" | "var">("");
   const [bridgeMsg, setBridgeMsg] = useState("");
-  const waiting = d.saved && seoNow?.status === "waiting" && !flow;
+  const waiting = d.saved && (seoNow?.status === "waiting" || !!seoNow?.partial) && !flow;
   useEffect(() => {
     if (!waiting) return;
     const t0 = setTimeout(() => setBridge(document.documentElement.dataset.erankBridge ? "var" : "yok"), 0);
@@ -151,7 +151,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
     const timer = setInterval(async () => {
       if (++tries > 40) return clearInterval(timer);
       const r = await post<{ ok?: boolean; seo?: SeoResult }>("/api/designs/seo", { designId: d.id }).catch(() => null);
-      if (r?.ok && r.seo && r.seo.status !== "waiting") {
+      if (r?.ok && r.seo && r.seo.status !== "waiting" && !r.seo.partial) {
         clearInterval(timer);
         setSeoNow(r.seo);
         router.refresh();
@@ -165,7 +165,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting, d.id]);
 
-  const missing = { prep: d.printStatus === "none", mock: d.hasTemplates && d.mockups.length === 0, seo: seoNow?.status !== "ready" };
+  const missing = { prep: d.printStatus === "none", mock: d.hasTemplates && d.mockups.length === 0, seo: seoNow?.status !== "ready" || ((seoNow?.tags?.length ?? 0) < 13 && !seoNow?.extraSeeds) };
   const toggleSave = () =>
     start(async () => {
       await setDesignSaved(d.id, !d.saved);
@@ -269,7 +269,16 @@ export function DesignTile({ d }: { d: DesignItem }) {
             {[
               { k: "prep", t: "Temizlendi", done: !missing.prep },
               { k: "mock", t: !d.hasTemplates ? `Mockup · ${d.product.toLowerCase()} şablonu yok` : d.mockups.length ? `Mockuplar (${d.mockups.length})` : "Mockuplar", done: !missing.mock },
-              { k: "seo", t: seoNow?.status === "waiting" ? "SEO · eRank'te kelimeler toplanıyor…" : "Başlık · etiket · açıklama", done: !missing.seo },
+              {
+                k: "seo",
+                t:
+                  seoNow?.status === "waiting"
+                    ? "SEO · eRank'te kelimeler toplanıyor…"
+                    : seoNow?.partial
+                      ? `SEO · ${seoNow.tags?.length ?? 0}/13 etiket, eksikler eRank'te aranıyor…`
+                      : "Başlık · etiket · açıklama",
+                done: !missing.seo && !seoNow?.partial,
+              },
             ].map((st) => (
               <li key={st.k} className={"flex items-center gap-1.5 " + (st.done ? "text-ok" : flow === st.k ? "font-semibold text-ink" : "text-muted")}>
                 <span className="w-4 text-center">{st.done ? "✓" : flow === st.k ? "⏳" : "○"}</span>
@@ -278,7 +287,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
               </li>
             ))}
           </ol>
-          {!missing.prep && !missing.mock && !missing.seo && d.mockups.length > 0 ? (
+          {!missing.prep && !missing.mock && !missing.seo && !seoNow?.partial && d.mockups.length > 0 ? (
             <span className="rounded bg-ok-bg px-2 py-1 text-center text-[11px] font-bold text-ok">✅ Listelemeye hazır</span>
           ) : (
             !flow && (missing.prep || missing.mock || missing.seo) && (

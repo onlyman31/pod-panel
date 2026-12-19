@@ -20,6 +20,9 @@ export type SeoResult = {
   intro?: string;
   notes?: string[];
   pool?: number;
+  /** 13'e tamamlamak için eRank'e eklenen ek aramalar */
+  extraSeeds?: string[];
+  partial?: boolean;
   error?: string;
   generatedAt?: string;
 };
@@ -137,7 +140,7 @@ export async function writeSeo(opts: {
 
   const r = await askJson<{ title: string; tags: string[]; intro: string }>({
     system: `You write Etsy SEO for a US shop selling Comfort Colors t-shirts. Use ONLY the verified eRank keywords given for tags; never invent tag keywords.
-TAGS: up to 20 tags in priority order (best first), copied EXACTLY (character-for-character) from the candidate lists. Fill most tags from SPECIFIC_CANDIDATES (they match what is on this design). Use AT MOST 3 tags from BROAD_CANDIDATES (generic occasion/gift tags), and only if they fit. Order: product-specific first, then design style/theme, then gift/recipient tags. Prefer high searches with LOW competition. Avoid near-duplicates (e.g. "valentine shirt", "valentines shirt", "valentines day shirt", "valentines day tee" count as the same tag; pick only the best one) — vary the meaning across tags. Every tag must be TRUE for this exact design and its buyer (adults buying a Comfort Colors tee): never pick a tag naming an audience, age group, occupation, place, pet breed, relationship or quoted phrase that the design does not show or clearly target (e.g. classroom, preschool, kids, toddler, teacher, nurse, girlfriend, boyfriend, dog mom, a breed, "i love my ...") unless the brief clearly targets it. Never pick png/svg/sticker/mug/digital-download tags. If fewer than 13 good candidates exist, return fewer — never pad with irrelevant tags.
+TAGS: up to 20 tags in priority order (best first), copied EXACTLY (character-for-character) from the candidate lists. Fill most tags from SPECIFIC_CANDIDATES (they match what is on this design). Use AT MOST 3 tags from BROAD_CANDIDATES (generic occasion/gift tags), and only if they fit. Order: product-specific first, then design style/theme, then gift/recipient tags. Prefer high searches with LOW competition. Avoid near-duplicates (e.g. "valentine shirt", "valentines shirt", "valentines day shirt", "valentines day tee" count as the same tag; pick only the best one) — vary the meaning across tags. Every tag must be TRUE for this exact design and its buyer (adults buying a Comfort Colors tee): never pick a tag naming an audience, age group, occupation, place, pet breed, relationship or quoted phrase that the design does not show or clearly target (e.g. classroom, preschool, kids, toddler, teacher, nurse, girlfriend, boyfriend, dog mom, a breed, "i love my ...") unless the brief clearly targets it. Never pick png/svg/sticker/mug/digital-download tags. Return 13 or more tags whenever the candidates allow it; only skip a candidate if it is false for this design.
 TITLE: EXACTLY 13 or 14 words (count them), max 140 characters. Start with the most specific phrase that describes THIS design (from TITLE_KEYWORDS, or the design's own theme words: ${JSON.stringify(opts.words)}), then add relevant searched phrases. Include "Comfort Colors" within the first 6 words. The title must NOT start with any of these openings already used by other listings: ${JSON.stringify(opts.usedLeads)}. Natural and readable, no keyword spam, no word more than twice, phrases separated by commas only.
 INTRO: 2-3 friendly English sentences for the top of the description, describing the design and who it is a gift for. No price, no shipping promises.
 Never use brand, team, celebrity, character, movie, song names or trademarks, the phrases "Most Likely To" or "Road Trip".`,
@@ -179,6 +182,26 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     tags.push({ k: row.keyword, searches: row.avg_searches, competition: row.competition });
     if (tags.length >= MAX_TAGS) break;
   }
+  // 13'e tamamla: yapay zekâ az seçtiyse, aynı doğrulanmış listeden en değerlileri sırayla eklenir
+  const brief = (opts.concept + " " + opts.words.join(" ") + " " + opts.seeds.join(" ")).toLowerCase();
+  const AUDIENCE = /\b(kids?|toddlers?|baby|babies|youth|boys?|girls?|preschool|classroom|teachers?|nurses?|girlfriend|boyfriend|wife|husband|grandma|grandpa|nana|dog mom|cat mom|mama|papa)\b/;
+  const fits = (k: string) => {
+    const m = k.match(AUDIENCE);
+    return !m || brief.includes(m[0]);
+  };
+  const addTag = (row: BankRow, isBroad: boolean) => {
+    if (tags.length >= MAX_TAGS || tags.some((t) => t.k === row.keyword) || !fits(row.keyword)) return;
+    const key = dupKey(row.keyword);
+    if (keys.has(key)) return;
+    keys.add(key);
+    if (isBroad) broadUsed++;
+    tags.push({ k: row.keyword, searches: row.avg_searches, competition: row.competition });
+  };
+  for (const row of specific) addTag(row, false);
+  // Genel etiketler: önce ürün etiketleri (comfort colors, oversized…), sonra en değerliler
+  const productFirst = [...broad].sort((a, b) => Number(/comfort colors|garment dyed|oversized/.test(b.keyword)) - Number(/comfort colors|garment dyed|oversized/.test(a.keyword)));
+  for (const row of productFirst) addTag(row, true);
+
   let title = cleanText(r.title ?? "").slice(0, 140);
   const wc = title.split(/\s+/).filter(Boolean).length;
   if (title && (wc < 12 || wc > 15)) {
@@ -200,6 +223,6 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     title = "";
   }
   if (title && !/comfort colors/i.test(title.split(" ").slice(0, 7).join(" "))) notes.push("Başlıkta 'Comfort Colors' başa yakın değil.");
-  if (tags.length < MAX_TAGS) notes.push(`Kurallara uyan ${tags.length} etiket bulundu; boş kalanlar uydurma etiketle doldurulmadı.`);
+  if (tags.length < MAX_TAGS) notes.push(`Şimdilik ${tags.length} doğrulanmış etiket var; eksikler için eRank'te ek arama yapılıyor.`);
   return { title, tags, intro: cleanText(r.intro ?? ""), notes };
 }
