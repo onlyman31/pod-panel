@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
     .order("sort", { ascending: true })
     .order("name", { ascending: true });
   const allTpls = (tplRows ?? []) as Tpl[];
-  if (!allTpls.length) return NextResponse.json({ ok: false, error: "Bu ürün için mockup şablonu yok. Mockuplar sayfasından ekle." });
+  if (!allTpls.length) return NextResponse.json({ ok: false, noTemplates: true, error: "Bu ürün için mockup şablonu yok. Mockup şablonları sayfasından ekle." });
   // Parça parça çalışır (bağlantı zaman aşımına düşmesin): start..start+count
   const start = Math.max(0, Math.floor(Number(body?.start ?? 0)));
   const count = Math.max(1, Math.floor(Number(body?.count ?? allTpls.length)));

@@ -76,6 +76,8 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
       saved: r.saved,
       concept: r.concept,
       product: PRODUCT_LABEL[r.product_type] ?? r.product_type,
+      productType: r.product_type as string,
+      hasTemplates: true,
       size: r.width && r.height ? `${r.width}×${r.height}` : "",
       quality: r.quality,
       model: r.model,
@@ -104,6 +106,10 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
     supabase.from("designs").select("id", { count: "exact", head: true }).eq("print_status", "clean"),
     supabase.from("designs").select("id", { count: "exact", head: true }).eq("print_status", "ready"),
   ]);
+
+  const { data: tplProducts } = await supabase.from("mockup_templates").select("product").eq("enabled", true);
+  const withTpl = new Set((tplProducts ?? []).map((t) => t.product as string));
+  for (const g of groups.values()) for (const it of g.items) it.hasTemplates = withTpl.has(it.productType);
 
   const pill = (on: boolean) => "rounded-full border px-3 py-1 text-sm font-semibold " + (on ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink");
   const timeFmt = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });

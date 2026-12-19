@@ -14,6 +14,8 @@ export type DesignItem = {
   saved: boolean;
   concept: string;
   product: string;
+  productType: string;
+  hasTemplates: boolean;
   size: string;
   quality: string;
   model: string;
@@ -83,8 +85,8 @@ export function DesignTile({ d }: { d: DesignItem }) {
   };
 
   /** Mockupları 2'şer 2'şer yapar: uzun tek istek bağlantıyı koparıyordu */
-  const mockupsChunked = async () => {
-    type R = { ok?: boolean; error?: string; made?: number; next?: number | null; all?: number; failed?: { name: string }[] };
+  const mockupsChunked = async (): Promise<boolean> => {
+    type R = { ok?: boolean; error?: string; noTemplates?: boolean; made?: number; next?: number | null; all?: number; failed?: { name: string }[] };
     let start: number | null = 0;
     let made = 0;
     let all = 0;
@@ -92,6 +94,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
     while (start !== null) {
       let r: R | null = null;
       for (let tries = 0; tries < 2 && !r?.ok; tries++) r = await post<R>("/api/designs/mockups", { id: d.id, start, count: 2 }).catch(() => null);
+      if (r?.noTemplates) return false;
       if (!r?.ok) throw new Error(r?.error ?? "Mockup yapılamadı, tekrar dene.");
       made += r.made ?? 0;
       all = r.all ?? all;
@@ -101,6 +104,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
     }
     if (!made) throw new Error("Mockup yapılamadı.");
     setMkMsg(failed.length ? `${made}/${all} mockup yapıldı · olmayan: ${failed.join(", ")}` : null);
+    return true;
   };
 
   /** Tek akış: hazırla → mockup → SEO. Eksik adımlar yapılır, bitenler atlanır. */
@@ -160,7 +164,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting, d.id]);
 
-  const missing = { prep: d.printStatus === "none", mock: d.mockups.length === 0, seo: seoNow?.status !== "ready" };
+  const missing = { prep: d.printStatus === "none", mock: d.hasTemplates && d.mockups.length === 0, seo: seoNow?.status !== "ready" };
   const toggleSave = () =>
     start(async () => {
       await setDesignSaved(d.id, !d.saved);
@@ -263,7 +267,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
           <ol className="flex flex-col gap-0.5 text-[11px]">
             {[
               { k: "prep", t: "Temizlendi", done: !missing.prep },
-              { k: "mock", t: d.mockups.length ? `Mockuplar (${d.mockups.length})` : "Mockuplar", done: !missing.mock },
+              { k: "mock", t: !d.hasTemplates ? `Mockup · ${d.product.toLowerCase()} şablonu yok` : d.mockups.length ? `Mockuplar (${d.mockups.length})` : "Mockuplar", done: !missing.mock },
               { k: "seo", t: seoNow?.status === "waiting" ? "SEO · eRank'te kelimeler toplanıyor…" : "Başlık · etiket · açıklama", done: !missing.seo },
             ].map((st) => (
               <li key={st.k} className={"flex items-center gap-1.5 " + (st.done ? "text-ok" : flow === st.k ? "font-semibold text-ink" : "text-muted")}>
@@ -273,10 +277,10 @@ export function DesignTile({ d }: { d: DesignItem }) {
               </li>
             ))}
           </ol>
-          {!missing.prep && !missing.mock && !missing.seo ? (
+          {!missing.prep && !missing.mock && !missing.seo && d.mockups.length > 0 ? (
             <span className="rounded bg-ok-bg px-2 py-1 text-center text-[11px] font-bold text-ok">✅ Listelemeye hazır</span>
           ) : (
-            !flow && (
+            !flow && (missing.prep || missing.mock || missing.seo) && (
               <button type="button" onClick={() => runFlow(missing)} className="h-8 cursor-pointer rounded-md bg-ink text-xs font-semibold text-white hover:bg-black">
                 {missing.prep && missing.mock ? "▶ Hazırla · mockup · SEO" : seoNow?.status === "waiting" && !missing.mock ? "↻ Şimdi kontrol et" : "▶ Devam et"}
               </button>
@@ -308,6 +312,11 @@ export function DesignTile({ d }: { d: DesignItem }) {
                 ? "⚠ eRank köprüsü bu Chrome'da kurulu değil; kelimeler eklentinin kurulu olduğu Chrome açıkken toplanır."
                 : bridgeMsg || "eRank arka planda küçük pencerede çalışıyor; bitince SEO kendiliğinden yazılır."}
             </span>
+          )}
+          {!d.hasTemplates && (
+            <a href="/mockuplar" className="text-[10px] font-semibold text-accent underline">
+              ➕ {d.product} mockup şablonu ekle; eklenince burada "▶ Devam et" çıkar
+            </a>
           )}
           {flowErr && <span className="text-[10px] font-semibold text-warn">{flowErr}</span>}
           {mkMsg && <span className="text-[10px] font-semibold text-warn">{mkMsg}</span>}
