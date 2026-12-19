@@ -204,7 +204,9 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     tags.push({ k: row.keyword, searches: row.avg_searches, competition: row.competition });
   };
   // Doldurma SADECE tasarıma özel (ilgili) kelimelerden yapılır; genel kelimelerden sadece bu tişörtün ürün etiketleri
-  for (const row of specific) if (!NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, false);
+  // doldururken sadece tasarımda geçen kelimeyi içerenler (güçlü ilgi)
+  const strong = scored.filter((x) => x.rel >= 2 && tagOk(x.r)).sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r)).map((x) => x.r);
+  for (const row of strong) if (!NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, false);
   // ürün etiketlerinden en fazla 2 (comfort colors shirt, comfort colors 1717 gibi)
   for (const row of broad) if (broadUsed < 2 && PRODUCT_TAG.test(row.keyword) && !NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, true);
 
