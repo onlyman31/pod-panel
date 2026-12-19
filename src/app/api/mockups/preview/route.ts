@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
     .select("id, print_path, print_status, prep_report")
     .eq("id", String(body?.designId ?? ""))
     .maybeSingle();
-  if (!d?.print_path || d.print_status !== "ready") return NextResponse.json({ ok: false, error: "Denemek için baskıya hazır bir tasarım seç." });
+  if (!d?.print_path || d.print_status === "none") return NextResponse.json({ ok: false, error: "Denemek için hazırlanmış bir tasarım seç." });
 
   // Koyu tişörtte krem yazılı sürüm, açıkta normal sürüm (mockup üretimindeki kuralın aynısı)
   const color = typeof body?.color === "string" ? body.color : (t.color as string);
