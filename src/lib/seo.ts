@@ -6,7 +6,7 @@ export const TAG_MIN_SEARCHES = 20;
 export const TAG_MAX_CHARS = 20;
 export const MAX_TAGS = 13;
 
-const EXTRA_BANNED = ["most likely to", "road trip"];
+const EXTRA_BANNED = ["most likely to", "road trip", "bill murray", "back to the future", "punxsutawney phil"];
 
 export type BankRow = { keyword: string; avg_searches: number; competition: number | null; chars: number };
 export type SeoTag = { k: string; searches: number; competition: number | null };
@@ -77,6 +77,11 @@ export async function seedKeywords(concept: string, productLabel: string, custom
   return { seeds: seeds.slice(0, 4), words };
 }
 
+/** Bu ürüne (Comfort Colors 1717 kısa kol tişört) ait olmayan etiketler */
+const NOT_THIS_PRODUCT = /\b(hoodie|hoodies|sweatshirt|sweatshirts|crewneck|long sleeve|6014|1566|tank|tote|mug|onesie|bodysuit|hat|socks)\b/;
+/** Genel ama doğru ürün etiketleri */
+const PRODUCT_TAG = /\b(comfort colors|garment dyed|oversized tee|oversized shirt|graphic tee)\b/;
+
 /** Genel (her ilanda olan) kelimeler: alakayı bunlar belirlemez */
 const GENERIC = new Set(
   "shirt shirts tee tees tshirt t-shirt t graphic comfort colors color colored gift gifts for her him women woman men man mom dad funny cute vintage retro aesthetic trendy oversized unisex top tops png svg design designs day the a and of with to in on my you me".split(" "),
@@ -140,7 +145,7 @@ export async function writeSeo(opts: {
 
   const r = await askJson<{ title: string; tags: string[]; intro: string }>({
     system: `You write Etsy SEO for a US shop selling Comfort Colors t-shirts. Use ONLY the verified eRank keywords given for tags; never invent tag keywords.
-TAGS: up to 20 tags in priority order (best first), copied EXACTLY (character-for-character) from the candidate lists. Fill most tags from SPECIFIC_CANDIDATES (they match what is on this design). Use AT MOST 3 tags from BROAD_CANDIDATES (generic occasion/gift tags), and only if they fit. Order: product-specific first, then design style/theme, then gift/recipient tags. Prefer high searches with LOW competition. Avoid near-duplicates (e.g. "valentine shirt", "valentines shirt", "valentines day shirt", "valentines day tee" count as the same tag; pick only the best one) — vary the meaning across tags. Every tag must be TRUE for this exact design and its buyer (adults buying a Comfort Colors tee): never pick a tag naming an audience, age group, occupation, place, pet breed, relationship or quoted phrase that the design does not show or clearly target (e.g. classroom, preschool, kids, toddler, teacher, nurse, girlfriend, boyfriend, dog mom, a breed, "i love my ...") unless the brief clearly targets it. Never pick png/svg/sticker/mug/digital-download tags. Return 13 or more tags whenever the candidates allow it; only skip a candidate if it is false for this design.
+TAGS: up to 20 tags in priority order (best first), copied EXACTLY (character-for-character) from the candidate lists. Fill most tags from SPECIFIC_CANDIDATES (they match what is on this design). From BROAD_CANDIDATES use AT MOST 2, and only product tags like "comfort colors shirt" — never unrelated hobbies, zodiac, holidays, movies, celebrities or other products (hoodie, sweatshirt). Order: product-specific first, then design style/theme, then gift/recipient tags. Prefer high searches with LOW competition. Avoid near-duplicates (e.g. "valentine shirt", "valentines shirt", "valentines day shirt", "valentines day tee" count as the same tag; pick only the best one) — vary the meaning across tags. Every tag must be TRUE for this exact design and its buyer (adults buying a Comfort Colors tee): never pick a tag naming an audience, age group, occupation, place, pet breed, relationship or quoted phrase that the design does not show or clearly target (e.g. classroom, preschool, kids, toddler, teacher, nurse, girlfriend, boyfriend, dog mom, a breed, "i love my ...") unless the brief clearly targets it. Never pick png/svg/sticker/mug/digital-download tags. Return 13 or more tags whenever the candidates allow it; only skip a candidate if it is false for this design.
 TITLE: EXACTLY 13 or 14 words (count them), max 140 characters. Start with the most specific phrase that describes THIS design (from TITLE_KEYWORDS, or the design's own theme words: ${JSON.stringify(opts.words)}), then add relevant searched phrases. Include "Comfort Colors" within the first 6 words. The title must NOT start with any of these openings already used by other listings: ${JSON.stringify(opts.usedLeads)}. Natural and readable, no keyword spam, no word more than twice, phrases separated by commas only.
 INTRO: 2-3 friendly English sentences for the top of the description, describing the design and who it is a gift for. No price, no shipping promises.
 Never use brand, team, celebrity, character, movie, song names or trademarks, the phrases "Most Likely To" or "Road Trip".`,
@@ -177,6 +182,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     if (keys.has(key)) continue; // aynı anlamda etiket zaten var
     const isBroad = !specSet.has(row.keyword);
     if (isBroad && broadUsed >= 3) continue;
+    if (NOT_THIS_PRODUCT.test(row.keyword) || (isBroad && !PRODUCT_TAG.test(row.keyword))) continue;
     keys.add(key);
     if (isBroad) broadUsed++;
     tags.push({ k: row.keyword, searches: row.avg_searches, competition: row.competition });
@@ -197,10 +203,10 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     if (isBroad) broadUsed++;
     tags.push({ k: row.keyword, searches: row.avg_searches, competition: row.competition });
   };
-  for (const row of specific) addTag(row, false);
-  // Genel etiketler: önce ürün etiketleri (comfort colors, oversized…), sonra en değerliler
-  const productFirst = [...broad].sort((a, b) => Number(/comfort colors|garment dyed|oversized/.test(b.keyword)) - Number(/comfort colors|garment dyed|oversized/.test(a.keyword)));
-  for (const row of productFirst) addTag(row, true);
+  // Doldurma SADECE tasarıma özel (ilgili) kelimelerden yapılır; genel kelimelerden sadece bu tişörtün ürün etiketleri
+  for (const row of specific) if (!NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, false);
+  // ürün etiketlerinden en fazla 2 (comfort colors shirt, comfort colors 1717 gibi)
+  for (const row of broad) if (broadUsed < 2 && PRODUCT_TAG.test(row.keyword) && !NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, true);
 
   let title = cleanText(r.title ?? "").slice(0, 140);
   const wc = title.split(/\s+/).filter(Boolean).length;
