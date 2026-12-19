@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { deleteDesign, setDesignSaved } from "../actions";
@@ -314,9 +315,9 @@ export function DesignTile({ d }: { d: DesignItem }) {
             </span>
           )}
           {!d.hasTemplates && (
-            <a href="/mockuplar" className="text-[10px] font-semibold text-accent underline">
-              ➕ {d.product} mockup şablonu ekle; eklenince burada "▶ Devam et" çıkar
-            </a>
+            <Link href="/mockuplar" className="text-[10px] font-semibold text-accent underline">
+              ➕ {d.product} mockup şablonu ekle; eklenince burada ▶ Devam et çıkar
+            </Link>
           )}
           {flowErr && <span className="text-[10px] font-semibold text-warn">{flowErr}</span>}
           {mkMsg && <span className="text-[10px] font-semibold text-warn">{mkMsg}</span>}
