@@ -24,9 +24,9 @@ export async function proxy(request: NextRequest) {
     },
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // getClaims: JWT'yi yerelde doğrular (süresi dolmuşsa yeniler); her sayfada Supabase'e ayrı istek atmaz
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const user = claimsData?.claims?.sub ? claimsData.claims : null;
 
   const path = request.nextUrl.pathname;
   const isLogin = path.startsWith("/giris");

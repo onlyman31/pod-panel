@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getAuth } from "@/lib/supabase/server";
 import { deleteDriveKey, deleteDriveOAuth, deleteOpenAiKey, deletePodbulCredentials } from "../actions";
 import { OpenAiForm } from "./openai-form";
 import { DriveOAuthForm } from "./drive-oauth-form";
@@ -9,8 +9,8 @@ import { PodbulForm } from "./podbul-form";
 export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar">) {
   const sp = await searchParams;
   const supabase = await createClient();
-  const { data: userData } = await supabase.auth.getUser();
-  const uid = userData.user?.id ?? "";
+  const me = await getAuth();
+  const uid = me?.id ?? "";
 
   const [{ data: profile }, { data: conn }, { data: drive }, { data: ai }, { data: dw }] = await Promise.all([
     supabase.from("profiles").select("company_name").eq("id", uid).maybeSingle(),
@@ -35,7 +35,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
     <>
       <header className="flex flex-col gap-1.5">
         <h1 className="font-display text-[30px] font-bold">Ayarlar</h1>
-        <p className="text-sm text-muted">Hesap: {userData.user?.email}</p>
+        <p className="text-sm text-muted">Hesap: {me?.email}</p>
       </header>
 
       <div className="flex flex-wrap items-start gap-4">

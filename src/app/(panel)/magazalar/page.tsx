@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { getWalletBalance, PodbulError } from "@/lib/podbul";
 import { deleteShop } from "../actions";
@@ -28,19 +29,6 @@ export default async function ShopsPage() {
   const { data: conn } = await supabase.from("podbul_connections").select("owner_id").maybeSingle();
   const connected = !!conn;
 
-  let balanceText = "—";
-  let balanceNote: string | null = null;
-  if (connected) {
-    try {
-      const balance = await getWalletBalance();
-      balanceText = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(balance);
-    } catch (e) {
-      balanceNote = e instanceof PodbulError ? e.message : "Bakiye alınamadı.";
-    }
-  } else {
-    balanceNote = "Podbul bağlı değil — Ayarlar'dan bağla.";
-  }
-
   return (
     <>
       <header className="flex flex-col gap-1.5">
@@ -51,12 +39,9 @@ export default async function ShopsPage() {
       <section className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-4">
         <div className="rounded-xl border border-line bg-white p-[18px]">
           <div className="text-[13px] text-muted">Podbul cüzdan bakiyesi</div>
-          <div className="mt-1.5 font-display text-[26px] font-bold">{balanceText}</div>
-          {balanceNote && (
-            <div className="mt-1 text-xs text-muted">
-              {connected ? balanceNote : <Link href="/ayarlar" className="text-accent underline">{balanceNote}</Link>}
-            </div>
-          )}
+          <Suspense fallback={<div className="mt-1.5 h-8 w-28 animate-pulse rounded bg-[#eef0f3] motion-reduce:animate-none" />}>
+            <Balance connected={connected} />
+          </Suspense>
         </div>
         <div className="rounded-xl border border-line bg-white p-[18px]">
           <div className="text-[13px] text-muted">Podbul bağlantısı</div>
@@ -117,6 +102,32 @@ export default async function ShopsPage() {
 
         <AddShopForm />
       </section>
+    </>
+  );
+}
+
+/** Podbul bakiyesi dış servisten gelir; sayfa onu beklemeden açılır, bakiye sonra yerine oturur */
+async function Balance({ connected }: { connected: boolean }) {
+  let balanceText = "—";
+  let balanceNote: string | null = null;
+  if (connected) {
+    try {
+      const balance = await getWalletBalance();
+      balanceText = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(balance);
+    } catch (e) {
+      balanceNote = e instanceof PodbulError ? e.message : "Bakiye alınamadı.";
+    }
+  } else {
+    balanceNote = "Podbul bağlı değil — Ayarlar'dan bağla.";
+  }
+  return (
+    <>
+      <div className="mt-1.5 font-display text-[26px] font-bold">{balanceText}</div>
+      {balanceNote && (
+        <div className="mt-1 text-xs text-muted">
+          {connected ? balanceNote : <Link href="/ayarlar" className="text-accent underline">{balanceNote}</Link>}
+        </div>
+      )}
     </>
   );
 }

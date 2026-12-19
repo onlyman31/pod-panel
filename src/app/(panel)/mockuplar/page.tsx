@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getAuth } from "@/lib/supabase/server";
 import { ImportForm } from "./import-form";
 import { PhotoForm } from "./photo-form";
 import { TemplateCard, type TemplateItem } from "./template-row";
@@ -7,7 +7,7 @@ const LABEL: Record<string, string> = { tshirt: "Kısa kol tişört", longsleeve
 
 export default async function MockupsPage() {
   const supabase = await createClient();
-  const { data: u } = await supabase.auth.getUser();
+  const me = await getAuth();
   const { data } = await supabase
     .from("mockup_templates")
     .select("id, product, name, color, kind, enabled, sort, storage_path")
@@ -38,8 +38,8 @@ export default async function MockupsPage() {
           Sıra numarası en küçük olan kapak görselidir.
         </p>
       </header>
-      {u.user && <PhotoForm uid={u.user.id} />}
-      {u.user && <ImportForm uid={u.user.id} />}
+      {me && <PhotoForm uid={me.id} />}
+      {me && <ImportForm uid={me.id} />}
       {[...groups.entries()].map(([p, items]) => (
         <section key={p} className="flex flex-col gap-3 rounded-xl border border-line bg-white p-4">
           <h2 className="font-display text-base font-bold">

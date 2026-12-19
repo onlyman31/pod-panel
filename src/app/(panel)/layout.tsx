@@ -1,20 +1,15 @@
 import { redirect } from "next/navigation";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getAuth } from "@/lib/supabase/server";
 import { signOut } from "./actions";
 import { Nav } from "./nav";
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
+  const user = await getAuth();
+  if (!user) redirect("/giris");
   const supabase = await createClient();
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) redirect("/giris");
+  const { data: profile } = await supabase.from("profiles").select("company_name").eq("id", user.id).maybeSingle();
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("company_name")
-    .eq("id", data.user.id)
-    .maybeSingle();
-
-  const company = profile?.company_name || data.user.email || "";
+  const company = profile?.company_name || user.email || "";
 
   return (
     <div className="flex min-h-screen flex-wrap">
