@@ -39,7 +39,18 @@ export async function POST(req: NextRequest) {
     .eq("enabled", true)
     .order("sort", { ascending: true })
     .order("name", { ascending: true });
-  const allTpls = (tplRows ?? []) as Tpl[];
+  let allTpls = (tplRows ?? []) as Tpl[];
+  // Uzun kol / sweatshirt için şablon yoksa aynı baskı kısa kol tişört şablonlarında gösterilir
+  if (!allTpls.length && ["longsleeve", "sweatshirt"].includes(d.product_type as string)) {
+    const { data: tee } = await supabase
+      .from("mockup_templates")
+      .select("id, name, color, kind, storage_path, cfg, sort")
+      .eq("product", "tshirt")
+      .eq("enabled", true)
+      .order("sort", { ascending: true })
+      .order("name", { ascending: true });
+    allTpls = (tee ?? []) as Tpl[];
+  }
   if (!allTpls.length) return NextResponse.json({ ok: false, noTemplates: true, error: "Bu ürün için mockup şablonu yok. Mockup şablonları sayfasından ekle." });
   // Parça parça çalışır (bağlantı zaman aşımına düşmesin): start..start+count
   const start = Math.max(0, Math.floor(Number(body?.start ?? 0)));
