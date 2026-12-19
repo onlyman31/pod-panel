@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { deleteDesign, setDesignSaved } from "../actions";
 import type { SeoResult } from "@/lib/seo";
 import { SeoButton } from "./seo-button";
@@ -130,6 +130,36 @@ export function DesignTile({ d }: { d: DesignItem }) {
     router.refresh();
   };
 
+  // SEO eRank kelimelerini bekliyorsa: eklentiye "şimdi topla" de, kelimeler gelene kadar kendi kendine tekrar dene
+  const [bridge, setBridge] = useState<"" | "yok" | "var">("");
+  const [bridgeMsg, setBridgeMsg] = useState("");
+  const waiting = d.saved && seoNow?.status === "waiting" && !flow;
+  useEffect(() => {
+    if (!waiting) return;
+    const t0 = setTimeout(() => setBridge(document.documentElement.dataset.erankBridge ? "var" : "yok"), 0);
+    window.postMessage({ source: "pod-panel", type: "erank-now" }, "*");
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.source === "erank-bridge" && typeof e.data.text === "string") setBridgeMsg(e.data.text);
+    };
+    window.addEventListener("message", onMsg);
+    let tries = 0;
+    const timer = setInterval(async () => {
+      if (++tries > 40) return clearInterval(timer);
+      const r = await post<{ ok?: boolean; seo?: SeoResult }>("/api/designs/seo", { designId: d.id }).catch(() => null);
+      if (r?.ok && r.seo && r.seo.status !== "waiting") {
+        clearInterval(timer);
+        setSeoNow(r.seo);
+        router.refresh();
+      }
+    }, 45000);
+    return () => {
+      clearTimeout(t0);
+      clearInterval(timer);
+      window.removeEventListener("message", onMsg);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, d.id]);
+
   const missing = { prep: d.printStatus === "none", mock: d.mockups.length === 0, seo: seoNow?.status !== "ready" };
   const toggleSave = () =>
     start(async () => {
@@ -234,7 +264,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
             {[
               { k: "prep", t: "Temizlendi", done: !missing.prep },
               { k: "mock", t: d.mockups.length ? `Mockuplar (${d.mockups.length})` : "Mockuplar", done: !missing.mock },
-              { k: "seo", t: seoNow?.status === "waiting" ? "SEO · eRank kelimeleri bekleniyor" : "Başlık · etiket · açıklama", done: !missing.seo },
+              { k: "seo", t: seoNow?.status === "waiting" ? "SEO · eRank'te kelimeler toplanıyor…" : "Başlık · etiket · açıklama", done: !missing.seo },
             ].map((st) => (
               <li key={st.k} className={"flex items-center gap-1.5 " + (st.done ? "text-ok" : flow === st.k ? "font-semibold text-ink" : "text-muted")}>
                 <span className="w-4 text-center">{st.done ? "✓" : flow === st.k ? "⏳" : "○"}</span>
@@ -248,7 +278,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
           ) : (
             !flow && (
               <button type="button" onClick={() => runFlow(missing)} className="h-8 cursor-pointer rounded-md bg-ink text-xs font-semibold text-white hover:bg-black">
-                {missing.prep && missing.mock ? "▶ Hazırla · mockup · SEO" : seoNow?.status === "waiting" && !missing.mock ? "↻ SEO'yu tekrar dene" : "▶ Devam et"}
+                {missing.prep && missing.mock ? "▶ Hazırla · mockup · SEO" : seoNow?.status === "waiting" && !missing.mock ? "↻ Şimdi kontrol et" : "▶ Devam et"}
               </button>
             )
           )}
@@ -271,6 +301,13 @@ export function DesignTile({ d }: { d: DesignItem }) {
             <button type="button" onClick={() => setCompare(true)} className="text-left text-[10px] text-muted hover:text-ink">
               🖨 Baskı dosyası: {d.printStatus === "ready" ? <b className="text-ok">keskin ✓</b> : <span>geçici · sipariş gelince Upscayl ile keskinleşir</span>} · dosyalar ↗
             </button>
+          )}
+          {waiting && (
+            <span className="text-[10px] text-muted">
+              {bridge === "yok"
+                ? "⚠ eRank köprüsü bu Chrome'da kurulu değil; kelimeler eklentinin kurulu olduğu Chrome açıkken toplanır."
+                : bridgeMsg || "eRank arka planda küçük pencerede çalışıyor; bitince SEO kendiliğinden yazılır."}
+            </span>
           )}
           {flowErr && <span className="text-[10px] font-semibold text-warn">{flowErr}</span>}
           {mkMsg && <span className="text-[10px] font-semibold text-warn">{mkMsg}</span>}
