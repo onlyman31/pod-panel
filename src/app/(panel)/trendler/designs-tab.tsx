@@ -16,7 +16,7 @@ function isStale(status: string, createdAt: string) {
   return status === "pending" && Date.now() - new Date(createdAt).getTime() > 10 * 60_000;
 }
 
-export async function DesignsTab({ cardId, onlySaved, refOnly = false }: { cardId: string | null; onlySaved: boolean; refOnly?: boolean }) {
+export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref }: { cardId: string | null; onlySaved: boolean; refOnly?: boolean; base?: string; savedHref?: string }) {
   const supabase = await createClient();
   let qb = supabase
     .from("designs")
@@ -42,7 +42,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false }: { cardI
         supabase.storage.from("designs").createSignedUrls(paths, 3600, { download: true }),
       ])
     : [{ data: [] }, { data: [] }];
-  const ids = rows.filter((r) => r.print_status === "ready").map((r) => r.id);
+  const ids = rows.filter((r) => r.print_status && r.print_status !== "none").map((r) => r.id);
   const { data: mrows } = ids.length
     ? await supabase.from("design_mockups").select("design_id, template_name, storage_path, sort").in("design_id", ids).order("sort")
     : { data: [] };
@@ -112,15 +112,15 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false }: { cardI
     <div className="flex flex-col gap-4">
       {(waitingCount ?? 0) + (readyCount ?? 0) > 0 && <FinalizeButton waiting={waitingCount ?? 0} ready={readyCount ?? 0} />}
       <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Link href="/trendler?sekme=tasarimlar" className={pill(!onlySaved && !cardId)}>
+        <Link href={base} className={pill(!onlySaved && !cardId)}>
           Tümü
         </Link>
-        <Link href="/trendler?sekme=tasarimlar&saklanan=1" className={pill(onlySaved)}>
+        <Link href={savedHref ?? base + (base.includes("?") ? "&" : "?") + "saklanan=1"} className={pill(onlySaved)}>
           ♥ Saklananlar
         </Link>
         {cardId && <span className="text-muted">· tek trendin tasarımları gösteriliyor</span>}
         <span className="text-muted">
-          · Sakladıkların kalır; saklamadıklarını silebilirsin. Dosyalar panelin deposunda durur, &quot;İndir&quot; ile bilgisayarına alırsın.
+          · Beğendiğine ♡ Sakla de: temizlik, mockup ve SEO kendiliğinden yapılır.
         </span>
       </div>
 

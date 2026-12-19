@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
-import { DARK_SHIRTS } from "@/lib/print-prep";
+import { DARK_SHIRTS, cleanDesign, darkShirtVersion, fitToPrint } from "@/lib/print-prep";
 import { accessToken, createFolder, deleteFile, uploadFile } from "@/lib/drive-oauth";
 
 export const maxDuration = 300;
@@ -28,8 +28,9 @@ export async function POST(req: NextRequest) {
     .select("id, product_type, shop_id, print_path, print_status, prep_report")
     .eq("id", id)
     .maybeSingle();
-  if (!d || !d.print_path || d.print_status !== "ready")
-    return NextResponse.json({ ok: false, error: "Önce baskı dosyası hazır olmalı (Upscayl + Büyütülenleri tamamla)." });
+  // Mockup için Upscayl beklenmez: temizlenmiş (geçici büyütülmüş) dosya mockupta zaten küçültülüyor
+  if (!d || !d.print_path || d.print_status === "none")
+    return NextResponse.json({ ok: false, error: "Tasarım önce hazırlanmalı." });
 
   const { data: tplRows } = await supabase
     .from("mockup_templates")
@@ -59,13 +60,43 @@ export async function POST(req: NextRequest) {
     const up = await supabase.storage.from("designs").upload(mockPath, small, { contentType: "image/png", upsert: true });
     if (up.error) return NextResponse.json({ ok: false, error: "Tasarım hazırlanamadı." });
   }
-  // Koyu tişörtler için krem yazılı sürüm (varsa)
+  // Koyu tişörtler için sürüm: 1) yapay zekâ koyu sürümü 2) baskı dosyasındaki koyu sürüm 3) otomatik renk değişimi
   let darkUrl: string | null = null;
+  let darkBuf: Buffer | null = null;
+  const { data: aiDark } = await supabase
+    .from("designs")
+    .select("storage_path")
+    .eq("dark_of", d.id)
+    .eq("status", "ok")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (aiDark?.storage_path) {
+    const { data: fa } = await supabase.storage.from("designs").download(aiDark.storage_path as string);
+    if (fa) {
+      try {
+        const { png } = await cleanDesign(Buffer.from(await fa.arrayBuffer()));
+        darkBuf = (await fitToPrint(png)).png;
+      } catch {
+        darkBuf = null;
+      }
+    }
+  }
   const darkSrc = (d.prep_report as { dark?: { path?: string } | null } | null)?.dark?.path;
-  if (darkSrc) {
+  if (!darkBuf && darkSrc) {
     const { data: f2 } = await supabase.storage.from("designs").download(darkSrc);
-    if (f2) {
-      const small2 = await sharp(Buffer.from(await f2.arrayBuffer())).resize(2100, 2400, { kernel: "lanczos3" }).png({ compressionLevel: 6 }).toBuffer();
+    if (f2) darkBuf = Buffer.from(await f2.arrayBuffer());
+  }
+  if (!darkBuf && tpls.some((t) => DARK_SHIRTS.includes(t.color))) {
+    const { data: f3 } = await supabase.storage.from("designs").download(d.print_path as string);
+    if (f3) {
+      const dv = await darkShirtVersion(Buffer.from(await f3.arrayBuffer()));
+      if (dv.recolored > 0) darkBuf = dv.png;
+    }
+  }
+  if (darkBuf) {
+    {
+      const small2 = await sharp(darkBuf).resize(2100, 2400, { kernel: "lanczos3" }).png({ compressionLevel: 6 }).toBuffer();
       const p2 = `${uid}/${d.id}-mock-dark.png`;
       const up2 = await supabase.storage.from("designs").upload(p2, small2, { contentType: "image/png", upsert: true });
       if (!up2.error) darkUrl = (await supabase.storage.from("designs").createSignedUrl(p2, 900)).data?.signedUrl ?? null;

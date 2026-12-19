@@ -5,23 +5,35 @@ import { accessToken, uploadFile } from "@/lib/drive-oauth";
 
 export const maxDuration = 120;
 
-/** Baskıya hazırla: temizlik + (geçici) klasik büyütmeyle 4200×4800 300 DPI dosya */
+type Sb = Awaited<ReturnType<typeof createClient>>;
+
+/** Baskıya hazırla: temizlik + (geçici) klasik büyütmeyle 4200×4800 300 DPI dosya.
+ *  Ana tasarım hazırlanınca yapay zekâ koyu sürümü de hazırlanır (Upscayl klasörüne birlikte gider). */
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
   const { data: u } = await supabase.auth.getUser();
   if (!u.user) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
   const body = (await req.json().catch(() => null)) as { id?: string } | null;
   const id = String(body?.id ?? "");
+  const r = await prepById(supabase, u.user.id, id);
+  if (r.ok) {
+    const { data: kids } = await supabase.from("designs").select("id").eq("dark_of", id).eq("status", "ok").eq("print_status", "none");
+    for (const k of kids ?? []) await prepById(supabase, u.user.id, k.id as string).catch(() => null);
+  }
+  return NextResponse.json(r, { status: r.status ?? 200 });
+}
+
+async function prepById(supabase: Sb, uid: string, id: string): Promise<{ ok: boolean; error?: string; status?: number; report?: unknown; scale?: number }> {
   const { data: d } = await supabase.from("designs").select("id, storage_path, status, shop_id").eq("id", id).maybeSingle();
-  if (!d || d.status !== "ok" || !d.storage_path) return NextResponse.json({ ok: false, error: "Tasarım bulunamadı." }, { status: 404 });
+  if (!d || d.status !== "ok" || !d.storage_path) return { ok: false, error: "Tasarım bulunamadı.", status: 404 };
 
   const { data: file, error: dlErr } = await supabase.storage.from("designs").download(d.storage_path);
-  if (dlErr || !file) return NextResponse.json({ ok: false, error: "Tasarım dosyası okunamadı." }, { status: 500 });
+  if (dlErr || !file) return { ok: false, error: "Tasarım dosyası okunamadı.", status: 500 };
 
   try {
     const { png: clean, report } = await cleanDesign(Buffer.from(await file.arrayBuffer()));
     const { png: print, scale } = await fitToPrint(clean);
-    const base = `${u.user.id}/${d.id}`;
+    const base = `${uid}/${d.id}`;
     const up1 = await supabase.storage.from("designs").upload(`${base}-clean.png`, clean, { contentType: "image/png", upsert: true });
     const up2 = await supabase.storage.from("designs").upload(`${base}-print.png`, print, { contentType: "image/png", upsert: true });
     if (up1.error || up2.error) throw new Error("Dosya kaydedilemedi.");
@@ -57,8 +69,8 @@ export async function POST(req: NextRequest) {
         prep_report: { ...report, classicScale: Math.round(scale * 100) / 100, preparedAt: new Date().toISOString(), drive: driveNote },
       })
       .eq("id", d.id);
-    return NextResponse.json({ ok: true, report, scale });
+    return { ok: true, report, scale };
   } catch (e) {
-    return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : "Hazırlanamadı." }, { status: 200 });
+    return { ok: false, error: e instanceof Error ? e.message : "Hazırlanamadı." };
   }
 }

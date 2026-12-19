@@ -53,14 +53,14 @@ export function FinalizeButton({ waiting, ready }: { waiting: number; ready: num
           disabled={run}
           className="h-10 cursor-pointer rounded-lg bg-ink px-4 text-sm font-semibold text-white hover:bg-black disabled:opacity-60"
         >
-          {run ? "Tamamlanıyor… (dosya başına ~20 sn)" : "🚀 Büyütülenleri tamamla"}
+          {run ? "Tamamlanıyor… (dosya başına ~20 sn)" : "🖨 Baskı dosyalarını keskinleştir"}
         </button>
         <span className="text-sm text-muted">
-          <strong className="text-ink">{waiting}</strong> tasarım Upscayl&apos;da büyütülmeyi bekliyor · <strong className="text-ink">{ready}</strong> baskıya hazır
+          <strong className="text-ink">{waiting}</strong> geçici baskı dosyası · <strong className="text-ink">{ready}</strong> keskin
         </span>
       </div>
       <p className="text-xs text-muted">
-        Sıra: Upscayl&apos;da Büyütülecek → Büyütülmüş klasörünü toplu büyüt, sonra bu butona bas. Panel dosyayı 4200×4800 · 300 DPI yapıp
+        Mockup ve SEO bunu beklemez; sadece baskı dosyası için. Ara sıra Upscayl&apos;da Büyütülecek → Büyütülmüş klasörünü toplu büyüt, sonra bu butona bas. Panel dosyayı 4200×4800 · 300 DPI yapıp
         Drive&apos;da <strong>POD Panel / Baskı Dosyaları / mağaza adı</strong> klasörüne koyar.
       </p>
       {msg && (

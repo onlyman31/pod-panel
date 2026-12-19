@@ -482,6 +482,8 @@ export async function setDesignSaved(id: string, saved: boolean) {
   const { supabase } = await requireUser();
   await supabase.from("designs").update({ saved }).eq("id", id);
   revalidatePath("/trendler");
+  revalidatePath("/tasarimlarim");
+  revalidatePath("/studyo");
 }
 
 export async function deleteDesign(id: string) {
@@ -490,6 +492,8 @@ export async function deleteDesign(id: string) {
   if (data?.storage_path) await supabase.storage.from("designs").remove([data.storage_path]);
   await supabase.from("designs").delete().eq("id", id);
   revalidatePath("/trendler");
+  revalidatePath("/tasarimlarim");
+  revalidatePath("/studyo");
 }
 
 /** "Bugün ne üretmeli": adayları eler, satış verisiyle yapay zekâya sıralatır, kaydeder */

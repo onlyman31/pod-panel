@@ -66,14 +66,66 @@ export function DesignTile({ d }: { d: DesignItem }) {
   const [confirm, setConfirm] = useState(false);
   const [dark, setDark] = useState(false);
   const [big, setBig] = useState(false);
-  const [prep, setPrep] = useState<"idle" | "run" | "err">("idle");
-  const [prepErr, setPrepErr] = useState<string | null>(null);
   const [compare, setCompare] = useState(false);
   const [shirt, setShirt] = useState(SHIRTS[0].hex);
   const router = useRouter();
   const [mk, setMk] = useState<"idle" | "run">("idle");
   const [mkMsg, setMkMsg] = useState<string | null>(null);
   const [gallery, setGallery] = useState(false);
+
+  const [flow, setFlow] = useState<"" | "prep" | "mock" | "seo">("");
+  const [flowErr, setFlowErr] = useState("");
+  const [seoNow, setSeoNow] = useState<SeoResult | null>(d.seo);
+
+  const post = async <T,>(url: string, body: object): Promise<T | null> => {
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    return (await res.json().catch(() => null)) as T | null;
+  };
+
+  /** Tek akış: hazırla → mockup → SEO. Eksik adımlar yapılır, bitenler atlanır. */
+  const runFlow = async (opt: { prep: boolean; mock: boolean; seo: boolean }) => {
+    setFlowErr("");
+    try {
+      if (opt.prep) {
+        setFlow("prep");
+        const r = await post<{ ok?: boolean; error?: string }>("/api/designs/prepare", { id: d.id });
+        if (!r?.ok) throw new Error(r?.error ?? "Hazırlanamadı.");
+      }
+      if (opt.mock) {
+        setFlow("mock");
+        const r = await post<{ ok?: boolean; error?: string; made?: number; total?: number; failed?: { name: string }[] }>("/api/designs/mockups", { id: d.id });
+        if (!r?.ok) throw new Error(r?.error ?? "Mockup yapılamadı.");
+        setMkMsg(r.failed?.length ? `${r.made}/${r.total} mockup yapıldı · olmayan: ${r.failed.map((f) => f.name).join(", ")}` : null);
+        router.refresh();
+      }
+      if (opt.seo) {
+        setFlow("seo");
+        const r = await post<{ ok?: boolean; error?: string; seo?: SeoResult }>("/api/designs/seo", { designId: d.id });
+        if (r?.ok && r.seo) setSeoNow(r.seo);
+        else throw new Error(r?.error ?? "SEO yazılamadı.");
+      }
+    } catch (e) {
+      setFlowErr(e instanceof Error ? e.message : "Bağlantı koptu, tekrar dene.");
+    }
+    setFlow("");
+    router.refresh();
+  };
+
+  const missing = { prep: d.printStatus === "none", mock: d.mockups.length === 0, seo: seoNow?.status !== "ready" };
+  const toggleSave = () =>
+    start(async () => {
+      await setDesignSaved(d.id, !d.saved);
+      if (!d.saved && !d.darkOf && (missing.prep || missing.mock || missing.seo)) void runFlow(missing);
+    });
+
+  /** Koyu sürüm yapılınca: tasarım zaten hazırsa koyu dosyayı da hazırla ve mockupları yenile */
+  const darkMade = async (newId: string) => {
+    if (!d.saved || d.printStatus === "none") return;
+    setFlow("mock");
+    await post("/api/designs/prepare", { id: newId }).catch(() => null);
+    setFlow("");
+    await runFlow({ prep: false, mock: true, seo: false });
+  };
 
   const makeMockups = async () => {
     setMk("run");
@@ -91,30 +143,6 @@ export function DesignTile({ d }: { d: DesignItem }) {
       setMkMsg("Bağlantı koptu, tekrar dene.");
     }
     setMk("idle");
-  };
-
-  const prepare = async () => {
-    setPrep("run");
-    setPrepErr(null);
-    try {
-      const res = await fetch("/api/designs/prepare", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: d.id }),
-      });
-      const r = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
-      if (!r?.ok) {
-        setPrep("err");
-        setPrepErr(r?.error ?? "Hazırlanamadı.");
-        return;
-      }
-      setPrep("idle");
-      router.refresh();
-      setCompare(true);
-    } catch {
-      setPrep("err");
-      setPrepErr("Bağlantı koptu.");
-    }
   };
 
   return (
@@ -157,7 +185,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
             <button
               type="button"
               disabled={pending}
-              onClick={() => start(() => setDesignSaved(d.id, !d.saved))}
+              onClick={toggleSave}
               className={
                 "h-8 flex-1 cursor-pointer rounded-md text-xs font-semibold " +
                 (d.saved ? "bg-[#fde7f1] text-[#b0246a]" : "bg-[#e8366b] text-white hover:bg-[#cf2558]")
@@ -182,52 +210,63 @@ export function DesignTile({ d }: { d: DesignItem }) {
           </button>
         )}
       </div>
-      {d.status === "ok" && <StudioActions id={d.id} isDarkVersion={!!d.darkOf} hasDark={d.hasDark} />}
-      {d.status === "ok" && d.saved && (
-        <div className="flex flex-col gap-1">
-          {d.printStatus === "none" ? (
-            <button type="button" disabled={prep === "run"} onClick={prepare} className="h-8 cursor-pointer rounded-md bg-ink text-xs font-semibold text-white hover:bg-black disabled:opacity-60">
-              {prep === "run" ? "Temizleniyor…" : "🧼 Baskıya hazırla"}
-            </button>
+      {d.status === "ok" && <StudioActions id={d.id} isDarkVersion={!!d.darkOf} hasDark={d.hasDark} onDarkMade={darkMade} />}
+      {d.status === "ok" && d.saved && d.darkOf && (
+        <p className="rounded-md bg-[#eef0f3] px-2 py-1.5 text-[10px] text-muted">Ana tasarımın koyu tişört mockup&apos;larında ve KOYU baskı dosyasında kullanılır. Ayrıca saklamana gerek yok.</p>
+      )}
+      {d.status === "ok" && d.saved && !d.darkOf && (
+        <div className="flex flex-col gap-1.5 rounded-md border border-line bg-[#fafbfc] p-1.5">
+          <ol className="flex flex-col gap-0.5 text-[11px]">
+            {[
+              { k: "prep", t: "Temizlendi", done: !missing.prep },
+              { k: "mock", t: d.mockups.length ? `Mockuplar (${d.mockups.length})` : "Mockuplar", done: !missing.mock },
+              { k: "seo", t: seoNow?.status === "waiting" ? "SEO · eRank kelimeleri bekleniyor" : "Başlık · etiket · açıklama", done: !missing.seo },
+            ].map((st) => (
+              <li key={st.k} className={"flex items-center gap-1.5 " + (st.done ? "text-ok" : flow === st.k ? "font-semibold text-ink" : "text-muted")}>
+                <span className="w-4 text-center">{st.done ? "✓" : flow === st.k ? "⏳" : "○"}</span>
+                {st.t}
+                {flow === st.k && st.k === "mock" && <span className="text-muted">(~2 dk)</span>}
+              </li>
+            ))}
+          </ol>
+          {!missing.prep && !missing.mock && !missing.seo ? (
+            <span className="rounded bg-ok-bg px-2 py-1 text-center text-[11px] font-bold text-ok">✅ Listelemeye hazır</span>
           ) : (
-            <button
-              type="button"
-              onClick={() => setCompare(true)}
-              className={
-                "h-8 cursor-pointer rounded-md border text-xs font-semibold " +
-                (d.printStatus === "ready" ? "border-[#9fd9b4] bg-ok-bg text-ok" : "border-line-strong bg-[#fff6e0] text-[#8a5a00]")
-              }
-            >
-              {d.printStatus === "ready" ? "✅ Baskıya hazır · gör" : "⏳ Upscayl bekliyor · önce/sonra"}
-            </button>
-          )}
-          {d.printStatus === "ready" && (
-            <div className="flex gap-1">
-              <button
-                type="button"
-                disabled={mk === "run"}
-                onClick={d.mockups.length ? () => setGallery(true) : makeMockups}
-                className="h-8 flex-1 cursor-pointer rounded-md bg-accent text-xs font-semibold text-white hover:opacity-90 disabled:opacity-60"
-              >
-                {mk === "run" ? "Mockuplar yapılıyor… (~2 dk)" : d.mockups.length ? `🖼 Mockuplar (${d.mockups.length})` : "🖼 Mockup üret"}
+            !flow && (
+              <button type="button" onClick={() => runFlow(missing)} className="h-8 cursor-pointer rounded-md bg-ink text-xs font-semibold text-white hover:bg-black">
+                {missing.prep && missing.mock ? "▶ Hazırla · mockup · SEO" : seoNow?.status === "waiting" && !missing.mock ? "↻ SEO'yu tekrar dene" : "▶ Devam et"}
               </button>
-              {d.mockups.length > 0 && mk !== "run" && (
-                <button type="button" onClick={makeMockups} title="Yeniden üret" className="h-8 cursor-pointer rounded-md border border-line-strong px-2 text-xs hover:border-ink">
-                  ↻
+            )
+          )}
+          {(d.mockups.length > 0 || !missing.seo) && (
+            <div className="flex gap-1">
+              {d.mockups.length > 0 && (
+                <button type="button" onClick={() => setGallery(true)} className="h-8 flex-1 cursor-pointer rounded-md bg-accent text-xs font-semibold text-white hover:opacity-90">
+                  🖼 Mockuplar
+                </button>
+              )}
+              {d.mockups.length > 0 && !flow && (
+                <button type="button" onClick={makeMockups} disabled={mk === "run"} title="Mockupları yeniden üret" className="h-8 cursor-pointer rounded-md border border-line-strong px-2 text-xs hover:border-ink disabled:opacity-50">
+                  {mk === "run" ? "⏳" : "↻"}
                 </button>
               )}
             </div>
           )}
-          {d.printStatus === "ready" && <SeoButton designId={d.id} initial={d.seo} />}
+          {!missing.seo && <SeoButton key={seoNow?.title ?? "seo"} designId={d.id} initial={seoNow} />}
+          {!missing.prep && (
+            <button type="button" onClick={() => setCompare(true)} className="text-left text-[10px] text-muted hover:text-ink">
+              🖨 Baskı dosyası: {d.printStatus === "ready" ? <b className="text-ok">keskin ✓</b> : <span>geçici · sipariş gelince Upscayl ile keskinleşir</span>} · dosyalar ↗
+            </button>
+          )}
+          {flowErr && <span className="text-[10px] font-semibold text-warn">{flowErr}</span>}
           {mkMsg && <span className="text-[10px] font-semibold text-warn">{mkMsg}</span>}
-          {prepErr && <span className="text-[10px] font-semibold text-warn">{prepErr}</span>}
         </div>
       )}
       {compare && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 pt-10" onMouseDown={(e) => e.target === e.currentTarget && setCompare(false)}>
           <div className="flex w-full max-w-4xl flex-col gap-3 rounded-2xl bg-white p-5 shadow-xl">
             <div className="flex items-start justify-between gap-3">
-              <h2 className="font-display text-lg font-bold">Baskıya hazırlık: önce / sonra</h2>
+              <h2 className="font-display text-lg font-bold">Baskı dosyası · önce / sonra</h2>
               <button type="button" onClick={() => setCompare(false)} className="cursor-pointer px-2 text-xl text-muted" aria-label="Kapat">×</button>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-sm">

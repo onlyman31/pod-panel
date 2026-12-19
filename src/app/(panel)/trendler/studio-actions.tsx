@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 /** Tasarım kartındaki "✏️ Düzenle" ve "🌙 Koyu sürüm" düğmeleri */
-export function StudioActions({ id, isDarkVersion, hasDark }: { id: string; isDarkVersion: boolean; hasDark: boolean }) {
+export function StudioActions({ id, isDarkVersion, hasDark, onDarkMade }: { id: string; isDarkVersion: boolean; hasDark: boolean; onDarkMade?: (newId: string) => void }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<"" | "edit" | "dark">("");
@@ -20,13 +20,14 @@ export function StudioActions({ id, isDarkVersion, hasDark }: { id: string; isDa
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ designId: id, mode, instruction: text }),
       });
-      const r = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      const r = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; id?: string } | null;
       if (!r?.ok) setMsg(r?.error ?? "Olmadı, tekrar dene.");
       else {
         setText("");
         setOpen(false);
         setMsg(mode === "dark" ? "Koyu sürüm yanına eklendi ✓" : "Yeni sürüm yanına eklendi ✓");
         router.refresh();
+        if (mode === "dark" && r.id) onDarkMade?.(r.id);
       }
     } catch {
       setMsg("Bağlantı koptu, tekrar dene.");
