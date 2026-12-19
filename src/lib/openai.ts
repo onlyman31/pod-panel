@@ -77,6 +77,8 @@ export async function askJson<T>(opts: {
   webSearch?: boolean;
   /** Arka plan işleri (oturum yok) için: anahtar doğrudan verilir */
   apiKey?: string;
+  /** Görsel(ler): data:image/...;base64,... ya da https adresi */
+  images?: string[];
 }): Promise<T> {
   const key = opts.apiKey ?? (await myKey());
   type Resp = { output?: { type: string; content?: { type: string; text?: string }[] }[]; output_text?: string };
@@ -91,7 +93,9 @@ export async function askJson<T>(opts: {
         : {}),
       input: [
         { role: "system", content: opts.system },
-        { role: "user", content: opts.user },
+        opts.images?.length
+          ? { role: "user", content: [{ type: "input_text", text: opts.user }, ...opts.images.map((u) => ({ type: "input_image", image_url: u }))] }
+          : { role: "user", content: opts.user },
       ],
       text: { format: { type: "json_schema", name: opts.schemaName, schema: opts.schema, strict: true } },
     }),
@@ -145,4 +149,43 @@ export async function generateImage(opts: { prompt: string; width: number; heigh
     }
   }
   throw lastErr ?? new AiError("Görsel üretilemedi.", "api");
+}
+
+/** Var olan görsel(ler)den yeni görsel üretir (düzenleme / stil referansı) */
+export async function editImage(opts: { images: Buffer[]; prompt: string; width: number; height: number; quality: string }): Promise<ImageResult> {
+  const key = await myKey();
+  let lastErr: AiError | null = null;
+  for (const model of IMAGE_MODELS) {
+    for (const transparent of [true, false]) {
+      const fd = new FormData();
+      fd.append("model", model);
+      fd.append("prompt", opts.prompt);
+      fd.append("n", "1");
+      fd.append("size", `${opts.width}x${opts.height}`);
+      fd.append("quality", opts.quality);
+      fd.append("output_format", "png");
+      if (transparent) fd.append("background", "transparent");
+      opts.images.forEach((b, i) => fd.append("image[]", new Blob([new Uint8Array(b)], { type: "image/png" }), `ref${i}.png`));
+      let res: Response;
+      try {
+        res = await fetch(BASE + "/images/edits", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${key}` },
+          body: fd,
+          cache: "no-store",
+          signal: AbortSignal.timeout(240000),
+        });
+      } catch {
+        throw new AiError("OpenAI'a ulaşılamadı (zaman aşımı).", "network");
+      }
+      const body = (await res.json().catch(() => null)) as ({ data?: { b64_json?: string }[] } & OpenAiErr) | null;
+      if (res.ok && body?.data?.[0]?.b64_json) return { png: Buffer.from(body.data[0].b64_json, "base64"), model, transparent };
+      const err = res.ok ? new AiError("OpenAI görsel döndürmedi.", "api") : toError(res.status, body);
+      lastErr = err;
+      if (err.kind === "model") break;
+      if (err.kind === "api" && transparent && /background|transparent/i.test(err.message)) continue;
+      throw err;
+    }
+  }
+  throw lastErr ?? new AiError("Görsel düzenlenemedi.", "api");
 }

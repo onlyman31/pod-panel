@@ -5,6 +5,7 @@ import { useState, useTransition } from "react";
 import { deleteDesign, setDesignSaved } from "../actions";
 import type { SeoResult } from "@/lib/seo";
 import { SeoButton } from "./seo-button";
+import { StudioActions } from "./studio-actions";
 
 export type DesignItem = {
   id: string;
@@ -21,6 +22,9 @@ export type DesignItem = {
   createdAt: string;
   mockups: { name: string; view: string | null; download: string | null }[];
   seo: SeoResult | null;
+  variant: string | null;
+  darkOf: string | null;
+  hasDark: boolean;
   printStatus: "none" | "clean" | "upscaled" | "ready";
   cleanView: string | null;
   cleanDownload: string | null;
@@ -54,6 +58,8 @@ const checker = {
   backgroundSize: "16px 16px",
   backgroundPosition: "0 0,0 8px,8px -8px,-8px 0",
 };
+
+const VARIANT_TR: Record<string, string> = { style: "Aynı stil · yeni tasarım", free: "Aynı ruh · serbest", fresh: "Yeni fikir", edit: "✏️ Düzenleme" };
 
 export function DesignTile({ d }: { d: DesignItem }) {
   const [pending, start] = useTransition();
@@ -133,6 +139,12 @@ export function DesignTile({ d }: { d: DesignItem }) {
           </button>
         )}
       </div>
+      {(d.variant || d.darkOf) && (
+        <span className={"w-fit rounded px-1.5 py-0.5 text-[10px] font-semibold " + (d.darkOf ? "bg-[#2b2f36] text-white" : "bg-[#eef0f3]")}>
+          {d.darkOf ? "🌙 Koyu tişört sürümü" : VARIANT_TR[d.variant ?? ""] ?? d.variant}
+        </span>
+      )}
+      {d.hasDark && <span className="w-fit rounded bg-[#2b2f36] px-1.5 py-0.5 text-[10px] font-semibold text-white">🌙 Koyu sürümü var</span>}
       <p className="line-clamp-2 text-xs" title={d.concept}>
         {d.concept}
       </p>
@@ -170,6 +182,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
           </button>
         )}
       </div>
+      {d.status === "ok" && <StudioActions id={d.id} isDarkVersion={!!d.darkOf} hasDark={d.hasDark} />}
       {d.status === "ok" && d.saved && (
         <div className="flex flex-col gap-1">
           {d.printStatus === "none" ? (

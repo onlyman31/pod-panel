@@ -27,7 +27,7 @@ export async function POST() {
 
   const { data: waiting } = await supabase
     .from("designs")
-    .select("id, shop_id, drive_todo_id, drive_print_id, prep_report, print_path")
+    .select("id, shop_id, drive_todo_id, drive_print_id, prep_report, print_path, dark_of")
     .eq("print_status", "clean")
     .order("created_at", { ascending: true })
     .limit(200);
@@ -83,9 +83,40 @@ export async function POST() {
         folders[shop] = folderId;
         await supabase.rpc("drive_oauth_set_shop_folder", { p_shop: shop, p_folder: folderId });
       }
+      // Yapay zekâ ile yapılmış KOYU sürüm: kendi baskı dosyası olmaz, ana tasarımın KOYU dosyası olur
+      if (row.dark_of) {
+        const { data: parent } = await supabase.from("designs").select("id, prep_report").eq("id", row.dark_of as string).maybeSingle();
+        if (!parent) throw new Error("Ana tasarım bulunamadı");
+        const prevDark = (parent.prep_report as { dark?: { driveId?: string | null } | null } | null)?.dark?.driveId ?? null;
+        if (prevDark) await deleteFile(token, prevDark);
+        if (row.drive_print_id && row.drive_print_id !== prevDark) await deleteFile(token, row.drive_print_id as string);
+        const darkPath = `${u.user.id}/${parent.id}-print-dark.png`;
+        await supabase.storage.from("designs").upload(darkPath, png, { contentType: "image/png", upsert: true });
+        const upD = await uploadLarge(token, folderId, `${safeName(shop)}-${(parent.id as string).slice(0, 8)}-KOYU.png`, png);
+        await supabase
+          .from("designs")
+          .update({ prep_report: { ...((parent.prep_report as object) ?? {}), dark: { path: darkPath, driveId: upD.id, recolored: 0, ai: true, from: row.id } } })
+          .eq("id", parent.id);
+        if (row.drive_todo_id) await deleteFile(token, row.drive_todo_id as string);
+        await supabase
+          .from("designs")
+          .update({
+            print_status: "ready",
+            print_path: darkPath,
+            drive_print_id: upD.id,
+            drive_todo_id: null,
+            prep_report: { ...((row.prep_report as object) ?? {}), drive: `Ana tasarımın KOYU dosyası olarak kondu`, driveLink: upD.webViewLink, finishedAt: new Date().toISOString() },
+          })
+          .eq("id", row.id);
+        done++;
+        continue;
+      }
+
       // yeniden tamamlanıyorsa önce eski dosyaları sil: aynı adla iki dosya olunca Drive "(1)" ekliyor
       if (row.drive_print_id) await deleteFile(token, row.drive_print_id as string);
-      const oldDarkFirst = (row.prep_report as { dark?: { driveId?: string | null } | null } | null)?.dark?.driveId ?? null;
+      const prevDarkObj = (row.prep_report as { dark?: { driveId?: string | null; ai?: boolean; path?: string; recolored?: number } | null } | null)?.dark ?? null;
+      const keepAiDark = !!prevDarkObj?.ai; // yapay zekâ koyu sürümü varsa otomatik renk değişimi yapılmaz
+      const oldDarkFirst = keepAiDark ? null : (prevDarkObj?.driveId ?? null);
       if (oldDarkFirst) await deleteFile(token, oldDarkFirst);
       const up = await uploadLarge(token, folderId, `${safeName(shop)}-${row.id.slice(0, 8)}.png`, png);
 
@@ -93,9 +124,9 @@ export async function POST() {
       const st = await supabase.storage.from("designs").upload(printPath, png, { contentType: "image/png", upsert: true });
 
       // Koyu tişört sürümü: koyu tişörtte okunmayan yazılar krem
-      let dark: { path: string; driveId: string | null; recolored: number } | null = null;
-      const dv = await darkShirtVersion(png);
-      if (dv.recolored > 0) {
+      let dark: { path: string; driveId: string | null; recolored: number; ai?: boolean } | null = keepAiDark ? (prevDarkObj as { path: string; driveId: string | null; recolored: number; ai?: boolean }) : null;
+      const dv = keepAiDark ? { recolored: 0, png } : await darkShirtVersion(png);
+      if (!keepAiDark && dv.recolored > 0) {
         const darkPath = `${u.user.id}/${row.id}-print-dark.png`;
         await supabase.storage.from("designs").upload(darkPath, dv.png, { contentType: "image/png", upsert: true });
         let darkDrive: string | null = null;

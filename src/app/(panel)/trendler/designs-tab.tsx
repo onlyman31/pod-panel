@@ -16,17 +16,19 @@ function isStale(status: string, createdAt: string) {
   return status === "pending" && Date.now() - new Date(createdAt).getTime() > 10 * 60_000;
 }
 
-export async function DesignsTab({ cardId, onlySaved }: { cardId: string | null; onlySaved: boolean }) {
+export async function DesignsTab({ cardId, onlySaved, refOnly = false }: { cardId: string | null; onlySaved: boolean; refOnly?: boolean }) {
   const supabase = await createClient();
   let qb = supabase
     .from("designs")
-    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report, seo")
+    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report, seo, variant, dark_of, ref_id")
     .order("created_at", { ascending: false })
     .limit(240);
   if (cardId) qb = qb.eq("card_id", cardId);
   if (onlySaved) qb = qb.eq("saved", true);
+  if (refOnly) qb = qb.not("ref_id", "is", null);
   const { data } = await qb;
   const rows = data ?? [];
+  const darkParents = new Set(rows.filter((r) => r.dark_of).map((r) => r.dark_of as string));
 
   const paths = [
     ...rows.filter((r) => r.status === "ok" && r.storage_path).map((r) => r.storage_path as string),
@@ -91,6 +93,9 @@ export async function DesignsTab({ cardId, onlySaved }: { cardId: string | null;
       createdAt: r.created_at,
       mockups: mockMap.get(r.id) ?? [],
       seo: (r.seo ?? null) as DesignItem["seo"],
+      variant: (r.variant as string | null) ?? null,
+      darkOf: (r.dark_of as string | null) ?? null,
+      hasDark: darkParents.has(r.id),
     });
     groups.set(key, g);
   }
