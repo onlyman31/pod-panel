@@ -82,6 +82,27 @@ export function DesignTile({ d }: { d: DesignItem }) {
     return (await res.json().catch(() => null)) as T | null;
   };
 
+  /** Mockupları 2'şer 2'şer yapar: uzun tek istek bağlantıyı koparıyordu */
+  const mockupsChunked = async () => {
+    type R = { ok?: boolean; error?: string; made?: number; next?: number | null; all?: number; failed?: { name: string }[] };
+    let start: number | null = 0;
+    let made = 0;
+    let all = 0;
+    const failed: string[] = [];
+    while (start !== null) {
+      let r: R | null = null;
+      for (let tries = 0; tries < 2 && !r?.ok; tries++) r = await post<R>("/api/designs/mockups", { id: d.id, start, count: 2 }).catch(() => null);
+      if (!r?.ok) throw new Error(r?.error ?? "Mockup yapılamadı, tekrar dene.");
+      made += r.made ?? 0;
+      all = r.all ?? all;
+      failed.push(...(r.failed ?? []).map((f) => f.name));
+      start = r.next ?? null;
+      setMkMsg(start !== null ? `${made}/${all} mockup…` : null);
+    }
+    if (!made) throw new Error("Mockup yapılamadı.");
+    setMkMsg(failed.length ? `${made}/${all} mockup yapıldı · olmayan: ${failed.join(", ")}` : null);
+  };
+
   /** Tek akış: hazırla → mockup → SEO. Eksik adımlar yapılır, bitenler atlanır. */
   const runFlow = async (opt: { prep: boolean; mock: boolean; seo: boolean }) => {
     setFlowErr("");
@@ -93,9 +114,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
       }
       if (opt.mock) {
         setFlow("mock");
-        const r = await post<{ ok?: boolean; error?: string; made?: number; total?: number; failed?: { name: string }[] }>("/api/designs/mockups", { id: d.id });
-        if (!r?.ok) throw new Error(r?.error ?? "Mockup yapılamadı.");
-        setMkMsg(r.failed?.length ? `${r.made}/${r.total} mockup yapıldı · olmayan: ${r.failed.map((f) => f.name).join(", ")}` : null);
+        await mockupsChunked();
         router.refresh();
       }
       if (opt.seo) {
@@ -131,16 +150,11 @@ export function DesignTile({ d }: { d: DesignItem }) {
     setMk("run");
     setMkMsg(null);
     try {
-      const res = await fetch("/api/designs/mockups", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: d.id }) });
-      const r = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; made?: number; total?: number; failed?: { name: string; error?: string }[] } | null;
-      if (!r?.ok) setMkMsg(r?.error ?? "Mockup yapılamadı.");
-      else {
-        setMkMsg(r.failed?.length ? `${r.made}/${r.total} mockup yapıldı · olmayan: ${r.failed.map((f) => f.name).join(", ")}` : null);
-        router.refresh();
-        setGallery(true);
-      }
-    } catch {
-      setMkMsg("Bağlantı koptu, tekrar dene.");
+      await mockupsChunked();
+      router.refresh();
+      setGallery(true);
+    } catch (e) {
+      setMkMsg(e instanceof Error ? e.message : "Bağlantı koptu, tekrar dene.");
     }
     setMk("idle");
   };

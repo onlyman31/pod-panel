@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
   const jwt = sess.session?.access_token;
   if (!jwt) return NextResponse.json({ ok: false, error: "Oturum bulunamadı, sayfayı yenile." }, { status: 401 });
 
-  const body = (await req.json().catch(() => null)) as { id?: string } | null;
+  const body = (await req.json().catch(() => null)) as { id?: string; start?: number; count?: number } | null;
   const id = String(body?.id ?? "");
   const { data: d } = await supabase
     .from("designs")
@@ -39,8 +39,13 @@ export async function POST(req: NextRequest) {
     .eq("enabled", true)
     .order("sort", { ascending: true })
     .order("name", { ascending: true });
-  const tpls = (tplRows ?? []) as Tpl[];
-  if (!tpls.length) return NextResponse.json({ ok: false, error: "Bu ürün için mockup şablonu yok. Mockuplar sayfasından ekle." });
+  const allTpls = (tplRows ?? []) as Tpl[];
+  if (!allTpls.length) return NextResponse.json({ ok: false, error: "Bu ürün için mockup şablonu yok. Mockuplar sayfasından ekle." });
+  // Parça parça çalışır (bağlantı zaman aşımına düşmesin): start..start+count
+  const start = Math.max(0, Math.floor(Number(body?.start ?? 0)));
+  const count = Math.max(1, Math.floor(Number(body?.count ?? allTpls.length)));
+  const tpls = allTpls.slice(start, start + count);
+  const next = start + count < allTpls.length ? start + count : null;
 
   // Motor için küçültülmüş tasarım (4200×4800 → 2100×2400, aynı yerleşim)
   const mockPath = `${uid}/${d.id}-mock.png`;
@@ -141,9 +146,14 @@ export async function POST(req: NextRequest) {
   }
 
   // Eski mockup'ların Drive kopyalarını sil (yeniden üretimde çift olmasın)
-  const { data: old } = await supabase.from("design_mockups").select("drive_id").eq("design_id", d.id);
+  const sortsNow = tpls.map((_, i) => start + i);
+  const { data: old } =
+    start === 0
+      ? await supabase.from("design_mockups").select("drive_id").eq("design_id", d.id)
+      : await supabase.from("design_mockups").select("drive_id").eq("design_id", d.id).in("sort", sortsNow);
   if (driveToken) for (const o of old ?? []) if (o.drive_id) await deleteFile(driveToken, o.drive_id as string);
-  await supabase.from("design_mockups").delete().eq("design_id", d.id);
+  if (start === 0) await supabase.from("design_mockups").delete().eq("design_id", d.id);
+  else await supabase.from("design_mockups").delete().eq("design_id", d.id).in("sort", sortsNow);
 
   const origin = req.nextUrl.origin;
   const wideCfg = (t: Tpl) => {
@@ -203,8 +213,8 @@ export async function POST(req: NextRequest) {
   };
 
   // Motor her mockupta ~1,3 GB bellek kullanır: sırayla çalıştır, olmayanı bir kez daha dene
-  for (let i = 0; i < tpls.length; i++) await one(tpls[i], i);
-  const failedIdx = tpls.map((t, i) => [t, i] as const).filter(([t]) => results.some((r) => r.name === t.name && !r.ok));
+  for (let i = 0; i < tpls.length; i++) await one(tpls[i], start + i);
+  const failedIdx = tpls.map((t, i) => [t, start + i] as const).filter(([t]) => results.some((r) => r.name === t.name && !r.ok));
   for (const [t, i] of failedIdx) {
     const at = results.findIndex((r) => r.name === t.name && !r.ok);
     results.splice(at, 1);
@@ -224,5 +234,5 @@ export async function POST(req: NextRequest) {
     .eq("id", d.id);
 
   const ok = results.filter((r) => r.ok).length;
-  return NextResponse.json({ ok: ok > 0, made: ok, total: tpls.length, failed: results.filter((r) => !r.ok), drive: driveNote, error: ok ? undefined : results[0]?.error });
+  return NextResponse.json({ ok: ok > 0 || next !== null, made: ok, total: tpls.length, next, all: allTpls.length, failed: results.filter((r) => !r.ok), drive: driveNote, error: ok ? undefined : results[0]?.error });
 }
