@@ -19,14 +19,12 @@ type Shop = {
 
 export default async function ShopsPage() {
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from("shops")
-    .select("id, name, producer, drive_folder, order_mode, products, created_at")
-    .order("created_at", { ascending: true });
+  const [{ data, error }, { data: conn }] = await Promise.all([
+    supabase.from("shops").select("id, name, producer, drive_folder, order_mode, products, created_at").order("created_at", { ascending: true }),
+    supabase.from("podbul_connections").select("owner_id").maybeSingle(),
+  ]);
 
   const shops = (data ?? []) as Shop[];
-
-  const { data: conn } = await supabase.from("podbul_connections").select("owner_id").maybeSingle();
   const connected = !!conn;
 
   return (

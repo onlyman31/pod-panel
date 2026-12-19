@@ -1,5 +1,5 @@
 import "server-only";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getAuth } from "@/lib/supabase/server";
 
 // Podbul Public API — https://docs.podbul.com
 const BASE_URL = "https://publicapi.podbul.com/api/v1";
@@ -112,9 +112,7 @@ export async function podbulLogin(apiKey: string, apiSecret: string) {
 const tokenCache = new Map<string, { token: string; expiresAt: number }>();
 
 async function currentUid(): Promise<string> {
-  const supabase = await createClient();
-  const { data: userData } = await supabase.auth.getUser();
-  const uid = userData.user?.id;
+  const uid = (await getAuth())?.id;
   if (!uid) throw new PodbulError("Giriş yapılmamış.", "auth");
   return uid;
 }
@@ -138,9 +136,15 @@ async function getToken(): Promise<string> {
   return login.accessToken;
 }
 
+// Bakiye kısa süre hafızada: her sayfa açılışında Podbul'a gidilmesin
+const balanceCache = new Map<string, { at: number; v: number }>();
 export async function getWalletBalance(): Promise<number> {
+  const uid = await currentUid();
+  const c = balanceCache.get(uid);
+  if (c && Date.now() - c.at < 60_000) return c.v;
   const token = await getToken();
   const data = await call<{ balance: number; processedDate: string | null }>("/wallet-preference", { token });
+  balanceCache.set(uid, { at: Date.now(), v: data.balance });
   return data.balance;
 }
 

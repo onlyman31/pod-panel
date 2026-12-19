@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { loadTrendRows } from "@/lib/trend-data";
 import { BUILTIN_RED, buildTopics, type IpTerm } from "@/lib/trend-analysis";
@@ -127,6 +128,76 @@ export default async function TrendsPage({ searchParams }: PageProps<"/trendler"
   const custom = (terms ?? []) as (IpTerm & { id: string })[];
   const lastRun = runs?.[0] as { ran_at: string; ok_feeds: number; new_items: number; failed: { source: string; error: string }[] } | undefined;
 
+  return (
+    <>
+      <header className="flex flex-wrap items-end justify-between gap-4">
+        <div className="flex flex-col gap-1.5">
+          <h1 className="font-display text-[30px] font-bold">Trend Raporu</h1>
+          <p className="max-w-3xl text-sm leading-relaxed text-muted">
+            38 ABD haber sitesi ve Google aramaları saatte bir taranır; yapay zekâ en sıcak konuları okuyup Türkçe trend
+            kartlarına çevirir, telif riskini ve satış ihtimalini puanlar, tasarım fikirlerini yazar. Beğendiğin trendde
+            &quot;Tasarım üret&quot;e bas.
+          </p>
+        </div>
+        <div className="flex flex-col items-end gap-1 text-xs text-muted">
+          <ScanButton />
+          {lastRun ? (
+            <span>
+              Son tarama: {timeFmt.format(new Date(lastRun.ran_at))} · {lastRun.ok_feeds} kaynak çalıştı
+              {lastRun.failed.length > 0 && (
+                <span title={lastRun.failed.map((f) => `${f.source}: ${f.error}`).join("\n")}> · {lastRun.failed.length} kaynak alınamadı</span>
+              )}
+            </span>
+          ) : (
+            <span>Henüz tarama yapılmadı.</span>
+          )}
+        </div>
+      </header>
+
+      <nav className="flex flex-wrap gap-1 border-b border-line" aria-label="Bölümler">
+        {TABS.map((t) => (
+          <Link
+            key={t.id}
+            href={`/trendler?sekme=${t.id}`}
+            className={
+              "-mb-px border-b-2 px-4 py-2.5 text-sm font-semibold " +
+              (t.id === tab ? "border-accent text-ink" : "border-transparent text-muted hover:text-ink")
+            }
+          >
+            {t.label}
+          </Link>
+        ))}
+      </nav>
+
+      <Suspense
+        key={JSON.stringify(sp)}
+        fallback={
+          <div className="flex flex-col gap-3" aria-busy="true">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="h-24 animate-pulse rounded-xl bg-white motion-reduce:animate-none" />
+            ))}
+          </div>
+        }
+      >
+        <TabBody sp={sp} tab={tab} hours={hours} custom={custom} />
+      </Suspense>
+    </>
+  );
+}
+
+/** Sekme içeriği: başlık ve sekmeler beklemeden açılır, içerik ardından gelir */
+async function TabBody({
+  sp,
+  tab,
+  hours,
+  custom,
+}: {
+  sp: Record<string, string | string[] | undefined>;
+  tab: string;
+  hours: number;
+  custom: (IpTerm & { id: string })[];
+}) {
+  const supabase = await createClient();
   let content: React.ReactNode = null;
   if (tab === "trendler") {
     content = await cardsContent(supabase, String(sp.donem ?? "72"), typeof sp.magaza === "string" ? sp.magaza : null);
@@ -169,48 +240,5 @@ export default async function TrendsPage({ searchParams }: PageProps<"/trendler"
     content = <SalesTab days={days} connected={!!conn} />;
   }
 
-  return (
-    <>
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1.5">
-          <h1 className="font-display text-[30px] font-bold">Trend Raporu</h1>
-          <p className="max-w-3xl text-sm leading-relaxed text-muted">
-            38 ABD haber sitesi ve Google aramaları saatte bir taranır; yapay zekâ en sıcak konuları okuyup Türkçe trend
-            kartlarına çevirir, telif riskini ve satış ihtimalini puanlar, tasarım fikirlerini yazar. Beğendiğin trendde
-            &quot;Tasarım üret&quot;e bas.
-          </p>
-        </div>
-        <div className="flex flex-col items-end gap-1 text-xs text-muted">
-          <ScanButton />
-          {lastRun ? (
-            <span>
-              Son tarama: {timeFmt.format(new Date(lastRun.ran_at))} · {lastRun.ok_feeds} kaynak çalıştı
-              {lastRun.failed.length > 0 && (
-                <span title={lastRun.failed.map((f) => `${f.source}: ${f.error}`).join("\n")}> · {lastRun.failed.length} kaynak alınamadı</span>
-              )}
-            </span>
-          ) : (
-            <span>Henüz tarama yapılmadı.</span>
-          )}
-        </div>
-      </header>
-
-      <nav className="flex flex-wrap gap-1 border-b border-line" aria-label="Bölümler">
-        {TABS.map((t) => (
-          <Link
-            key={t.id}
-            href={`/trendler?sekme=${t.id}`}
-            className={
-              "-mb-px border-b-2 px-4 py-2.5 text-sm font-semibold " +
-              (t.id === tab ? "border-accent text-ink" : "border-transparent text-muted hover:text-ink")
-            }
-          >
-            {t.label}
-          </Link>
-        ))}
-      </nav>
-
-      {content}
-    </>
-  );
+  return content;
 }
