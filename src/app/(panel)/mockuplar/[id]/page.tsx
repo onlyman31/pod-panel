@@ -12,7 +12,7 @@ export default async function TemplateEditPage({ params }: { params: Promise<{ i
   const { data: ready } = await supabase
     .from("designs")
     .select("id, concept, group_title, product_type")
-    .eq("print_status", "ready")
+    .neq("print_status", "none")
     .eq("product_type", t.product)
     .order("created_at", { ascending: false })
     .limit(30);
