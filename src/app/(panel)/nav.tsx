@@ -10,6 +10,7 @@ const items = [
   { href: "/trendler", label: "Trend Raporu" },
   { href: "/tasarimlar", label: "Tasarımlar (Drive)" },
   { href: "/mockuplar", label: "Mockup şablonları" },
+  { href: "/marka", label: "Marka kontrolü" },
   { href: "/ayarlar", label: "Ayarlar" },
 ];
 

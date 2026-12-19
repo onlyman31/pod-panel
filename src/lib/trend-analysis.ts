@@ -355,7 +355,7 @@ export const researchLinks = (label: string) => {
     label,
     etsy: `https://www.etsy.com/search?q=${q}`,
     erank: `https://members.erank.com/keyword-tool?keyword=${q}&source=etsy&country=USA`,
-    uspto: `https://tmsearch.uspto.gov/search/search-results?query=${encodeURIComponent(label)}&section=default`,
+    uspto: `/marka?q=${encodeURIComponent(label)}`,
     gtrends: `https://trends.google.com/explore?geo=US&date=now%207-d&q=${encodeURIComponent(label)}`,
   };
 };

@@ -552,7 +552,7 @@ function DetailModal({ card: c, onClose, onGenerate }: { card: CardRow; onClose:
         <span className="text-muted">Aranacak: &quot;{term}&quot; (tıklayınca kopyalanır)</span>
         <RLink href={`https://members.erank.com/keyword-tool?keyword=${q}&source=etsy&country=USA`} term={term}>eRank</RLink>
         <RLink href={`https://www.etsy.com/search?q=${q}`} term={term}>Etsy&apos;de ara</RLink>
-        <RLink href={`https://tmsearch.uspto.gov/search/search-results?query=${qc}&section=default`} term={core}>USPTO marka</RLink>
+        <RLink href={`/marka?q=${qc}`} term={core}>USPTO marka</RLink>
         <RLink href={`https://trends.google.com/explore?geo=US&date=now%207-d&q=${qc}`} term={core}>Google Trends</RLink>
       </div>
     </Modal>
