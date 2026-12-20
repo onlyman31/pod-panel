@@ -600,6 +600,26 @@ export async function saveDriveOAuthClient(_prev: FormState, formData: FormData)
   return { error: null, ok: true };
 }
 
+// ───────── Etsy API (taslak ilan) ─────────
+
+export async function saveEtsyApp(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase } = await requireUser();
+  const keystring = String(formData.get("keystring") ?? "").trim().toLowerCase();
+  const secret = String(formData.get("secret") ?? "").trim();
+  if (!/^[a-z0-9]{20,40}$/.test(keystring)) return { error: "Keystring Developer Portal'daki gibi olmalı (harf ve rakam)." };
+  if (secret.length < 6) return { error: "Shared Secret eksik." };
+  const { error } = await supabase.rpc("etsy_oauth_save_app", { p_keystring: keystring, p_secret: secret });
+  if (error) return { error: "Kaydedilemedi. Bilgileri kontrol et." };
+  revalidatePath("/ayarlar");
+  return { error: null, ok: true };
+}
+
+export async function deleteEtsyOAuth() {
+  const { supabase } = await requireUser();
+  await supabase.rpc("etsy_oauth_delete");
+  revalidatePath("/ayarlar");
+}
+
 export async function deleteDriveOAuth() {
   const { supabase } = await requireUser();
   await supabase.rpc("drive_oauth_delete");

@@ -1,5 +1,6 @@
 import { createClient, getAuth } from "@/lib/supabase/server";
-import { deleteDriveKey, deleteDriveOAuth, deleteOpenAiKey, deletePodbulCredentials } from "../actions";
+import { deleteDriveKey, deleteDriveOAuth, deleteEtsyOAuth, deleteOpenAiKey, deletePodbulCredentials } from "../actions";
+import { EtsyForm } from "./etsy-form";
 import { OpenAiForm } from "./openai-form";
 import { DriveOAuthForm } from "./drive-oauth-form";
 import { DriveForm } from "./drive-form";
@@ -12,13 +13,22 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
   const me = await getAuth();
   const uid = me?.id ?? "";
 
-  const [{ data: profile }, { data: conn }, { data: drive }, { data: ai }, { data: dw }] = await Promise.all([
+  const [{ data: profile }, { data: conn }, { data: drive }, { data: ai }, { data: dw }, { data: et }] = await Promise.all([
     supabase.from("profiles").select("company_name").eq("id", uid).maybeSingle(),
     supabase.from("podbul_connections").select("key_hint, updated_at").eq("owner_id", uid).maybeSingle(),
     supabase.from("drive_connections").select("client_email").eq("owner_id", uid).maybeSingle(),
     supabase.from("openai_connections").select("key_hint").eq("owner_id", uid).maybeSingle(),
     supabase.from("drive_oauth").select("client_id, google_email, root_folder_id, connected_at").eq("owner_id", uid).maybeSingle(),
+    supabase.from("etsy_oauth").select("keystring, shop_id, shop_name, connected_at").eq("owner_id", uid).maybeSingle(),
   ]);
+  const etsyMsgs: Record<string, [boolean, string]> = {
+    bagli: [true, "Etsy bağlandı."],
+    reddedildi: [false, "Etsy izin ekranında izin verilmedi."],
+    gecersiz: [false, "Bağlantı yarıda kaldı ya da süresi doldu. Tekrar dene."],
+    "anahtar-yok": [false, "Önce Keystring ve Shared Secret'ı kaydet."],
+    hata: [false, typeof sp.m === "string" ? sp.m : "Bir hata oldu."],
+  };
+  const emsg = typeof sp.etsy === "string" ? etsyMsgs[sp.etsy] : undefined;
   const driveMsg: Record<string, [boolean, string]> = {
     bagli: [true, "Google Drive bağlandı. POD Panel klasörleri kuruldu."],
     reddedildi: [false, "Google izin ekranında izin verilmedi."],
@@ -42,6 +52,55 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
         <section className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-white p-5">
           <h2 className="font-display text-lg font-bold">Şirket</h2>
           <CompanyForm defaultName={profile?.company_name ?? ""} />
+        </section>
+
+        <section id="etsy" className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-white p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-bold">Etsy bağlantısı (taslak ilan)</h2>
+            {et?.connected_at ? (
+              <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı</span>
+            ) : (
+              <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
+            )}
+          </div>
+          {emsg && <p className={"rounded-lg px-3 py-2 text-sm font-semibold " + (emsg[0] ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>{emsg[1]}</p>}
+          <p className="text-sm leading-relaxed text-muted">
+            Kuyruktaki tasarımları Etsy&apos;ye <strong className="text-ink">taslak</strong> olarak gönderir. Panel yayınlamaz; taslağı sen kontrol edip yayınlarsın.
+          </p>
+          {et?.connected_at ? (
+            <div className="flex flex-col gap-2 text-sm">
+              <p>
+                Mağaza: <strong>{et.shop_name || "—"}</strong> {et.shop_id ? <span className="text-muted">(#{et.shop_id})</span> : null}
+              </p>
+              <a href="/api/etsy/start" className="text-xs text-muted underline">
+                Yeniden bağlan
+              </a>
+            </div>
+          ) : (
+            <>
+              <p className="rounded-lg bg-[#f0f2f5] px-3 py-2 text-xs">
+                Etsy Developer Portal&apos;da uygulamanın Callback URL&apos;i (birebir bu olmalı):
+                <br />
+                <span className="break-all font-mono text-ink">https://pod-panel.vercel.app/api/etsy/callback</span>
+              </p>
+              <EtsyForm hasApp={!!et} />
+              {et && (
+                <a href="/api/etsy/start" className="flex h-11 items-center justify-center rounded-lg bg-accent text-sm font-semibold text-white hover:bg-accent-dark">
+                  Etsy ile bağlan
+                </a>
+              )}
+            </>
+          )}
+          {et && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
+              <form action={deleteEtsyOAuth} className="mt-2">
+                <button type="submit" className="h-9 cursor-pointer rounded-lg border border-warn px-3 text-sm font-semibold text-warn">
+                  Etsy bağlantısını kaldır
+                </button>
+              </form>
+            </details>
+          )}
         </section>
 
         <section className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-white p-5">
