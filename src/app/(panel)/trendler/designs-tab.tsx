@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { listCharts } from "@/lib/charts";
+import { createClient, getAuth } from "@/lib/supabase/server";
 import { DesignTile, type DesignItem } from "./design-tile";
 import { FinalizeButton } from "./finalize-button";
 
@@ -78,6 +79,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
       product: PRODUCT_LABEL[r.product_type] ?? r.product_type,
       productType: r.product_type as string,
       hasTemplates: true,
+      charts: 0,
       size: r.width && r.height ? `${r.width}×${r.height}` : "",
       quality: r.quality,
       model: r.model,
@@ -108,7 +110,10 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
   ]);
 
   const { data: tplProducts } = await supabase.from("mockup_templates").select("product").eq("enabled", true);
+  const me = await getAuth();
+  const chartCount = me ? (await listCharts(supabase, me.id)).length : 0;
   const withTpl = new Set((tplProducts ?? []).map((t) => t.product as string));
+  for (const g of groups.values()) for (const it of g.items) it.charts = chartCount;
   for (const g of groups.values()) for (const it of g.items) it.hasTemplates = withTpl.has(it.productType) || (withTpl.has("tshirt") && ["longsleeve", "sweatshirt"].includes(it.productType));
 
   const pill = (on: boolean) => "rounded-full border px-3 py-1 text-sm font-semibold " + (on ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink");

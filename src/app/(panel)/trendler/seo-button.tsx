@@ -110,7 +110,7 @@ export function SeoButton({ designId, initial, images = 0 }: { designId: string;
                           </li>
                         ))}
                       </ul>
-                      <p className="text-[10px] text-muted">Fiyat Etsy&apos;de girilir. Görseller: panelde yapılan mockup sayısı (Etsy en fazla 20 görsel alır).</p>
+                      <p className="text-[10px] text-muted">Fiyat Etsy&apos;de girilir. Görseller: mockuplar + sabit görseller (chartlar, Mockup şablonları sayfasından yüklenir). Etsy en fazla 20 görsel alır.</p>
                     </section>
                   );
                 })()}

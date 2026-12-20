@@ -105,3 +105,14 @@ export async function deleteTemplate(id: string) {
   await supabase.from("mockup_templates").delete().eq("id", id);
   revalidatePath("/mockuplar");
 }
+
+/** Sabit görseli (chart) siler: yalnızca kendi klasöründeki dosya */
+export async function deleteChart(path: string) {
+  const supabase = await createClient();
+  const { data: u } = await supabase.auth.getUser();
+  if (!u.user || !path.startsWith(`${u.user.id}/charts/`)) return { error: "İzin yok." };
+  const { error } = await supabase.storage.from("mockups").remove([path]);
+  revalidatePath("/mockuplar");
+  revalidatePath("/tasarimlarim");
+  return { error: error?.message };
+}

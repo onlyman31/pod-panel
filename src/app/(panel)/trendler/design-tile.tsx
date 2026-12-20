@@ -17,6 +17,8 @@ export type DesignItem = {
   product: string;
   productType: string;
   hasTemplates: boolean;
+  /** her ilana eklenen sabit görsel (chart) sayısı */
+  charts: number;
   size: string;
   quality: string;
   model: string;
@@ -310,7 +312,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
               )}
             </div>
           )}
-          {!missing.seo && <SeoButton key={seoNow?.title ?? "seo"} designId={d.id} initial={seoNow} images={d.mockups.length} />}
+          {!missing.seo && <SeoButton key={seoNow?.title ?? "seo"} designId={d.id} initial={seoNow} images={d.mockups.length + d.charts} />}
           {!missing.prep && (
             <button type="button" onClick={() => setCompare(true)} className="text-left text-[10px] text-muted hover:text-ink">
               🖨 Baskı dosyası: {d.printStatus === "ready" ? <b className="text-ok">keskin ✓</b> : <span>geçici · sipariş gelince Upscayl ile keskinleşir</span>} · dosyalar ↗

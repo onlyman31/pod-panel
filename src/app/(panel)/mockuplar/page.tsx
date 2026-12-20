@@ -1,4 +1,6 @@
 import { createClient, getAuth } from "@/lib/supabase/server";
+import { listCharts } from "@/lib/charts";
+import { Charts } from "./charts";
 import { ImportForm } from "./import-form";
 import { PhotoForm } from "./photo-form";
 import { TemplateCard, type TemplateItem } from "./template-row";
@@ -22,6 +24,9 @@ export default async function MockupsPage() {
       )
     : { data: [] };
   const view = new Map((signed ?? []).map((s) => [s.path, s.signedUrl]));
+  const charts = me ? await listCharts(supabase, me.id) : [];
+  const { data: chartSigned } = charts.length ? await supabase.storage.from("mockups").createSignedUrls(charts.map((c) => c.path), 3600) : { data: [] };
+  const chartView = new Map((chartSigned ?? []).map((s) => [s.path, s.signedUrl]));
   const groups = new Map<string, TemplateItem[]>();
   for (const r of rows) {
     const g = groups.get(r.product) ?? [];
@@ -38,6 +43,7 @@ export default async function MockupsPage() {
           Sıra numarası en küçük olan kapak görselidir.
         </p>
       </header>
+      {me && <Charts uid={me.id} items={charts.map((c) => ({ ...c, view: chartView.get(c.path) ?? null }))} />}
       {me && <PhotoForm uid={me.id} />}
       {me && <ImportForm uid={me.id} />}
       {[...groups.entries()].map(([p, items]) => (
