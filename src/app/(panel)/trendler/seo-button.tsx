@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { MATERIALS, seoScore, type SeoResult } from "@/lib/seo";
+import type { SeoResult } from "@/lib/seo";
+import { MATERIALS, seoScore } from "@/lib/seo-score";
 
 const fmt = (n: number) => n.toLocaleString("tr-TR");
 
