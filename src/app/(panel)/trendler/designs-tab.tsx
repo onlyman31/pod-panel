@@ -80,6 +80,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
       productType: r.product_type as string,
       hasTemplates: true,
       charts: 0,
+      tplCount: 0,
       size: r.width && r.height ? `${r.width}×${r.height}` : "",
       quality: r.quality,
       model: r.model,
@@ -113,7 +114,13 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
   const me = await getAuth();
   const chartCount = me ? (await listCharts(supabase, me.id)).length : 0;
   const withTpl = new Set((tplProducts ?? []).map((t) => t.product as string));
-  for (const g of groups.values()) for (const it of g.items) it.charts = chartCount;
+  const tplCount = new Map<string, number>();
+  for (const t of tplProducts ?? []) tplCount.set(t.product as string, (tplCount.get(t.product as string) ?? 0) + 1);
+  for (const g of groups.values())
+    for (const it of g.items) {
+      it.charts = chartCount;
+      it.tplCount = tplCount.get(it.productType) || tplCount.get("tshirt") || 0;
+    }
   for (const g of groups.values()) for (const it of g.items) it.hasTemplates = withTpl.has(it.productType) || (withTpl.has("tshirt") && ["longsleeve", "sweatshirt"].includes(it.productType));
 
   const pill = (on: boolean) => "rounded-full border px-3 py-1 text-sm font-semibold " + (on ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink");

@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
   const jwt = sess.session?.access_token;
   if (!jwt) return NextResponse.json({ ok: false, error: "Oturum bulunamadı, sayfayı yenile." }, { status: 401 });
 
-  const body = (await req.json().catch(() => null)) as { id?: string; start?: number; count?: number } | null;
+  const body = (await req.json().catch(() => null)) as { id?: string; start?: number; count?: number; retry?: boolean } | null;
   const id = String(body?.id ?? "");
   const { data: d } = await supabase
     .from("designs")
@@ -159,11 +159,11 @@ export async function POST(req: NextRequest) {
   // Eski mockup'ların Drive kopyalarını sil (yeniden üretimde çift olmasın)
   const sortsNow = tpls.map((_, i) => start + i);
   const { data: old } =
-    start === 0
+    start === 0 && !body?.retry
       ? await supabase.from("design_mockups").select("drive_id").eq("design_id", d.id)
       : await supabase.from("design_mockups").select("drive_id").eq("design_id", d.id).in("sort", sortsNow);
   if (driveToken) for (const o of old ?? []) if (o.drive_id) await deleteFile(driveToken, o.drive_id as string);
-  if (start === 0) await supabase.from("design_mockups").delete().eq("design_id", d.id);
+  if (start === 0 && !body?.retry) await supabase.from("design_mockups").delete().eq("design_id", d.id);
   else await supabase.from("design_mockups").delete().eq("design_id", d.id).in("sort", sortsNow);
 
   const origin = req.nextUrl.origin;
@@ -173,10 +173,10 @@ export async function POST(req: NextRequest) {
     for (const a of c.areas ?? []) a.top_gap = t.kind === "katli" ? 0.16 : 0.18;
     return c;
   };
-  const results: { name: string; ok: boolean; error?: string }[] = [];
+  const results: { name: string; idx: number; ok: boolean; error?: string }[] = [];
   const one = async (t: Tpl, idx: number) => {
     const url = tUrl.get(t.storage_path);
-    if (!url) return results.push({ name: t.name, ok: false, error: "şablon dosyası yok" });
+    if (!url) return results.push({ name: t.name, idx, ok: false, error: "şablon dosyası yok" });
     try {
       const res = await fetch(`${origin}/api/mockup`, {
         method: "POST",
@@ -186,7 +186,7 @@ export async function POST(req: NextRequest) {
       });
       if (!res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/jpeg")) {
         const e = (await res.json().catch(() => null)) as { error?: string } | null;
-        return results.push({ name: t.name, ok: false, error: e?.error ?? `motor hatası (${res.status})` });
+        return results.push({ name: t.name, idx, ok: false, error: e?.error ?? `motor hatası (${res.status})` });
       }
       const jpg = Buffer.from(await res.arrayBuffer());
       let report: unknown = {};
@@ -199,7 +199,7 @@ export async function POST(req: NextRequest) {
       const label = COLOR_SLUG(t.color || t.name.replace(/\.[a-z]+$/i, ""));
       const path = `${uid}/out/${d.id}/${nn}-${label}.jpg`;
       const up = await supabase.storage.from("mockups").upload(path, jpg, { contentType: "image/jpeg", upsert: true });
-      if (up.error) return results.push({ name: t.name, ok: false, error: "kaydedilemedi" });
+      if (up.error) return results.push({ name: t.name, idx, ok: false, error: "kaydedilemedi" });
       let driveId: string | null = null;
       if (driveToken && driveFolder) {
         try {
@@ -217,9 +217,9 @@ export async function POST(req: NextRequest) {
         sort: idx,
         report: report as object,
       });
-      results.push({ name: t.name, ok: true });
+      results.push({ name: t.name, idx, ok: true });
     } catch {
-      results.push({ name: t.name, ok: false, error: "zaman aşımı" });
+      results.push({ name: t.name, idx, ok: false, error: "zaman aşımı" });
     }
   };
 

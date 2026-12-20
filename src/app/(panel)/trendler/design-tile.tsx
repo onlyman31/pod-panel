@@ -19,6 +19,8 @@ export type DesignItem = {
   hasTemplates: boolean;
   /** her ilana eklenen sabit görsel (chart) sayısı */
   charts: number;
+  /** bu ürün için açık şablon sayısı (eksik mockup tespiti) */
+  tplCount: number;
   size: string;
   quality: string;
   model: string;
@@ -89,11 +91,12 @@ export function DesignTile({ d }: { d: DesignItem }) {
 
   /** Mockupları 2'şer 2'şer yapar: uzun tek istek bağlantıyı koparıyordu */
   const mockupsChunked = async (): Promise<boolean> => {
-    type R = { ok?: boolean; error?: string; noTemplates?: boolean; made?: number; next?: number | null; all?: number; failed?: { name: string }[] };
+    type R = { ok?: boolean; error?: string; noTemplates?: boolean; made?: number; next?: number | null; all?: number; failed?: { name: string; idx: number; error?: string }[] };
     let start: number | null = 0;
     let made = 0;
     let all = 0;
     const failed: string[] = [];
+    const failedList: { name: string; idx: number; error?: string }[] = [];
     while (start !== null) {
       let r: R | null = null;
       for (let tries = 0; tries < 2 && !r?.ok; tries++) r = await post<R>("/api/designs/mockups", { id: d.id, start, count: 2 }).catch(() => null);
@@ -101,10 +104,22 @@ export function DesignTile({ d }: { d: DesignItem }) {
       if (!r?.ok) throw new Error(r?.error ?? "Mockup yapılamadı, tekrar dene.");
       made += r.made ?? 0;
       all = r.all ?? all;
-      failed.push(...(r.failed ?? []).map((f) => f.name));
+      failedList.push(...(r.failed ?? []));
       start = r.next ?? null;
       setMkMsg(start !== null ? `${made}/${all} mockup…` : null);
     }
+    // Olmayanları tek tek 2 kez daha dene (motor bazen yoğunlukta cevap vermiyor)
+    for (let round = 0; round < 2 && failedList.length; round++) {
+      await new Promise((res) => setTimeout(res, 3000));
+      const again = failedList.splice(0);
+      for (const f of again) {
+        setMkMsg(`${made}/${all} mockup · ${f.name} tekrar deneniyor…`);
+        const r = await post<R>("/api/designs/mockups", { id: d.id, start: f.idx, count: 1, retry: true }).catch(() => null);
+        if (r?.made) made += r.made;
+        else failedList.push(...(r?.failed ?? [{ ...f, error: r?.error ?? f.error }]));
+      }
+    }
+    failed.push(...failedList.map((f) => `${f.name}${f.error ? ` (${f.error})` : ""}`));
     if (!made) throw new Error("Mockup yapılamadı.");
     setMkMsg(failed.length ? `${made}/${all} mockup yapıldı · olmayan: ${failed.join(", ")}` : null);
     return true;
@@ -167,7 +182,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting, d.id]);
 
-  const missing = { prep: d.printStatus === "none", mock: d.hasTemplates && d.mockups.length === 0, seo: seoNow?.status !== "ready" || ((seoNow?.tags?.length ?? 0) < 13 && !seoNow?.extraSeeds) };
+  const missing = { prep: d.printStatus === "none", mock: d.hasTemplates && d.mockups.length < Math.max(1, d.tplCount), seo: seoNow?.status !== "ready" || ((seoNow?.tags?.length ?? 0) < 13 && !seoNow?.extraSeeds) };
   const toggleSave = () =>
     start(async () => {
       await setDesignSaved(d.id, !d.saved);
@@ -270,7 +285,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
           <ol className="flex flex-col gap-0.5 text-[11px]">
             {[
               { k: "prep", t: "Temizlendi", done: !missing.prep },
-              { k: "mock", t: !d.hasTemplates ? `Mockup · ${d.product.toLowerCase()} şablonu yok` : d.mockups.length ? `Mockuplar (${d.mockups.length})` : "Mockuplar", done: !missing.mock },
+              { k: "mock", t: !d.hasTemplates ? `Mockup · ${d.product.toLowerCase()} şablonu yok` : d.mockups.length ? `Mockuplar (${d.mockups.length}/${d.tplCount})` : "Mockuplar", done: !missing.mock },
               {
                 k: "seo",
                 t:
