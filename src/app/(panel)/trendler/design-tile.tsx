@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { deleteDesign, setDesignSaved } from "../actions";
+import { deleteDesign, setDesignQueued, setDesignSaved } from "../actions";
 import type { SeoResult } from "@/lib/seo";
 import { SeoButton } from "./seo-button";
 import { StudioActions } from "./studio-actions";
@@ -13,6 +13,8 @@ export type DesignItem = {
   status: "pending" | "ok" | "error";
   error: string;
   saved: boolean;
+  /** listeleme kuyruğuna eklendiği an (yoksa null) */
+  queuedAt?: string | null;
   concept: string;
   product: string;
   productType: string;
@@ -282,7 +284,23 @@ export function DesignTile({ d }: { d: DesignItem }) {
             ))}
           </ol>
           {!missing.prep && !missing.mock && !missing.seo && (!seoNow?.partial || (seoNow.tags?.length ?? 0) >= 13) && d.mockups.length > 0 ? (
-            <span className="rounded bg-ok-bg px-2 py-1 text-center text-[11px] font-bold text-ok">✅ Listelemeye hazır</span>
+            <>
+              <span className="rounded bg-ok-bg px-2 py-1 text-center text-[11px] font-bold text-ok">✅ Listelemeye hazır</span>
+              {d.queuedAt ? (
+                <div className="flex items-center gap-1">
+                  <Link href="/kuyruk" className="flex h-8 flex-1 items-center justify-center rounded-md bg-[#efe9ff] text-xs font-semibold text-[#5b3cc4] hover:bg-[#e3d9ff]">
+                    📥 Kuyrukta
+                  </Link>
+                  <button type="button" disabled={pending} onClick={() => start(() => setDesignQueued(d.id, false))} title="Kuyruktan çıkar" className="h-8 cursor-pointer rounded-md border border-line-strong px-2 text-xs hover:border-ink disabled:opacity-50">
+                    ✕
+                  </button>
+                </div>
+              ) : (
+                <button type="button" disabled={pending} onClick={() => start(() => setDesignQueued(d.id, true))} className="h-8 cursor-pointer rounded-md bg-[#5b3cc4] text-xs font-semibold text-white hover:bg-[#4a2fa6] disabled:opacity-50">
+                  📥 Kuyruğa ekle
+                </button>
+              )}
+            </>
           ) : (
             !step && (missing.prep || missing.mock || missing.seo) && (
               <button type="button" onClick={() => runFlow(missing)} className="h-8 cursor-pointer rounded-md bg-ink text-xs font-semibold text-white hover:bg-black">

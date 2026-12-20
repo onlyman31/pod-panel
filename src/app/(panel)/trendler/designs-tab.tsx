@@ -19,16 +19,17 @@ function isStale(status: string, createdAt: string) {
 
 const dayFmt = new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", year: "numeric", weekday: "long" });
 
-export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref, hideFinalize = false, byDate = false }: { cardId: string | null; onlySaved: boolean; refOnly?: boolean; base?: string; savedHref?: string; hideFinalize?: boolean; byDate?: boolean }) {
+export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref, hideFinalize = false, byDate = false, onlyQueued = false }: { cardId: string | null; onlySaved: boolean; onlyQueued?: boolean; refOnly?: boolean; base?: string; savedHref?: string; hideFinalize?: boolean; byDate?: boolean }) {
   const supabase = await createClient();
   let qb = supabase
     .from("designs")
-    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report, seo, variant, dark_of, ref_id, parent_id")
-    .order("created_at", { ascending: false })
+    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report, seo, variant, dark_of, ref_id, parent_id, queued_at")
+    .order(onlyQueued ? "queued_at" : "created_at", { ascending: false })
     .limit(240);
   if (cardId) qb = qb.eq("card_id", cardId);
   if (onlySaved) qb = qb.eq("saved", true);
   if (refOnly) qb = qb.not("ref_id", "is", null);
+  if (onlyQueued) qb = qb.not("queued_at", "is", null);
   const { data } = await qb;
   // Renk sürümleri (koyu/açık tişört) ayrı kart değil: ana tasarımın kartına bağlanır (aynı ilan)
   const isColorVersion = (r: { dark_of?: unknown; variant?: unknown; parent_id?: unknown }) => !!r.dark_of || (r.variant === "light" && !!r.parent_id);
@@ -106,6 +107,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
       status: stale ? "error" : (r.status as DesignItem["status"]),
       error: stale ? "Zaman aşımı" : r.error,
       saved: r.saved,
+      queuedAt: (r.queued_at as string | null) ?? null,
       concept: r.concept,
       product: PRODUCT_LABEL[r.product_type] ?? r.product_type,
       productType: r.product_type as string,
@@ -170,7 +172,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
   return (
     <div className="flex flex-col gap-4">
       {!hideFinalize && (waitingCount ?? 0) + (readyCount ?? 0) > 0 && <FinalizeButton waiting={waitingCount ?? 0} ready={readyCount ?? 0} />}
-      <div className="flex flex-wrap items-center gap-2 text-sm">
+      {!onlyQueued && <div className="flex flex-wrap items-center gap-2 text-sm">
         <Link href={base} className={pill(!onlySaved && !cardId)}>
           Tümü
         </Link>
@@ -181,11 +183,15 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
         <span className="text-muted">
           · Beğendiğine ♡ Sakla de: temizlik, mockup ve SEO kendiliğinden yapılır.
         </span>
-      </div>
+      </div>}
 
       {groups.size === 0 ? (
         <div className="rounded-xl border border-line bg-white p-8 text-center text-muted">
-          Henüz tasarım yok. Trendler sekmesinde bir kartta <strong className="text-ink">Tasarım üret</strong>&apos;e bas.
+          {onlyQueued ? (
+            <>Kuyruk boş. Hazır bir tasarımın kartında <strong className="text-ink">📥 Kuyruğa ekle</strong>&apos;ye bas.</>
+          ) : (
+            <>Henüz tasarım yok. Trendler sekmesinde bir kartta <strong className="text-ink">Tasarım üret</strong>&apos;e bas.</>
+          )}
         </div>
       ) : (
         [...groups.values()].map((g) => (

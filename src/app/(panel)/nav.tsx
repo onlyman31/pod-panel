@@ -15,6 +15,7 @@ const groups: { title: string | null; items: { href: string; label: string }[] }
   {
     title: "Sat",
     items: [
+      { href: "/kuyruk", label: "📥 Kuyrukta bekleyen" },
       { href: "/siparisler", label: "📦 Siparişler" },
       { href: "/magazalar", label: "🏪 Mağazalarım" },
     ],

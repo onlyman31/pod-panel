@@ -486,6 +486,16 @@ export async function setDesignSaved(id: string, saved: boolean) {
   revalidatePath("/studyo");
 }
 
+/** Listeleme kuyruğu: hazır tasarımı kuyruğa ekle / çıkar */
+export async function setDesignQueued(id: string, queued: boolean) {
+  const { supabase } = await requireUser();
+  await supabase.from("designs").update({ queued_at: queued ? new Date().toISOString() : null }).eq("id", id);
+  revalidatePath("/kuyruk");
+  revalidatePath("/trendler");
+  revalidatePath("/tasarimlarim");
+  revalidatePath("/studyo");
+}
+
 export async function deleteDesign(id: string) {
   const { supabase } = await requireUser();
   const { data } = await supabase.from("designs").select("storage_path").eq("id", id).maybeSingle();
