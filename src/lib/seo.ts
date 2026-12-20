@@ -23,6 +23,8 @@ export type SeoResult = {
   /** 13'e tamamlamak için eRank'e eklenen ek aramalar */
   extraSeeds?: string[];
   print?: string;
+  /** kişiye özel ilan: alıcının fotoğrafı ya da yazısı basılır */
+  personal?: "none" | "photo" | "text";
   materials?: string[];
   partial?: boolean;
   error?: string;
@@ -172,7 +174,9 @@ export async function writeSeo(opts: {
   seeds: string[];
   usedLeads: string[];
   custom: IpTerm[];
+  personal?: "none" | "photo" | "text";
 }): Promise<{ title: string; tags: SeoTag[]; intro: string; print: string; notes: string[] }> {
+  const personal = opts.personal ?? "none";
   const notes: string[] = [];
   const ok = opts.pool.filter((r) => r.avg_searches >= TAG_MIN_SEARCHES && !isBlocked(r.keyword, opts.custom));
   const scored = ok.map((r) => ({ r, rel: relevance(r.keyword, opts.words, opts.seeds) }));
@@ -190,7 +194,8 @@ export async function writeSeo(opts: {
   const r = await askJson<{ title: string; tags: string[]; intro: string }>({
     system: `You write Etsy SEO for a US shop selling Comfort Colors t-shirts. Use ONLY the verified eRank keywords given for tags; never invent tag keywords.
 TAGS: up to 20 tags in priority order (best first), copied EXACTLY (character-for-character) from the candidate lists. Fill most tags from SPECIFIC_CANDIDATES (they match what is on this design). From BROAD_CANDIDATES use AT MOST 2, and only product tags like "comfort colors shirt" — never unrelated hobbies, zodiac, holidays, movies, celebrities or other products (hoodie, sweatshirt). Order: product-specific first, then design style/theme, then gift/recipient tags. Prefer high searches with LOW competition. Avoid near-duplicates (e.g. "valentine shirt", "valentines shirt", "valentines day shirt", "valentines day tee" count as the same tag; pick only the best one) — vary the meaning across tags. Every tag must be TRUE for this exact design and its buyer (adults buying a Comfort Colors tee): never pick a tag naming an audience, age group, occupation, place, pet breed, relationship or quoted phrase that the design does not show or clearly target (e.g. classroom, preschool, kids, toddler, teacher, nurse, girlfriend, boyfriend, dog mom, a breed, "i love my ...") unless the brief clearly targets it. Never pick png/svg/sticker/mug/digital-download tags. Return 13 or more tags whenever the candidates allow it; only skip a candidate if it is false for this design.
-TITLE: EXACTLY 13 or 14 words (count them), max 140 characters. Start with the most specific phrase that describes THIS design (from TITLE_KEYWORDS, or the design's own theme words: ${JSON.stringify(opts.words)}), then add relevant searched phrases. Include "Comfort Colors" within the first 6 words. The title must NOT start with any of these openings already used by other listings: ${JSON.stringify(opts.usedLeads)}. Natural and readable, no keyword spam. NO WORD MAY APPEAR TWICE in the title (except small words like and/for/the) — e.g. do not use "shirt" twice; use "Tee" once and "Shirt" once at most. Phrases separated by commas only.
+${personal !== "none" ? `THIS IS A PERSONALIZED LISTING (buyer sends their own ${personal === "photo" ? "photo" : "name/text"}). The TITLE MUST start with "Custom ${personal === "photo" ? "Photo" : "Name"}" or "Personalized ${personal === "photo" ? "Photo" : "Name"}", and at least 4 TAGS must be personalization tags (custom/personalized ${personal === "photo" ? "photo/picture" : "name/text"} …). Do not describe the sample people/names as if they were the product.
+` : ""}TITLE: EXACTLY 13 or 14 words (count them), max 140 characters. Start with the most specific phrase that describes THIS design (from TITLE_KEYWORDS, or the design's own theme words: ${JSON.stringify(opts.words)}), then add relevant searched phrases. Include "Comfort Colors" within the first 6 words. The title must NOT start with any of these openings already used by other listings: ${JSON.stringify(opts.usedLeads)}. Natural and readable, no keyword spam. NO WORD MAY APPEAR TWICE in the title (except small words like and/for/the) — e.g. do not use "shirt" twice; use "Tee" once and "Shirt" once at most. Phrases separated by commas only.
 INTRO: 2-3 friendly English sentences for the top of the description, describing the design and who it is a gift for. No price, no shipping promises.
 Never use brand, team, celebrity, character, movie, song names or trademarks, the phrases "Most Likely To" or "Road Trip".`,
     user: JSON.stringify({
@@ -213,7 +218,12 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
 
   // Sıkı doğrulama: etiketteki her özel kelime tasarımda olmalı (shirt, gift, vintage gibi genel kelimeler hariç)
   const subject = new Set(
-    [...opts.words.flatMap((w) => w.split(" ")), ...opts.seeds.flatMap((x) => x.split(" "))]
+    [
+      ...opts.words.flatMap((w) => w.split(" ")),
+      ...opts.seeds.flatMap((x) => x.split(" ")),
+      ...(personal === "photo" ? ["custom", "personalized", "personalised", "photo", "picture", "pic", "image", "family"] : []),
+      ...(personal === "text" ? ["custom", "personalized", "personalised", "name", "text", "word"] : []),
+    ]
       .map((w) => w.replace(/s$/, ""))
       .filter((w) => w.length >= 3 && !GENERIC.has(w) && !LOOSE.has(w)),
   );
@@ -288,10 +298,11 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   const wc = title.split(/\s+/).filter(Boolean).length;
   const lead = (t: string) => t.toLowerCase().split(/[ ,]+/).slice(0, 3).join(" ");
   const leadTaken = (t: string) => opts.usedLeads.includes(lead(t));
-  if (title && (wc < 12 || wc > 15 || repeatedWords(title).length || leadTaken(title))) {
+  const personalOk = (t: string) => personal === "none" || /^(custom|personali[sz]ed)\b/i.test(t);
+  if (title && (wc < 12 || wc > 15 || repeatedWords(title).length || leadTaken(title) || !personalOk(title))) {
     // Kelime sayısı tutmadıysa bir kez düzelttir
     const fix = await askJson<{ title: string }>({
-      system: `Rewrite this Etsy title to EXACTLY 13 or 14 words (max 140 characters), keeping the same keywords and order as much as possible, "Comfort Colors" within the first 6 words, commas only. No word may appear twice (except and/for/the): replace a repeated word with a different searched phrase. The title must NOT start with any of these openings (reorder phrases so it starts differently, e.g. with the design's own theme words or with "Comfort Colors"): ${JSON.stringify(opts.usedLeads.slice(0, 40))}. Return only the title.`,
+      system: `Rewrite this Etsy title to EXACTLY 13 or 14 words (max 140 characters), keeping the same keywords and order as much as possible, "Comfort Colors" within the first 6 words, commas only. No word may appear twice (except and/for/the): replace a repeated word with a different searched phrase. The title must NOT start with any of these openings (reorder phrases so it starts differently, e.g. with the design's own theme words or with "Comfort Colors"): ${JSON.stringify(opts.usedLeads.slice(0, 40))}. ${personal !== "none" ? `It MUST start with "Custom ${personal === "photo" ? "Photo" : "Name"}" or "Personalized ${personal === "photo" ? "Photo" : "Name"}". ` : ""}Return only the title.`,
       user: title,
       schemaName: "title",
       schema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" } } },
@@ -299,7 +310,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     }).catch(() => null);
     const t2 = cleanText(fix?.title ?? "");
     const wc2 = t2.split(/\s+/).filter(Boolean).length;
-    if (t2 && wc2 >= 12 && wc2 <= 15 && repeatedWords(t2).length <= repeatedWords(title).length && (!leadTaken(t2) || leadTaken(title))) title = t2.slice(0, 140);
+    if (t2 && wc2 >= 12 && wc2 <= 15 && repeatedWords(t2).length <= repeatedWords(title).length && (!leadTaken(t2) || leadTaken(title)) && (personalOk(t2) || !personalOk(title))) title = t2.slice(0, 140);
     else if (wc < 12 || wc > 15) notes.push(`Başlık ${wc} kelime oldu; 13-14 olmalı, "Yeniden yaz" ile tekrar dene.`);
   }
   if (isBlocked(title, opts.custom)) {
@@ -318,7 +329,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   for (let attempt = 0; attempt < 2; attempt++) {
     const c = await askJson<{ intro: string; print: string }>({
       system: `You write the design-specific part of an Etsy description for a US shop selling Comfort Colors tees. Write in plain, friendly American English.
-INTRO: 2-4 sentences. Describe what is drawn/written on this design, then say it is printed on a soft garment-dyed Comfort Colors tee, and who it is a fun gift for. You MUST use at least ${need} of these exact tag phrases word-for-word (same words, same order; normal capitalization like "Comfort Colors" is fine) where they read naturally: ${JSON.stringify(tagList)}. Do not list them; weave them into sentences. Do not use any phrase that would be false for this design.
+INTRO: 2-4 sentences.${personal === "photo" ? " This is a CUSTOM PHOTO listing: say the buyer's own photo (and optional text) is printed in this style; do not describe the sample family as if they were in the product." : personal === "text" ? " This is a PERSONALIZED listing: say the buyer's own name/text is printed in this style." : ""} Describe what is drawn/written on this design, then say it is printed on a soft garment-dyed Comfort Colors tee, and who it is a fun gift for. You MUST use at least ${need} of these exact tag phrases word-for-word (same words, same order; normal capitalization like "Comfort Colors" is fine) where they read naturally: ${JSON.stringify(tagList)}. Do not list them; weave them into sentences. Do not use any phrase that would be false for this design.
 PRINT: one short phrase describing the print style, e.g. "a full-color vintage-style print with soft, worn edges." (end with a period).
 No prices, no shipping promises, no brand/celebrity/movie names, never the phrases "Most Likely To" or "Road Trip".`,
       user: JSON.stringify({ design_brief: opts.concept, design_words: opts.words, title }),

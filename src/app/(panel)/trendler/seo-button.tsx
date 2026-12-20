@@ -16,11 +16,11 @@ export function SeoButton({ designId, initial, images = 0 }: { designId: string;
   const [tpl, setTpl] = useState<string | null>(null);
   const [tplSaved, setTplSaved] = useState(false);
 
-  const run = async (fresh = false) => {
+  const run = async (fresh = false, personal?: "none" | "photo" | "text") => {
     setBusy(true);
     setErr("");
     try {
-      const r = await fetch("/api/designs/seo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ designId, fresh }) });
+      const r = await fetch("/api/designs/seo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ designId, fresh, ...(personal ? { personal } : {}) }) });
       const j = (await r.json()) as { ok: boolean; seo?: SeoResult; error?: string };
       if (j.ok && j.seo) setSeo(j.seo);
       else setErr(j.error ?? "Yazılamadı.");
@@ -64,6 +64,20 @@ export function SeoButton({ designId, initial, images = 0 }: { designId: string;
               </button>
             </div>
 
+            <label className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-[#f7f8fa] px-3 py-2 text-sm">
+              <span className="font-semibold">Kişiye özel ilan:</span>
+              <select
+                value={seo?.personal ?? "none"}
+                disabled={busy}
+                onChange={(e) => run(false, e.target.value as "none" | "photo" | "text")}
+                className="h-8 rounded-md border border-line-strong bg-white px-2 text-sm"
+              >
+                <option value="none">Hayır</option>
+                <option value="photo">Evet · alıcının fotoğrafı (custom photo)</option>
+                <option value="text">Evet · alıcının ismi/yazısı (custom name)</option>
+              </select>
+              <span className="text-xs text-muted">Değiştirince SEO yeniden yazılır: başlık &quot;Custom/Personalized&quot; ile başlar, açıklamaya kişiselleştirme bölümü girer.</span>
+            </label>
             {busy && <p className="text-sm">Yazılıyor… (yaklaşık 30 sn)</p>}
             {err && <p className="text-sm font-semibold text-warn">{err}</p>}
 

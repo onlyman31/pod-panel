@@ -12,15 +12,35 @@ export async function POST(req: NextRequest) {
   const supabase = await createClient();
   const { data: u } = await supabase.auth.getUser();
   if (!u.user) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
-  const body = (await req.json().catch(() => null)) as { designId?: string; fresh?: boolean } | null;
+  const body = (await req.json().catch(() => null)) as { designId?: string; fresh?: boolean; personal?: "none" | "photo" | "text" } | null;
 
-  const { data: d } = await supabase.from("designs").select("id, concept, product_type, seo").eq("id", String(body?.designId ?? "")).maybeSingle();
+  const { data: d } = await supabase.from("designs").select("id, concept, product_type, seo, ref_id").eq("id", String(body?.designId ?? "")).maybeSingle();
   if (!d) return NextResponse.json({ ok: false, error: "Tasarım bulunamadı." });
   const product = (PRODUCTS[d.product_type as ProductType] ?? PRODUCTS.tshirt).label;
   const custom = await loadIpTerms(supabase);
   const prev = (d.seo as SeoResult | null) ?? null;
 
+  // Kişiye özel mi? (alıcının fotoğrafı / ismi basılan ilan) — seçim > önceki seçim > açıklamadan tahmin
+  let refTitle = "";
+  if (d.ref_id) {
+    const { data: rf } = await supabase.from("design_refs").select("title").eq("id", d.ref_id).maybeSingle();
+    refTitle = (rf?.title as string) ?? "";
+  }
+  const guess = (t: string): "none" | "photo" | "text" =>
+    /custom photo|kişiye özel.*foto|aile foto|fotoğraf bask|kendi foto|personali[sz]ed photo|your photo/i.test(t)
+      ? "photo"
+      : /kişiye özel|custom name|personali[sz]ed|isim yaz|kendi isim/i.test(t)
+        ? "text"
+        : "none";
+  const personal: "none" | "photo" | "text" = body?.personal ?? prev?.personal ?? guess(`${refTitle} ${d.concept}`);
+  const PERSONAL_SEEDS: Record<string, string[]> = {
+    photo: ["custom photo shirt", "personalized photo shirt", "custom picture shirt", "photo t shirt", "custom family shirt"],
+    text: ["custom text shirt", "personalized name shirt", "custom name shirt", "personalized shirt"],
+    none: [],
+  };
+
   const save = async (seo: SeoResult) => {
+    seo.personal = personal;
     await supabase.from("designs").update({ seo }).eq("id", d.id);
     return NextResponse.json({ ok: true, seo });
   };
@@ -38,7 +58,7 @@ export async function POST(req: NextRequest) {
       seeds = s.seeds;
       words = s.words;
     }
-    seeds = seeds.map(normKw).filter(Boolean);
+    seeds = [...new Set([...seeds, ...PERSONAL_SEEDS[personal]].map(normKw).filter(Boolean))];
     if (!seeds.length) return save({ status: "error", seeds: [], words, error: "Arama kelimesi çıkarılamadı, tekrar dene." });
 
     // Daha önce 13'e tamamlamak için eklenen ek aramalar da havuza girer
@@ -115,11 +135,20 @@ export async function POST(req: NextRequest) {
       ),
     ];
 
-    const w = await writeSeo({ concept: d.concept as string, productLabel: product, pool, lowPool, words, seeds, usedLeads, custom });
+    const w = await writeSeo({ concept: d.concept as string, productLabel: product, pool, lowPool, words, seeds, usedLeads, custom, personal });
     const { data: set } = await supabase.from("seo_settings").select("description_template").maybeSingle();
     const tpl = (set?.description_template as string | undefined)?.trim() || DEFAULT_TEMPLATE;
     let description = tpl.includes("{INTRO}") ? tpl.replace("{INTRO}", w.intro) : `${w.intro}\n\n${tpl}`;
     description = description.replace("{PRINT}", w.print || "a full-color print.");
+    if (personal !== "none") {
+      const block =
+        personal === "photo"
+          ? `PERSONALIZATION
+Send your own photo and we print it on the shirt in this same style. After ordering, send your photo through Etsy Messages (a clear, well-lit, high-resolution photo works best). Type the text you want above the photo in the Personalization box, or write "same text" to keep the text shown. We place your photo and text exactly as in the listing design.`
+          : `PERSONALIZATION
+Type the name or text you want in the Personalization box. Please double-check spelling, capitalization and punctuation; we print it exactly as typed, in the same style as the listing design.`;
+      description = description.replace(/DESIGN & COLOR\n[^\n]*This design is not personalized\.[^\n]*/, `${block}\n\nDESIGN & COLOR\nOne adult shirt with the front design. Garment-dyed shades and screen displays may vary slightly; select from the colors offered in the listing.`);
+    }
     // 13'e ulaşmadıysa: eRank'te ek aramalar (tasarım kelimesi + shirt, ürün aramaları) kuyruğa konur; gelince kendiliğinden tamamlanır
     let extraSeeds = extraPrev;
     let partial = false;
