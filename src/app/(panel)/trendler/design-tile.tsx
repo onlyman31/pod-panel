@@ -23,6 +23,8 @@ export type DesignItem = {
   colorVersions: { id: string; kind: "dark" | "light"; view: string | null }[];
   /** referans görsel (stüdyodan üretildiyse), büyütünce yan yana gösterilir */
   refView: string | null;
+  /** tarihe göre gruplamada: hangi referanstan */
+  refTitle?: string | null;
   /** bu ürün için açık şablon sayısı (eksik mockup tespiti) */
   tplCount: number;
   size: string;
@@ -242,6 +244,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
           {d.darkOf ? "🌙 Koyu tişört sürümü" : VARIANT_TR[d.variant ?? ""] ?? d.variant}
         </span>
       )}
+      {d.refTitle && <span className="truncate text-[10px] text-muted" title={d.refTitle}>Referans: {d.refTitle}</span>}
       {d.colorVersions.length > 0 && (
         <div className="flex flex-col gap-1 rounded-md border border-line bg-[#fafbfc] p-1.5">
           {d.colorVersions.map((c) => (

@@ -17,7 +17,9 @@ function isStale(status: string, createdAt: string) {
   return status === "pending" && Date.now() - new Date(createdAt).getTime() > 10 * 60_000;
 }
 
-export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref, hideFinalize = false }: { cardId: string | null; onlySaved: boolean; refOnly?: boolean; base?: string; savedHref?: string; hideFinalize?: boolean }) {
+const dayFmt = new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", year: "numeric", weekday: "long" });
+
+export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref, hideFinalize = false, byDate = false }: { cardId: string | null; onlySaved: boolean; refOnly?: boolean; base?: string; savedHref?: string; hideFinalize?: boolean; byDate?: boolean }) {
   const supabase = await createClient();
   let qb = supabase
     .from("designs")
@@ -44,12 +46,13 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
   const colorView = new Map((colorSigned ?? []).map((x) => [x.path, x.signedUrl]));
   // Referans görselleri (büyütünce yan yana)
   const refIds = [...new Set(rows.map((r) => r.ref_id as string | null).filter((x): x is string => !!x))];
-  const { data: refRows } = refIds.length ? await supabase.from("design_refs").select("id, storage_path").in("id", refIds) : { data: [] };
+  const { data: refRows } = refIds.length ? await supabase.from("design_refs").select("id, storage_path, title").in("id", refIds) : { data: [] };
   const { data: refSigned } = (refRows ?? []).length
     ? await supabase.storage.from("designs").createSignedUrls((refRows ?? []).map((x) => x.storage_path as string), 3600)
     : { data: [] };
   const refPathView = new Map((refSigned ?? []).map((x) => [x.path, x.signedUrl]));
   const refView = new Map((refRows ?? []).map((x) => [x.id as string, refPathView.get(x.storage_path as string) ?? null]));
+  const refTitle = new Map((refRows ?? []).map((x) => [x.id as string, (x.title as string | null) ?? null]));
   const colorMap = new Map<string, { id: string; kind: "dark" | "light"; view: string | null }[]>();
   for (const c of colorRows ?? []) {
     const pid = (c.dark_of ?? c.parent_id) as string;
@@ -94,8 +97,9 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
 
   const groups = new Map<string, { title: string; cardId: string | null; at: string; items: DesignItem[] }>();
   for (const r of rows) {
-    const key = r.card_id ?? "serbest:" + r.group_title;
-    const g = groups.get(key) ?? { title: r.group_title, cardId: r.card_id, at: r.created_at, items: [] as DesignItem[] };
+    const day = dayFmt.format(new Date(r.created_at));
+    const key = byDate ? "gun:" + day : (r.card_id ?? "serbest:" + r.group_title);
+    const g = groups.get(key) ?? { title: byDate ? day : r.group_title, cardId: byDate ? null : r.card_id, at: r.created_at, items: [] as DesignItem[] };
     const stale = isStale(r.status, r.created_at);
     g.items.push({
       id: r.id,
@@ -126,6 +130,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
       mockups: mockMap.get(r.id) ?? [],
       colorVersions: colorMap.get(r.id as string) ?? [],
       refView: r.ref_id ? (refView.get(r.ref_id as string) ?? null) : null,
+      refTitle: byDate && r.ref_id ? (refTitle.get(r.ref_id as string) ?? null) : null,
       seo: (r.seo ?? null) as DesignItem["seo"],
       variant: (r.variant as string | null) ?? null,
       darkOf: (r.dark_of as string | null) ?? null,
@@ -181,7 +186,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h3 className="font-display text-base font-bold">{g.title}</h3>
               <span className="text-xs text-muted">
-                {g.items.length} tasarım · {timeFmt.format(new Date(g.at))}
+                {g.items.length} tasarım{byDate ? "" : ` · ${timeFmt.format(new Date(g.at))}`}
               </span>
             </div>
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">

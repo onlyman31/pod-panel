@@ -65,7 +65,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
           <p className="text-sm text-muted">Henüz referans yok. Yukarıdan ekle.</p>
         )
       ) : (
-        <DesignsTab cardId={null} onlySaved={sp.saklanan === "1"} refOnly hideFinalize base="/studyo?sekme=tasarim" savedHref="/studyo?sekme=tasarim&saklanan=1" />
+        <DesignsTab cardId={null} onlySaved={sp.saklanan === "1"} refOnly hideFinalize byDate base="/studyo?sekme=tasarim" savedHref="/studyo?sekme=tasarim&saklanan=1" />
       )}
     </>
   );
