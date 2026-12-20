@@ -260,13 +260,25 @@ export async function POST(req: NextRequest) {
     }
   };
 
-  // Motor her mockupta ~1,3 GB bellek kullanır: sırayla çalıştır, olmayanı bir kez daha dene
-  for (let i = 0; i < tpls.length; i++) await one(tpls[i], start + i);
-  const failedIdx = tpls.map((t, i) => [t, start + i] as const).filter(([t]) => results.some((r) => r.name === t.name && !r.ok));
-  for (const [t, i] of failedIdx) {
-    const at = results.findIndex((r) => r.name === t.name && !r.ok);
-    results.splice(at, 1);
-    await one(t, i);
+  // Her motor çağrısı ayrı bir sunucu örneğinde çalışır: 4'er 4'er paralel yap (8 mockup ≈ 2 mockup süresi)
+  const runPool = async (jobs: (readonly [Tpl, number])[]) => {
+    let k = 0;
+    const worker = async () => {
+      while (k < jobs.length) {
+        const [t, i] = jobs[k++];
+        await one(t, i);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, jobs.length) }, worker));
+  };
+  await runPool(tpls.map((t, i) => [t, start + i] as const));
+  // Olmayanları 2 kez daha dene (motor soğuk başlarken bazen cevap vermiyor)
+  for (let round = 0; round < 2; round++) {
+    const failedIdx = tpls.map((t, i) => [t, start + i] as const).filter(([t]) => results.some((r) => r.name === t.name && !r.ok));
+    if (!failedIdx.length) break;
+    for (const [t] of failedIdx) results.splice(results.findIndex((r) => r.name === t.name && !r.ok), 1);
+    await new Promise((res) => setTimeout(res, 2000));
+    await runPool(failedIdx);
   }
 
   await supabase

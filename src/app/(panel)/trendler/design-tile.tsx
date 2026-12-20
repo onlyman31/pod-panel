@@ -53,6 +53,7 @@ export type DesignItem = {
     driveLink?: string | null;
     mockupDrive?: string;
     upscayl?: { source?: string; finalScale?: number };
+    flow?: { status: "running" | "done" | "error"; step: "prep" | "mock" | "seo" | ""; at: string; error?: string; note?: string };
   };
 };
 
@@ -88,80 +89,41 @@ export function DesignTile({ d }: { d: DesignItem }) {
 
   const [flow, setFlow] = useState<"" | "prep" | "mock" | "seo">("");
   const [flowErr, setFlowErr] = useState("");
-  const [seoNow, setSeoNow] = useState<SeoResult | null>(d.seo);
+  const [seoLocal, setSeoNow] = useState<SeoResult | null>(null);
+  // Sunucudan gelen (arka plan akışı yazmış olabilir) ile elde yazılanın yenisi geçerli
+  const seoNow: SeoResult | null =
+    seoLocal && (!d.seo?.generatedAt || (seoLocal.generatedAt ?? "") >= (d.seo.generatedAt ?? "")) ? seoLocal : d.seo;
+  // Arka plan akışı (sunucuda): durum prep_report.flow'da
+  const sf = d.report?.flow;
+  const serverRunning = sf?.status === "running";
 
   const post = async <T,>(url: string, body: object): Promise<T | null> => {
     const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     return (await res.json().catch(() => null)) as T | null;
   };
 
-  /** Mockupları 2'şer 2'şer yapar: uzun tek istek bağlantıyı koparıyordu */
-  const mockupsChunked = async (): Promise<boolean> => {
-    type R = { ok?: boolean; error?: string; noTemplates?: boolean; made?: number; next?: number | null; all?: number; failed?: { name: string; idx: number; error?: string }[] };
-    let start: number | null = 0;
-    let made = 0;
-    let all = 0;
-    const failed: string[] = [];
-    const failedList: { name: string; idx: number; error?: string }[] = [];
-    while (start !== null) {
-      let r: R | null = null;
-      for (let tries = 0; tries < 2 && !r?.ok; tries++) r = await post<R>("/api/designs/mockups", { id: d.id, start, count: 2 }).catch(() => null);
-      if (r?.noTemplates) return false;
-      if (!r?.ok) throw new Error(r?.error ?? "Mockup yapılamadı, tekrar dene.");
-      made += r.made ?? 0;
-      all = r.all ?? all;
-      failedList.push(...(r.failed ?? []));
-      start = r.next ?? null;
-      setMkMsg(start !== null ? `${made}/${all} mockup…` : null);
-    }
-    // Olmayanları tek tek 2 kez daha dene (motor bazen yoğunlukta cevap vermiyor)
-    for (let round = 0; round < 2 && failedList.length; round++) {
-      await new Promise((res) => setTimeout(res, 3000));
-      const again = failedList.splice(0);
-      for (const f of again) {
-        setMkMsg(`${made}/${all} mockup · ${f.name} tekrar deneniyor…`);
-        const r = await post<R>("/api/designs/mockups", { id: d.id, start: f.idx, count: 1, retry: true }).catch(() => null);
-        if (r?.made) made += r.made;
-        else failedList.push(...(r?.failed ?? [{ ...f, error: r?.error ?? f.error }]));
-      }
-    }
-    failed.push(...failedList.map((f) => `${f.name}${f.error ? ` (${f.error})` : ""}`));
-    if (!made) throw new Error("Mockup yapılamadı.");
-    setMkMsg(failed.length ? `${made}/${all} mockup yapıldı · olmayan: ${failed.join(", ")}` : null);
-    return true;
-  };
-
   /** Tek akış: hazırla → mockup → SEO. Eksik adımlar yapılır, bitenler atlanır. */
   const runFlow = async (opt: { prep: boolean; mock: boolean; seo: boolean }) => {
     setFlowErr("");
-    try {
-      if (opt.prep) {
-        setFlow("prep");
-        const r = await post<{ ok?: boolean; error?: string }>("/api/designs/prepare", { id: d.id });
-        if (!r?.ok) throw new Error(r?.error ?? "Hazırlanamadı.");
-      }
-      if (opt.mock) {
-        setFlow("mock");
-        await mockupsChunked();
-        router.refresh();
-      }
-      if (opt.seo) {
-        setFlow("seo");
-        const r = await post<{ ok?: boolean; error?: string; seo?: SeoResult }>("/api/designs/seo", { designId: d.id });
-        if (r?.ok && r.seo) setSeoNow(r.seo);
-        else throw new Error(r?.error ?? "SEO yazılamadı.");
-      }
-    } catch (e) {
-      setFlowErr(e instanceof Error ? e.message : "Bağlantı koptu, tekrar dene.");
-    }
-    setFlow("");
+    setFlow(opt.prep ? "prep" : opt.mock ? "mock" : "seo");
+    const r = await post<{ ok?: boolean; error?: string }>("/api/designs/flow", { id: d.id, ...opt }).catch(() => null);
+    if (!r?.ok) setFlowErr(r?.error ?? "Başlatılamadı, tekrar dene.");
     router.refresh();
+    setTimeout(() => setFlow(""), 4000);
   };
+
+  // Sunucudaki akış sürerken kart kendini yeniler (sayfa kapanıp açılsa da devam eder)
+  useEffect(() => {
+    if (!serverRunning) return;
+    const t = setInterval(() => router.refresh(), 5000);
+    return () => clearInterval(t);
+  }, [serverRunning, router]);
 
   // SEO eRank kelimelerini bekliyorsa: eklentiye "şimdi topla" de, kelimeler gelene kadar kendi kendine tekrar dene
   const [bridge, setBridge] = useState<"" | "yok" | "var">("");
   const [bridgeMsg, setBridgeMsg] = useState("");
-  const waiting = d.saved && (seoNow?.status === "waiting" || !!seoNow?.partial) && !flow;
+  const step = flow || (serverRunning ? sf?.step || "prep" : "");
+  const waiting = d.saved && (seoNow?.status === "waiting" || !!seoNow?.partial) && !step;
   useEffect(() => {
     if (!waiting) return;
     const t0 = setTimeout(() => setBridge(document.documentElement.dataset.erankBridge ? "var" : "yok"), 0);
@@ -205,16 +167,8 @@ export function DesignTile({ d }: { d: DesignItem }) {
   };
 
   const makeMockups = async () => {
-    setMk("run");
     setMkMsg(null);
-    try {
-      await mockupsChunked();
-      router.refresh();
-      setGallery(true);
-    } catch (e) {
-      setMkMsg(e instanceof Error ? e.message : "Bağlantı koptu, tekrar dene.");
-    }
-    setMk("idle");
+    await runFlow({ prep: false, mock: true, seo: false });
   };
 
   return (
@@ -320,17 +274,17 @@ export function DesignTile({ d }: { d: DesignItem }) {
                 done: !missing.seo && (!seoNow?.partial || (seoNow.tags?.length ?? 0) >= 13),
               },
             ].map((st) => (
-              <li key={st.k} className={"flex items-center gap-1.5 " + (st.done ? "text-ok" : flow === st.k ? "font-semibold text-ink" : "text-muted")}>
-                <span className="w-4 text-center">{st.done ? "✓" : flow === st.k ? "⏳" : "○"}</span>
+              <li key={st.k} className={"flex items-center gap-1.5 " + (st.done ? "text-ok" : step === st.k ? "font-semibold text-ink" : "text-muted")}>
+                <span className="w-4 text-center">{st.done ? "✓" : step === st.k ? "⏳" : "○"}</span>
                 {st.t}
-                {flow === st.k && st.k === "mock" && <span className="text-muted">(~2 dk)</span>}
+                {step === st.k && st.k === "mock" && <span className="text-muted">(~1 dk)</span>}
               </li>
             ))}
           </ol>
           {!missing.prep && !missing.mock && !missing.seo && (!seoNow?.partial || (seoNow.tags?.length ?? 0) >= 13) && d.mockups.length > 0 ? (
             <span className="rounded bg-ok-bg px-2 py-1 text-center text-[11px] font-bold text-ok">✅ Listelemeye hazır</span>
           ) : (
-            !flow && (missing.prep || missing.mock || missing.seo) && (
+            !step && (missing.prep || missing.mock || missing.seo) && (
               <button type="button" onClick={() => runFlow(missing)} className="h-8 cursor-pointer rounded-md bg-ink text-xs font-semibold text-white hover:bg-black">
                 {missing.prep && missing.mock ? "▶ Hazırla · mockup · SEO" : seoNow?.status === "waiting" && !missing.mock ? "↻ Şimdi kontrol et" : "▶ Devam et"}
               </button>
@@ -343,7 +297,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
                   🖼 Mockuplar
                 </button>
               )}
-              {d.mockups.length > 0 && !flow && (
+              {d.mockups.length > 0 && !step && (
                 <button type="button" onClick={makeMockups} disabled={mk === "run"} title="Mockupları yeniden üret" className="h-8 cursor-pointer rounded-md border border-line-strong px-2 text-xs hover:border-ink disabled:opacity-50">
                   {mk === "run" ? "⏳" : "↻"}
                 </button>
@@ -368,6 +322,8 @@ export function DesignTile({ d }: { d: DesignItem }) {
               ➕ {d.product} mockup şablonu ekle; eklenince burada ▶ Devam et çıkar
             </Link>
           )}
+          {step && <span className="text-[10px] text-muted">Sunucuda çalışıyor; sayfayı kapatsan da devam eder.</span>}
+          {!step && sf?.status === "error" && <span className="text-[10px] font-semibold text-warn">{sf.error}</span>}
           {flowErr && <span className="text-[10px] font-semibold text-warn">{flowErr}</span>}
           {mkMsg && <span className="text-[10px] font-semibold text-warn">{mkMsg}</span>}
         </div>

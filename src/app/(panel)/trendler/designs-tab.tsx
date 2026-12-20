@@ -125,7 +125,14 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
         const dp = (r.prep_report as { dark?: { path?: string } | null } | null)?.dark?.path;
         return dp ? (dlMap.get(dp) ?? null) : null;
       })(),
-      report: (r.prep_report ?? {}) as DesignItem["report"],
+      report: (() => {
+        const rep = { ...((r.prep_report ?? {}) as DesignItem["report"]) };
+        // 6 dakikadan uzun "çalışıyor" kalan akış takılmıştır
+        // eslint-disable-next-line react-hooks/purity
+        if (rep.flow?.status === "running" && Date.now() - new Date(rep.flow.at).getTime() > 6 * 60_000)
+          rep.flow = { ...rep.flow, status: "error", error: "Yarıda kaldı; ▶ Devam et ile sürdür." };
+        return rep;
+      })(),
       createdAt: r.created_at,
       mockups: mockMap.get(r.id) ?? [],
       colorVersions: colorMap.get(r.id as string) ?? [],
