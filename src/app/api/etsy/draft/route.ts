@@ -1,7 +1,7 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { EtsyError } from "@/lib/etsy";
-import { sendDraft, type EtsyState } from "@/lib/etsy-draft";
+import { fixDraft, sendDraft, type EtsyState } from "@/lib/etsy-draft";
 
 export const maxDuration = 300;
 
@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
       const id = r.id as string;
       try {
         const res = await sendDraft(id, set(id), n);
-        await set(id)({ status: "done", step: "", listingId: res.listingId, notes: res.notes, cover: res.cover });
+        await set(id)({ status: "done", step: "", listingId: res.listingId, notes: res.notes, cover: res.cover, sku: res.sku, section: res.section });
         n++;
       } catch (e) {
         await set(id)({ status: "error", step: "", error: e instanceof EtsyError ? e.message : e instanceof Error ? e.message : "Bilinmeyen hata" });
@@ -47,6 +47,16 @@ export async function POST(req: NextRequest) {
     }
   });
   return NextResponse.json({ ok: true, started: todo.length, skipped: ids.length - todo.length });
+}
+
+/** Önceden gönderilmiş taslağa SKU + bölüm uygula */
+export async function PUT(req: NextRequest) {
+  const b = (await req.json().catch(() => null)) as { id?: string } | null;
+  try {
+    return NextResponse.json({ ok: true, etsy: await fixDraft(String(b?.id ?? "")) });
+  } catch (e) {
+    return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : String(e) });
+  }
 }
 
 /** Kapak seçimi (gönderilmeden önce) */

@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 
-export const ETSY_SCOPES = ["listings_r", "listings_w", "shops_r", "profile_r"];
+export const ETSY_SCOPES = ["listings_r", "listings_w", "shops_r", "shops_w", "profile_r"];
 export const ETSY_REDIRECT_PATH = "/api/etsy/callback";
 const API = "https://api.etsy.com/v3";
 

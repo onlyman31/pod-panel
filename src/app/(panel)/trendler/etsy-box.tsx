@@ -37,6 +37,8 @@ export function EtsyBox({ d, onChange }: { d: DesignItem; onChange: () => void }
         <a href={`https://www.etsy.com/your/shops/me/listing-editor/edit/${s.listingId}`} target="_blank" rel="noreferrer" className="font-bold text-[#c2410c] underline">
           🟠 Etsy&apos;de taslak ↗
         </a>
+        {s.sku && <span className="text-muted">SKU: {s.sku}</span>}
+        {s.section && <span className="text-muted">Bölüm: {s.section}</span>}
         {s.cover && <span className="text-muted">Kapak: {s.cover}</span>}
         {s.notes?.map((n) => (
           <span key={n} className="text-warn">

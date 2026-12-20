@@ -17,7 +17,7 @@ export type DesignItem = {
   /** listeleme kuyruğuna eklendiği an (yoksa null) */
   queuedAt?: string | null;
   /** Etsy taslak durumu */
-  etsy?: { status?: "running" | "done" | "error"; at?: string; step?: string; listingId?: number; error?: string; notes?: string[]; cover?: string } | null;
+  etsy?: { status?: "running" | "done" | "error"; at?: string; step?: string; listingId?: number; error?: string; notes?: string[]; cover?: string; sku?: string; section?: string } | null;
   concept: string;
   product: string;
   productType: string;

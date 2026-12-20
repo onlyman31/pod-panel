@@ -2,6 +2,7 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import { EtsyError, etsyCreds, etsyFetch } from "@/lib/etsy";
 import type { SeoResult } from "@/lib/seo";
+import { askJson } from "@/lib/openai";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Etsy'yi yormamak için her istek arası */
@@ -98,7 +99,7 @@ export async function loadTemplate(): Promise<EtsyTemplate | null> {
   return (data?.data as EtsyTemplate | undefined) ?? null;
 }
 
-export type EtsyState = { status: "running" | "done" | "error"; at: string; step?: string; listingId?: number; error?: string; notes?: string[]; cover?: string };
+export type EtsyState = { status: "running" | "done" | "error"; at: string; step?: string; listingId?: number; error?: string; notes?: string[]; cover?: string; sku?: string; section?: string };
 
 type MockRow = { template_name: string; storage_path: string; sort: number };
 type TplRow = { name: string; color: string; kind: string };
@@ -136,6 +137,93 @@ function cleanTitle(t: string) {
   return out.replace(/\s+/g, " ").trim().slice(0, 140);
 }
 
+/** Sıradaki SKU: ERC-0001, ERC-0002… (panelden gönderilen her ilan bir numara) */
+export async function nextSku(): Promise<string> {
+  const supabase = await createClient();
+  const { data } = await supabase.from("designs").select("etsy").not("etsy->sku", "is", null);
+  let max = 0;
+  for (const r of data ?? []) {
+    const m = /^ERC-(\d+)$/.exec(String((r.etsy as EtsyState | null)?.sku ?? ""));
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `ERC-${String(max + 1).padStart(4, "0")}`;
+}
+
+type Section = { shop_section_id: number; title: string; active_listing_count?: number };
+const MAX_SECTIONS = 20;
+
+/**
+ * Bölüm: ürünü ifade eden bölüm varsa ona; yoksa yer varsa yeni bölüm açar; yer yoksa bölümsüz bırakır.
+ */
+export async function chooseSection(shop: number, seo: SeoResult, concept: string): Promise<{ id: number | null; title: string | null; note?: string }> {
+  const { results: secs } = await etsyFetch<{ results: Section[] }>(`/shops/${shop}/sections`);
+  const list = secs.map((x) => `${x.shop_section_id}: ${x.title} (${x.active_listing_count ?? 0} listings)`).join("\n") || "(none)";
+  const pick = await askJson<{ choice: "existing" | "new"; section_id: number; new_title: string }>({
+    system:
+      "You organise an Etsy t-shirt shop into sections. Pick the existing section that clearly describes this product's theme/subject (who it is for or what it shows). " +
+      "Only if none clearly fits, propose a NEW short section title (max 24 characters, Title Case, plural shopper-friendly theme like 'Dad Shirts', 'Custom Photo Shirts', 'Bird Shirts'). Never a generic title like 'T-Shirts' or 'New'.",
+    user: `Existing sections:\n${list}\n\nProduct title: ${seo.title}\nTags: ${(seo.tags ?? []).map((t) => t.k).join(", ")}\nDesign: ${concept}\nPersonalized: ${seo.personal ?? "none"}`,
+    schemaName: "section_pick",
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["choice", "section_id", "new_title"],
+      properties: {
+        choice: { type: "string", enum: ["existing", "new"] },
+        section_id: { type: "integer", description: "chosen existing id, 0 when new" },
+        new_title: { type: "string", description: "new section title, empty when existing" },
+      },
+    },
+  });
+  if (pick.choice === "existing") {
+    const hit = secs.find((x) => x.shop_section_id === pick.section_id);
+    if (hit) return { id: hit.shop_section_id, title: hit.title };
+  }
+  const title = pick.new_title.replace(/[^\p{L}\p{N}\s&'-]/gu, "").trim().slice(0, 24);
+  const same = secs.find((x) => x.title.toLowerCase() === title.toLowerCase());
+  if (same) return { id: same.shop_section_id, title: same.title };
+  if (!title) return { id: null, title: null, note: "Uygun bölüm bulunamadı; bölümsüz bırakıldı." };
+  if (secs.length >= MAX_SECTIONS) return { id: null, title: null, note: `Bölüm yeri dolu (${secs.length}/${MAX_SECTIONS}); bölümsüz bırakıldı.` };
+  try {
+    const fd = new FormData();
+    fd.append("title", title);
+    const created = await etsyFetch<Section>(`/shops/${shop}/sections`, { method: "POST", body: fd });
+    return { id: created.shop_section_id, title: created.title, note: `Yeni bölüm açıldı: ${created.title}` };
+  } catch (e) {
+    const scope = e instanceof EtsyError && (e.status === 403 || e.status === 401);
+    return { id: null, title: null, note: scope ? "Yeni bölüm açma izni yok: Ayarlar'da Etsy'yi 'Yeniden bağlan' ile yenile." : `Bölüm açılamadı (${e instanceof Error ? e.message : "hata"}).` };
+  }
+}
+
+/** Varyant/fiyat yapısını SKU ile yazar */
+export async function putInventory(lid: number, tpl: EtsyTemplate, sku: string) {
+  const inv = { ...tpl.inventory, products: tpl.inventory.products.map((p) => ({ ...p, sku })) };
+  await etsyFetch(`/listings/${lid}/inventory`, { method: "PUT", json: inv });
+}
+
+/** Önceden gönderilmiş taslağa SKU + bölüm uygular (eksikse) */
+export async function fixDraft(designId: string) {
+  const supabase = await createClient();
+  const tpl = await loadTemplate();
+  const { shop_id: shop } = await etsyCreds();
+  const { data: d } = await supabase.from("designs").select("id, seo, etsy, concept").eq("id", designId).maybeSingle();
+  const st = (d?.etsy as EtsyState | null) ?? null;
+  if (!d || !st?.listingId || !tpl || !shop) throw new EtsyError("Taslak bulunamadı.", "api");
+  const notes: string[] = [];
+  const sku = st.sku ?? (await nextSku());
+  await putInventory(st.listingId, tpl, sku);
+  const sec = await chooseSection(shop, d.seo as SeoResult, (d.concept as string) ?? "");
+  if (sec.note) notes.push(sec.note);
+  if (sec.id) {
+    const fd = new FormData();
+    fd.append("shop_section_id", String(sec.id));
+    await etsyFetch(`/shops/${shop}/listings/${st.listingId}`, { method: "PATCH", body: fd });
+  }
+  const next = { ...st, sku, section: sec.title ?? undefined, notes: [...(st.notes ?? []), ...notes], at: new Date().toISOString() };
+  await supabase.from("designs").update({ etsy: next }).eq("id", designId);
+  return next;
+}
+
 const PERSONAL_NOTE: Record<"photo" | "text", string> = {
   photo: "Please send your photo through Etsy messages after you place your order. Tell us anything we should know (names, date).",
   text: "Please enter the name or text you want printed exactly as it should appear.",
@@ -149,7 +237,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   const { shop_id: shop } = await etsyCreds();
   if (!shop) throw new EtsyError("Etsy mağazası bulunamadı. Ayarlar'dan yeniden bağlan.", "not_connected");
 
-  const { data: d } = await supabase.from("designs").select("id, seo, etsy, product_type").eq("id", designId).maybeSingle();
+  const { data: d } = await supabase.from("designs").select("id, seo, etsy, product_type, concept").eq("id", designId).maybeSingle();
   if (!d) throw new EtsyError("Tasarım bulunamadı.", "api");
   const seo = d.seo as SeoResult | null;
   const prev = (d.etsy as EtsyState | null) ?? null;
@@ -166,8 +254,14 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   const ordered = cover ? [cover, ...mocks.filter((m) => m !== cover)] : mocks;
   const notes: string[] = [];
 
+  // 0) SKU + bölüm
+  await setState({ step: "Bölüm seçiliyor" });
+  const sku = await nextSku();
+  const sec = await chooseSection(shop, seo, (d.concept as string) ?? "").catch((e) => ({ id: null, title: null, note: `Bölüm seçilemedi (${e instanceof Error ? e.message : "hata"}).` }));
+  if (sec.note) notes.push(sec.note);
+
   // 1) taslak
-  await setState({ step: "Taslak açılıyor" });
+  await setState({ step: "Taslak açılıyor", sku });
   const personal = seo.personal && seo.personal !== "none" ? seo.personal : null;
   const form: Record<string, string> = {
     quantity: String(tpl.base.quantity),
@@ -182,6 +276,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
     tags: tags.join(","),
     type: "physical",
   };
+  if (sec.id) form.shop_section_id = String(sec.id);
   if (tpl.base.readiness_state_id) form.readiness_state_id = String(tpl.base.readiness_state_id);
   if (tpl.base.return_policy_id) form.return_policy_id = String(tpl.base.return_policy_id);
   if (tpl.base.production_partner_ids.length) form.production_partner_ids = tpl.base.production_partner_ids.join(",");
@@ -189,7 +284,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   if (mats.length) form.materials = mats.join(",");
   const listing = await etsyFetch<{ listing_id: number }>(`/shops/${shop}/listings`, { method: "POST", form });
   const lid = listing.listing_id;
-  await setState({ listingId: lid, cover: cover?.template_name });
+  await setState({ listingId: lid, cover: cover?.template_name, sku, section: sec.title ?? undefined });
 
   // kişiselleştirme: fotoğraf yükleme sorusu (Etsy'nin yeni çoklu soru yapısı); olmazsa tek metin kutusu
   if (personal) {
@@ -255,7 +350,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
 
   // 4) varyantlar + fiyatlar (aktif ilandaki yapı aynen)
   await setState({ step: "Varyant ve fiyatlar" });
-  await etsyFetch(`/listings/${lid}/inventory`, { method: "PUT", json: tpl.inventory });
+  await putInventory(lid, tpl, sku);
 
-  return { listingId: lid, notes, cover: cover?.template_name };
+  return { listingId: lid, notes, cover: cover?.template_name, sku, section: sec.title ?? undefined };
 }
