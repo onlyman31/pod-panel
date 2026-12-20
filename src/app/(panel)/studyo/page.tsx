@@ -32,7 +32,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
         <h1 className="font-display text-[30px] font-bold">Tasarım Stüdyosu</h1>
         <p className="text-sm text-muted">
           Beğendiğin bir tişört görselini ekle; yapay zekâ önce stilini okur ve telif kontrolü yapar, sonra o stilde <strong>özgün</strong> 3 tasarım
-          üretir (kopya değil: yazı, karakter ve kompozisyon yeni olur). Beğendiğini &quot;✏️ Düzenle&quot; ile değiştir, koyu tişörtler için &quot;🌙 Koyu
+          üretir (kopya değil: yazı, karakter ve kompozisyon yeni olur). Beğendiğini &quot;✏️ Düzenle&quot; ile değiştir, koyu ya da açık tişörtte kaybolan yazılar için &quot;🎨 Renk
           sürüm&quot; yap.
         </p>
       </header>
