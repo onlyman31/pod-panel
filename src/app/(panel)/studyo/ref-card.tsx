@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { archiveRef } from "./actions";
+import { archiveRef, deleteRef } from "./actions";
 
 export type RefItem = {
   id: string;
@@ -28,6 +28,7 @@ const VARIANTS: { key: string; label: string }[] = [
 export function RefCard({ r }: { r: RefItem }) {
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
+  const [confirmDel, setConfirmDel] = useState(false);
   const router = useRouter();
 
   const reanalyze = async () => {
@@ -64,9 +65,29 @@ export function RefCard({ r }: { r: RefItem }) {
       </div>
       <div className="flex items-start justify-between gap-2">
         <strong className="text-sm">{r.title ?? "Referans"}</strong>
-        <button type="button" onClick={() => archiveRef(r.id)} className="cursor-pointer text-xs text-muted hover:text-warn" title="Arşivle">
-          🗃
-        </button>
+        <div className="flex shrink-0 items-center gap-2">
+          <button type="button" onClick={() => archiveRef(r.id)} className="cursor-pointer text-xs text-muted hover:text-ink" title="Arşivle (listeden kaldırır, silmez)">
+            🗃 Arşivle
+          </button>
+          {confirmDel ? (
+            <button
+              type="button"
+              onClick={async () => {
+                await deleteRef(r.id);
+                router.refresh();
+              }}
+              onMouseLeave={() => setConfirmDel(false)}
+              className="cursor-pointer rounded bg-warn px-1.5 py-0.5 text-xs font-semibold text-white"
+              title="Referans görseli kalıcı olarak silinir; ondan üretilen tasarımlar silinmez"
+            >
+              Emin misin? Sil
+            </button>
+          ) : (
+            <button type="button" onClick={() => setConfirmDel(true)} className="cursor-pointer text-xs text-muted hover:text-warn" title="Sil">
+              🗑 Sil
+            </button>
+          )}
+        </div>
       </div>
       <span className={"w-fit rounded px-2 py-0.5 text-xs font-semibold " + ip.c}>{ip.t}</span>
       {r.analysis && (

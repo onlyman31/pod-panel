@@ -49,3 +49,15 @@ export async function archiveRef(id: string) {
   await supabase.from("design_refs").update({ archived: true }).eq("id", id);
   revalidatePath("/studyo");
 }
+
+/** Referansı tamamen siler (görsel dosyası dahil). Ondan üretilmiş tasarımlar silinmez, Tasarımlarım'da kalır. */
+export async function deleteRef(id: string) {
+  const supabase = await createClient();
+  const { data: r } = await supabase.from("design_refs").select("storage_path").eq("id", id).maybeSingle();
+  if (!r) return { error: "Referans bulunamadı." };
+  if (r.storage_path) await supabase.storage.from("designs").remove([r.storage_path as string]);
+  const { error } = await supabase.from("design_refs").delete().eq("id", id);
+  revalidatePath("/studyo");
+  revalidatePath("/tasarimlarim");
+  return { error: error?.message };
+}
