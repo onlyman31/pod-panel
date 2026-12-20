@@ -95,7 +95,16 @@ export async function etsyFetch<T = unknown>(path: string, init: { method?: stri
   } else if (init.body) body = init.body;
   const res = await fetch(`${API}/application${path}`, { method: init.method ?? "GET", headers, body, cache: "no-store" }).catch(() => null);
   if (!res) throw new EtsyError("Etsy'ye ulaşılamadı.", "network");
-  const j = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!res.ok) throw new EtsyError(`Etsy: ${j?.error ?? res.status}`, res.status === 401 ? "auth" : "api", res.status);
+  const text = await res.text().catch(() => "");
+  let j: (T & { error?: string; error_description?: string }) | null = null;
+  try {
+    j = text ? JSON.parse(text) : null;
+  } catch {
+    j = null;
+  }
+  if (!res.ok) {
+    const why = j?.error ?? j?.error_description ?? text.slice(0, 300);
+    throw new EtsyError(`Etsy ${res.status}: ${why || "bilinmeyen hata"}`, res.status === 401 ? "auth" : "api", res.status);
+  }
   return j as T;
 }

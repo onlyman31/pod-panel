@@ -124,6 +124,18 @@ export function pickCover(mocks: MockRow[], tpls: TplRow[], n: number, chosen?: 
   return ivoryFold ?? ivoryModel ?? mocks[0];
 }
 
+/** Etsy kuralları: malzeme sadece harf/rakam/boşluk; etiket harf/rakam/boşluk/-'; başlıkta % : & en fazla birer kez */
+const cleanMaterial = (m: string) => m.replace(/100%/g, "100 percent").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 45);
+const cleanTag = (t: string) => t.replace(/[^\p{L}\p{N}\s'-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 20);
+function cleanTitle(t: string) {
+  let out = t.replace(/[^\p{L}\p{N}\s,.'&:%\-|/()!]/gu, " ");
+  for (const ch of ["%", ":", "&"]) {
+    let seen = false;
+    out = out.split("").map((c) => (c === ch ? (seen ? " " : ((seen = true), c)) : c)).join("");
+  }
+  return out.replace(/\s+/g, " ").trim().slice(0, 140);
+}
+
 const PERSONAL_NOTE: Record<"photo" | "text", string> = {
   photo: "Please send your photo through Etsy messages after you place your order. Tell us anything we should know (names, date).",
   text: "Please enter the name or text you want printed exactly as it should appear.",
@@ -143,7 +155,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   const prev = (d.etsy as EtsyState | null) ?? null;
   if (prev?.listingId) throw new EtsyError(`Bu tasarım zaten Etsy'de taslak (#${prev.listingId}).`, "api");
   if (!seo || seo.status !== "ready" || !seo.title || !seo.description) throw new EtsyError("SEO hazır değil.", "api");
-  const tags = (seo.tags ?? []).map((t) => t.k).slice(0, 13);
+  const tags = [...new Set((seo.tags ?? []).map((t) => cleanTag(t.k)).filter(Boolean))].slice(0, 13);
   if (tags.length < 13) throw new EtsyError(`Etiket ${tags.length}/13; SEO tamamlanmadan gönderilmez.`, "api");
 
   const { data: mrows } = await supabase.from("design_mockups").select("template_name, storage_path, sort").eq("design_id", designId).order("sort");
@@ -159,7 +171,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   const personal = seo.personal && seo.personal !== "none" ? seo.personal : null;
   const form: Record<string, string> = {
     quantity: String(tpl.base.quantity),
-    title: seo.title.slice(0, 140),
+    title: cleanTitle(seo.title),
     description: seo.description,
     price: tpl.minPrice.toFixed(2),
     who_made: tpl.base.who_made,
@@ -173,7 +185,8 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   if (tpl.base.readiness_state_id) form.readiness_state_id = String(tpl.base.readiness_state_id);
   if (tpl.base.return_policy_id) form.return_policy_id = String(tpl.base.return_policy_id);
   if (tpl.base.production_partner_ids.length) form.production_partner_ids = tpl.base.production_partner_ids.join(",");
-  if (seo.materials?.length) form.materials = seo.materials.slice(0, 13).join(",");
+  const mats = [...new Set((seo.materials ?? []).map(cleanMaterial).filter(Boolean))].slice(0, 13);
+  if (mats.length) form.materials = mats.join(",");
   const listing = await etsyFetch<{ listing_id: number }>(`/shops/${shop}/listings`, { method: "POST", form });
   const lid = listing.listing_id;
   await setState({ listingId: lid, cover: cover?.template_name });
