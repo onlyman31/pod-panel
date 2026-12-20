@@ -4,7 +4,8 @@ import { DesignsTab } from "../trendler/designs-tab";
 import { RefAdd } from "./ref-add";
 import { RefCard, type RefItem } from "./ref-card";
 
-export default async function StudioPage() {
+export default async function StudioPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const sp = await searchParams;
   const me = await getAuth();
   const supabase = await createClient();
   const [{ data: refs }, { data: shops }] = await Promise.all([
@@ -34,21 +35,16 @@ export default async function StudioPage() {
         </p>
       </header>
       {me && <RefAdd uid={me.id} shops={(shops ?? []).map((s) => ({ id: s.id as string, name: s.name as string }))} />}
-      {items.length > 0 && (
-        <section className="flex flex-col gap-3">
-          <h2 className="font-display text-lg font-bold">Referanslar</h2>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
-            {items.map((r) => (
-              <RefCard key={r.id} r={r} />
-            ))}
-          </div>
+      <div className="grid items-start gap-5 lg:grid-cols-[300px_1fr]">
+        <section className="flex flex-col gap-3 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:pr-1">
+          <h2 className="font-display text-lg font-bold">Referanslar · {items.length}</h2>
+          {items.length ? items.map((r) => <RefCard key={r.id} r={r} />) : <p className="text-sm text-muted">Henüz referans yok. Yukarıdan ekle.</p>}
         </section>
-      )}
-      <section className="flex flex-col gap-3">
-        <h2 className="font-display text-lg font-bold">Stüdyodan çıkan tasarımlar</h2>
-        <p className="text-sm text-muted">Beğendiklerini &quot;♡ Sakla&quot; ile sakla; saklananlar baskı hazırlığı, mockup ve SEO adımlarına geçer.</p>
-        <DesignsTab cardId={null} onlySaved={false} refOnly />
-      </section>
+        <section className="flex min-w-0 flex-col gap-3">
+          <h2 className="font-display text-lg font-bold">Oluşturulan tasarımlar</h2>
+          <DesignsTab cardId={null} onlySaved={sp.saklanan === "1"} refOnly hideFinalize base="/studyo" savedHref="/studyo?saklanan=1" />
+        </section>
+      </div>
     </>
   );
 }

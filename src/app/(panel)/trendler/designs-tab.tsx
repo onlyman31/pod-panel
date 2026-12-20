@@ -17,7 +17,7 @@ function isStale(status: string, createdAt: string) {
   return status === "pending" && Date.now() - new Date(createdAt).getTime() > 10 * 60_000;
 }
 
-export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref }: { cardId: string | null; onlySaved: boolean; refOnly?: boolean; base?: string; savedHref?: string }) {
+export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref, hideFinalize = false }: { cardId: string | null; onlySaved: boolean; refOnly?: boolean; base?: string; savedHref?: string; hideFinalize?: boolean }) {
   const supabase = await createClient();
   let qb = supabase
     .from("designs")
@@ -128,7 +128,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
 
   return (
     <div className="flex flex-col gap-4">
-      {(waitingCount ?? 0) + (readyCount ?? 0) > 0 && <FinalizeButton waiting={waitingCount ?? 0} ready={readyCount ?? 0} />}
+      {!hideFinalize && (waitingCount ?? 0) + (readyCount ?? 0) > 0 && <FinalizeButton waiting={waitingCount ?? 0} ready={readyCount ?? 0} />}
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Link href={base} className={pill(!onlySaved && !cardId)}>
           Tümü

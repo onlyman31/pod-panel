@@ -19,16 +19,17 @@ const IP = {
   warn: { t: "⚠ Dikkat", c: "bg-[#fff6e0] text-[#8a5a00]" },
   red: { t: "⛔ Telifli öğe var", c: "bg-[#fdecea] text-warn" },
 };
-const VARIANTS: { key: string; label: string }[] = [
-  { key: "style", label: "Aynı stil · yeni tasarım" },
-  { key: "free", label: "Aynı ruh · serbest" },
-  { key: "fresh", label: "Yeni fikir" },
+const VARIANTS: { key: string; label: string; short: string }[] = [
+  { key: "style", label: "Aynı stil · yeni tasarım", short: "Aynı stil" },
+  { key: "free", label: "Aynı ruh · serbest", short: "Aynı ruh" },
+  { key: "fresh", label: "Yeni fikir", short: "Yeni fikir" },
 ];
 
 export function RefCard({ r }: { r: RefItem }) {
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
   const [confirmDel, setConfirmDel] = useState(false);
+  const [open, setOpen] = useState(false);
   const router = useRouter();
 
   const reanalyze = async () => {
@@ -53,21 +54,23 @@ export function RefCard({ r }: { r: RefItem }) {
       router.refresh();
     }
     setBusy("");
-    setMsg(fails.length ? fails.join(" · ") : "Tasarımlar aşağıda ✓");
+    setMsg(fails.length ? fails.join(" · ") : "Tasarımlar sağda ✓");
   };
 
   const ip = IP[r.ip] ?? IP.pending;
+  const canMake = r.ip !== "red" && !!r.analysis;
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-line bg-white p-3">
-      <div className="aspect-square overflow-hidden rounded-lg bg-[#f2f3f5]">
+    <div className="flex flex-col gap-2 rounded-xl border border-line bg-white p-2.5">
+      <button type="button" onClick={() => setOpen(true)} title="Ayrıntılar için tıkla" className="group relative aspect-[4/3] cursor-pointer overflow-hidden rounded-lg bg-[#f2f3f5]">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {r.view && <img src={r.view} alt={r.title ?? "referans"} className="h-full w-full object-contain" />}
-      </div>
+        <span className="absolute bottom-1 right-1 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-white opacity-0 group-hover:opacity-100">ℹ Ayrıntılar</span>
+      </button>
       <div className="flex items-start justify-between gap-2">
-        <strong className="text-sm">{r.title ?? "Referans"}</strong>
-        <div className="flex shrink-0 items-center gap-2">
+        <strong className="text-sm leading-tight">{r.title ?? "Referans"}</strong>
+        <div className="flex shrink-0 items-center gap-1.5">
           <button type="button" onClick={() => archiveRef(r.id)} className="cursor-pointer text-xs text-muted hover:text-ink" title="Arşivle (listeden kaldırır, silmez)">
-            🗃 Arşivle
+            🗃
           </button>
           {confirmDel ? (
             <button
@@ -77,53 +80,97 @@ export function RefCard({ r }: { r: RefItem }) {
                 router.refresh();
               }}
               onMouseLeave={() => setConfirmDel(false)}
-              className="cursor-pointer rounded bg-warn px-1.5 py-0.5 text-xs font-semibold text-white"
-              title="Referans görseli kalıcı olarak silinir; ondan üretilen tasarımlar silinmez"
+              className="cursor-pointer rounded bg-warn px-1.5 py-0.5 text-[11px] font-semibold text-white"
+              title="Referans kalıcı olarak silinir; ondan üretilen tasarımlar silinmez"
             >
-              Emin misin? Sil
+              Sil?
             </button>
           ) : (
             <button type="button" onClick={() => setConfirmDel(true)} className="cursor-pointer text-xs text-muted hover:text-warn" title="Sil">
-              🗑 Sil
+              🗑
             </button>
           )}
         </div>
       </div>
-      <span className={"w-fit rounded px-2 py-0.5 text-xs font-semibold " + ip.c}>{ip.t}</span>
-      {r.analysis && (
-        <>
-          <p className="text-xs text-muted">{r.analysis.summary_tr}</p>
-          {r.ip !== "ok" && <p className="text-xs font-semibold">{r.analysis.ip_reason_tr}</p>}
-          <ul className="flex flex-col gap-1 text-xs">
-            {VARIANTS.map((v) => {
-              const c = r.analysis!.concepts.find((x) => x.variant === v.key);
-              return (
-                <li key={v.key} className="rounded bg-[#f7f8fa] p-1.5">
-                  <strong>{v.label}:</strong> {c?.concept_tr ?? "—"}
-                  {r.ip !== "red" && (
-                    <button type="button" disabled={!!busy} onClick={() => make(v.key)} className="ml-1 cursor-pointer font-semibold text-accent disabled:opacity-50">
-                      üret
-                    </button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
+      <span className={"w-fit rounded px-2 py-0.5 text-[11px] font-semibold " + ip.c}>{ip.t}</span>
       {r.ip === "red" ? (
-        <p className="text-xs font-semibold text-warn">Bu referansın benzeri üretilmez (telifli karakter/marka). Başka referans dene.</p>
+        <p className="text-xs font-semibold text-warn">Telifli öğe var; benzeri üretilmez.</p>
       ) : r.analysis ? (
-        <button type="button" disabled={!!busy} onClick={() => make()} className="h-10 cursor-pointer rounded-lg bg-accent text-sm font-semibold text-white disabled:opacity-60">
-          ✨ 3 benzer üret
-        </button>
+        <>
+          <div className="grid grid-cols-3 gap-1">
+            {VARIANTS.map((v) => (
+              <button
+                key={v.key}
+                type="button"
+                disabled={!!busy}
+                onClick={() => make(v.key)}
+                title={r.analysis!.concepts.find((x) => x.variant === v.key)?.concept_tr ?? v.label}
+                className="h-8 cursor-pointer rounded-md border border-line-strong px-1 text-[11px] font-semibold hover:border-ink disabled:opacity-50"
+              >
+                {v.short}
+              </button>
+            ))}
+          </div>
+          <button type="button" disabled={!!busy} onClick={() => make()} className="h-9 cursor-pointer rounded-lg bg-accent text-sm font-semibold text-white disabled:opacity-60">
+            ✨ 3 benzer üret
+          </button>
+        </>
       ) : (
-        <button type="button" disabled={!!busy} onClick={reanalyze} className="h-10 cursor-pointer rounded-lg border border-line-strong text-sm font-semibold">
+        <button type="button" disabled={!!busy} onClick={reanalyze} className="h-9 cursor-pointer rounded-lg border border-line-strong text-sm font-semibold">
           Tekrar oku
         </button>
       )}
       {busy && <p className="text-xs font-semibold">{busy}</p>}
       {msg && <p className="text-xs">{msg}</p>}
+
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setOpen(false)}>
+          <div className="flex max-h-[90vh] w-full max-w-2xl flex-col gap-3 overflow-y-auto rounded-2xl bg-white p-5" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-start justify-between gap-3">
+              <h2 className="font-display text-lg font-bold">{r.title ?? "Referans"}</h2>
+              <button type="button" onClick={() => setOpen(false)} className="cursor-pointer text-sm text-muted hover:text-ink">
+                Kapat ✕
+              </button>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {r.view && <img src={r.view} alt={r.title ?? "referans"} className="max-h-[45vh] w-full rounded-lg bg-[#f2f3f5] object-contain" />}
+            <span className={"w-fit rounded px-2 py-0.5 text-xs font-semibold " + ip.c}>{ip.t}</span>
+            {r.analysis && (
+              <>
+                <p className="text-sm text-muted">{r.analysis.summary_tr}</p>
+                {r.ip !== "ok" && <p className="text-sm font-semibold">{r.analysis.ip_reason_tr}</p>}
+                <ul className="flex flex-col gap-1.5 text-sm">
+                  {VARIANTS.map((v) => {
+                    const c = r.analysis!.concepts.find((x) => x.variant === v.key);
+                    return (
+                      <li key={v.key} className="flex items-start justify-between gap-2 rounded-lg bg-[#f7f8fa] p-2">
+                        <span>
+                          <strong>{v.label}:</strong> {c?.concept_tr ?? "—"}
+                        </span>
+                        {canMake && (
+                          <button
+                            type="button"
+                            disabled={!!busy}
+                            onClick={() => (setOpen(false), make(v.key))}
+                            className="h-8 shrink-0 cursor-pointer rounded-md bg-ink px-3 text-xs font-semibold text-white disabled:opacity-50"
+                          >
+                            Üret
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
+            )}
+            {canMake && (
+              <button type="button" disabled={!!busy} onClick={() => (setOpen(false), make())} className="h-10 cursor-pointer rounded-lg bg-accent text-sm font-semibold text-white disabled:opacity-60">
+                ✨ 3 benzer üret
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
