@@ -272,10 +272,12 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     .replace(/\b(graphic )?(sweatshirt|hoodie|crewneck)s?\b/gi, "Tee")
     .slice(0, 140);
   const wc = title.split(/\s+/).filter(Boolean).length;
-  if (title && (wc < 12 || wc > 15 || repeatedWords(title).length)) {
+  const lead = (t: string) => t.toLowerCase().split(/[ ,]+/).slice(0, 3).join(" ");
+  const leadTaken = (t: string) => opts.usedLeads.includes(lead(t));
+  if (title && (wc < 12 || wc > 15 || repeatedWords(title).length || leadTaken(title))) {
     // Kelime sayısı tutmadıysa bir kez düzelttir
     const fix = await askJson<{ title: string }>({
-      system: `Rewrite this Etsy title to EXACTLY 13 or 14 words (max 140 characters), keeping the same keywords and order as much as possible, "Comfort Colors" within the first 6 words, commas only. No word may appear twice (except and/for/the): replace a repeated word with a different searched phrase. Return only the title.`,
+      system: `Rewrite this Etsy title to EXACTLY 13 or 14 words (max 140 characters), keeping the same keywords and order as much as possible, "Comfort Colors" within the first 6 words, commas only. No word may appear twice (except and/for/the): replace a repeated word with a different searched phrase. The title must NOT start with any of these openings (reorder phrases so it starts differently, e.g. with the design's own theme words or with "Comfort Colors"): ${JSON.stringify(opts.usedLeads.slice(0, 40))}. Return only the title.`,
       user: title,
       schemaName: "title",
       schema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" } } },
@@ -283,7 +285,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     }).catch(() => null);
     const t2 = cleanText(fix?.title ?? "");
     const wc2 = t2.split(/\s+/).filter(Boolean).length;
-    if (t2 && wc2 >= 12 && wc2 <= 15 && repeatedWords(t2).length <= repeatedWords(title).length) title = t2.slice(0, 140);
+    if (t2 && wc2 >= 12 && wc2 <= 15 && repeatedWords(t2).length <= repeatedWords(title).length && (!leadTaken(t2) || leadTaken(title))) title = t2.slice(0, 140);
     else if (wc < 12 || wc > 15) notes.push(`Başlık ${wc} kelime oldu; 13-14 olmalı, "Yeniden yaz" ile tekrar dene.`);
   }
   if (isBlocked(title, opts.custom)) {
@@ -319,4 +321,18 @@ No prices, no shipping promises, no brand/celebrity/movie names, never the phras
   }
   if (print && !/[.!]$/.test(print)) print += ".";
   return { title, tags, intro, print, notes };
+}
+
+
+/** 13 etikete ulaşmak için tasarımda gerçekten olan öğelerden yeni eRank aramaları önerir */
+export async function moreSeeds(concept: string, words: string[], known: string[], custom: IpTerm[]): Promise<string[]> {
+  const r = await askJson<{ seeds: string[] }>({
+    system:
+      "You help find Etsy tags for a Comfort Colors t-shirt design. Suggest 5 NEW short Etsy search phrases (2-3 words, lowercase English) that US shoppers type and that are TRUE for this design: built from what is actually drawn or written on it (objects, animals, season, mood, text theme) plus 'shirt' or 'tee'. Do not repeat or rephrase the known phrases. Never use brand, celebrity, movie, character names or trademarks.",
+    user: JSON.stringify({ design_brief: concept, design_words: words, known }),
+    schemaName: "more",
+    schema: { type: "object", additionalProperties: false, required: ["seeds"], properties: { seeds: { type: "array", items: { type: "string" } } } },
+    timeoutMs: 45000,
+  }).catch(() => null);
+  return [...new Set((r?.seeds ?? []).map(normKw))].filter((x) => x.split(" ").length >= 2 && x.length <= 40 && !isBlocked(x, custom) && !known.includes(x)).slice(0, 5);
 }

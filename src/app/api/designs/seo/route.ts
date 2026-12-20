@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { loadIpTerms } from "@/lib/trend-data";
 import { PRODUCTS, type ProductType } from "@/lib/products";
 import { AiError } from "@/lib/openai";
-import { DEFAULT_TEMPLATE, MATERIALS, isBlocked, normKw, seedKeywords, writeSeo, type BankRow, type SeoResult } from "@/lib/seo";
+import { DEFAULT_TEMPLATE, MATERIALS, isBlocked, moreSeeds, normKw, seedKeywords, writeSeo, type BankRow, type SeoResult } from "@/lib/seo";
 
 export const maxDuration = 180;
 
@@ -132,9 +132,17 @@ export async function POST(req: NextRequest) {
         .filter((x) => x.split(" ").length >= 2 && !isBlocked(x, custom) && !seeds.includes(x) && !extraPrev.includes(x));
       const { data: had } = await supabase.from("keyword_seeds").select("seed").in("seed", cand);
       const hadSet = new Set((had ?? []).map((h) => h.seed as string));
-      const fresh = cand.filter((x) => !hadSet.has(x)).slice(0, 3);
+      let fresh = cand.filter((x) => !hadSet.has(x)).slice(0, 3);
+      // Hazır adaylar bittiyse: tasarımdaki öğelerden yapay zekâya yeni aramalar önerttir (en fazla 16 ek arama)
+      if (!fresh.length && extraPrev.length < 16) {
+        const more = await moreSeeds(d.concept as string, words, [...seeds, ...extraPrev, ...cand], custom);
+        const { data: had2 } = more.length ? await supabase.from("keyword_seeds").select("seed").in("seed", more) : { data: [] };
+        const had2Set = new Set((had2 ?? []).map((h) => h.seed as string));
+        fresh = more.filter((x) => !had2Set.has(x)).slice(0, 4);
+        for (const x of more) if (had2Set.has(x)) hadSet.add(x), cand.push(x);
+      }
       // daha önce aranmış ama havuza girmemiş olanlar da eklenir
-      extraSeeds = [...new Set([...extraPrev, ...cand.filter((x) => hadSet.has(x)), ...fresh])].slice(0, 8);
+      extraSeeds = [...new Set([...extraPrev, ...cand.filter((x) => hadSet.has(x)), ...fresh])].slice(0, 20);
       if (fresh.length) {
         await supabase.from("keyword_seeds").upsert(
           fresh.map((seed) => ({ seed, design_id: d.id, status: "pending" })),
