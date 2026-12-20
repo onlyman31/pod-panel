@@ -219,7 +219,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   );
   const trueForDesign = (k: string) => {
     const ws = k.split(" ").filter((w) => !GENERIC.has(w) && !LOOSE.has(w));
-    if (!ws.length) return PRODUCT_TAG.test(k);
+    if (!ws.length) return PRODUCT_TAG.test(k) && !/\b(mom|moms|dad|dads|men|mens|women|womens|him|her|kids|boy|girl|grandma|grandpa)\b/.test(k);
     return ws.every((w) => subject.has(w.replace(/s$/, "")));
   };
   const byKw = new Map(tagPool.map((x) => [x.keyword, x]));
