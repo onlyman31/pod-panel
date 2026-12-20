@@ -310,7 +310,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
               )}
             </div>
           )}
-          {!missing.seo && <SeoButton key={seoNow?.title ?? "seo"} designId={d.id} initial={seoNow} />}
+          {!missing.seo && <SeoButton key={seoNow?.title ?? "seo"} designId={d.id} initial={seoNow} images={d.mockups.length} />}
           {!missing.prep && (
             <button type="button" onClick={() => setCompare(true)} className="text-left text-[10px] text-muted hover:text-ink">
               🖨 Baskı dosyası: {d.printStatus === "ready" ? <b className="text-ok">keskin ✓</b> : <span>geçici · sipariş gelince Upscayl ile keskinleşir</span>} · dosyalar ↗

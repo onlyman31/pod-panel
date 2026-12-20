@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import type { SeoResult } from "@/lib/seo";
+import { MATERIALS, seoScore, type SeoResult } from "@/lib/seo";
 
 const fmt = (n: number) => n.toLocaleString("tr-TR");
 
 /** Tasarım kartındaki "✍️ SEO" düğmesi ve penceresi */
-export function SeoButton({ designId, initial }: { designId: string; initial: SeoResult | null }) {
+export function SeoButton({ designId, initial, images = 0 }: { designId: string; initial: SeoResult | null; images?: number }) {
   const [seo, setSeo] = useState<SeoResult | null>(initial);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -84,6 +84,35 @@ export function SeoButton({ designId, initial }: { designId: string; initial: Se
 
             {!busy && seo?.status === "ready" && (
               <>
+                {(() => {
+                  const sc = seoScore(seo, images);
+                  const color = sc.score >= 85 ? "#1f9d55" : sc.score >= 65 ? "#d97706" : "#c53030";
+                  return (
+                    <section className="flex flex-col gap-2 rounded-xl border border-line p-3">
+                      <div className="flex items-baseline justify-between">
+                        <h3 className="text-sm font-bold">📈 SEO Skoru</h3>
+                        <span className="text-2xl font-bold" style={{ color }}>
+                          {sc.score}
+                          <span className="text-sm font-normal text-muted">/100</span>
+                        </span>
+                      </div>
+                      <div className="h-2 overflow-hidden rounded-full bg-[#eef0f3]">
+                        <div className="h-full rounded-full" style={{ width: `${sc.score}%`, background: color }} />
+                      </div>
+                      <ul className="flex flex-col gap-1 text-xs">
+                        {sc.checks.map((c) => (
+                          <li key={c.label} className="flex justify-between gap-2">
+                            <span>
+                              {c.state === "ok" ? "✅" : c.state === "warn" ? "⚠️" : "❌"} {c.label}
+                            </span>
+                            <span className="text-muted">{c.info}</span>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="text-[10px] text-muted">Fiyat Etsy&apos;de girilir. Görseller: panelde yapılan mockup sayısı (Etsy en fazla 20 görsel alır).</p>
+                    </section>
+                  );
+                })()}
                 <section className="flex flex-col gap-1">
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-bold">Başlık ({seo.title?.split(" ").length ?? 0} kelime · {seo.title?.length ?? 0} karakter)</h3>
@@ -120,6 +149,20 @@ export function SeoButton({ designId, initial }: { designId: string; initial: Se
                   <pre className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-[#f7f8fa] p-2 font-sans text-sm">{seo.description}</pre>
                 </section>
 
+                <section className="flex flex-col gap-1">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-bold">Malzemeler (Etsy &quot;Materials&quot; alanı)</h3>
+                    <button type="button" onClick={() => copy("mat", (seo.materials ?? MATERIALS).join(", "))} className="cursor-pointer text-xs font-semibold text-accent">
+                      {copied === "mat" ? "Kopyalandı ✓" : "Kopyala"}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(seo.materials ?? MATERIALS).map((m) => (
+                      <span key={m} className="rounded-full border border-line-strong bg-white px-2.5 py-1 text-xs">{m}</span>
+                    ))}
+                  </div>
+                </section>
+
                 {!!seo.notes?.length && (
                   <ul className="list-inside list-disc text-xs text-muted">
                     {seo.notes.map((n) => (
@@ -154,7 +197,7 @@ export function SeoButton({ designId, initial }: { designId: string; initial: Se
             </div>
             {tpl !== null && (
               <div className="flex flex-col gap-2">
-                <p className="text-xs text-muted">Her ilanda aynı kalan bölümler. {"{INTRO}"} yazan yere tasarıma özel giriş cümleleri gelir.</p>
+                <p className="text-xs text-muted">Her ilanda aynı kalan bölümler. {"{INTRO}"} yazan yere tasarıma özel giriş cümleleri (etiketler doğal cümlelerle), {"{PRINT}"} yazan yere baskı tarzı gelir.</p>
                 <textarea value={tpl} onChange={(e) => (setTpl(e.target.value), setTplSaved(false))} rows={12} className="rounded-lg border border-line-strong p-2 font-mono text-xs" />
                 <button
                   type="button"

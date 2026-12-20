@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { loadIpTerms } from "@/lib/trend-data";
 import { PRODUCTS, type ProductType } from "@/lib/products";
 import { AiError } from "@/lib/openai";
-import { DEFAULT_TEMPLATE, isBlocked, normKw, seedKeywords, writeSeo, type BankRow, type SeoResult } from "@/lib/seo";
+import { DEFAULT_TEMPLATE, MATERIALS, isBlocked, normKw, seedKeywords, writeSeo, type BankRow, type SeoResult } from "@/lib/seo";
 
 export const maxDuration = 180;
 
@@ -94,7 +94,8 @@ export async function POST(req: NextRequest) {
     const w = await writeSeo({ concept: d.concept as string, productLabel: product, pool, words, seeds, usedLeads, custom });
     const { data: set } = await supabase.from("seo_settings").select("description_template").maybeSingle();
     const tpl = (set?.description_template as string | undefined)?.trim() || DEFAULT_TEMPLATE;
-    const description = tpl.includes("{INTRO}") ? tpl.replace("{INTRO}", w.intro) : `${w.intro}\n\n${tpl}`;
+    let description = tpl.includes("{INTRO}") ? tpl.replace("{INTRO}", w.intro) : `${w.intro}\n\n${tpl}`;
+    description = description.replace("{PRINT}", w.print || "a full-color print.");
     // 13'e ulaşmadıysa: eRank'te ek aramalar (tasarım kelimesi + shirt, ürün aramaları) kuyruğa konur; gelince kendiliğinden tamamlanır
     let extraSeeds = extraPrev;
     let partial = false;
@@ -123,7 +124,7 @@ export async function POST(req: NextRequest) {
         partial = true;
       }
     }
-    return save({ status: "ready", seeds, words, title: w.title, tags: w.tags, intro: w.intro, description, notes: w.notes, pool: pool.length, extraSeeds, partial, generatedAt: new Date().toISOString() });
+    return save({ status: "ready", seeds, words, title: w.title, tags: w.tags, intro: w.intro, print: w.print, materials: MATERIALS, description, notes: w.notes, pool: pool.length, extraSeeds, partial, generatedAt: new Date().toISOString() });
   } catch (e) {
     const msg = e instanceof AiError ? e.message : "SEO yazılamadı, tekrar dene.";
     return NextResponse.json({ ok: false, error: msg });
