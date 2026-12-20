@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
 
     // Daha önce 13'e tamamlamak için eklenen ek aramalar da havuza girer
     const extraPrev = !body?.fresh ? (prev?.extraSeeds ?? []) : [];
-    if (prev?.partial && extraPrev.length && !body?.fresh) {
+    if (prev?.partial && extraPrev.length && !body?.fresh && (prev.tags?.length ?? 0) >= 13) {
       const { data: ex } = await supabase.from("keyword_seeds").select("seed, status").in("seed", extraPrev);
       if ((ex ?? []).some((x) => x.status === "pending")) return NextResponse.json({ ok: true, seo: prev });
     }

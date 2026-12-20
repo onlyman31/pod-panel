@@ -274,10 +274,10 @@ export function DesignTile({ d }: { d: DesignItem }) {
                 t:
                   seoNow?.status === "waiting"
                     ? "SEO · eRank'te kelimeler toplanıyor…"
-                    : seoNow?.partial
+                    : seoNow?.partial && (seoNow.tags?.length ?? 0) < 13
                       ? `SEO · ${seoNow.tags?.length ?? 0}/13 etiket, eksikler eRank'te aranıyor…`
                       : "Başlık · etiket · açıklama",
-                done: !missing.seo && !seoNow?.partial,
+                done: !missing.seo && (!seoNow?.partial || (seoNow.tags?.length ?? 0) >= 13),
               },
             ].map((st) => (
               <li key={st.k} className={"flex items-center gap-1.5 " + (st.done ? "text-ok" : flow === st.k ? "font-semibold text-ink" : "text-muted")}>
@@ -287,7 +287,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
               </li>
             ))}
           </ol>
-          {!missing.prep && !missing.mock && !missing.seo && !seoNow?.partial && d.mockups.length > 0 ? (
+          {!missing.prep && !missing.mock && !missing.seo && (!seoNow?.partial || (seoNow.tags?.length ?? 0) >= 13) && d.mockups.length > 0 ? (
             <span className="rounded bg-ok-bg px-2 py-1 text-center text-[11px] font-bold text-ok">✅ Listelemeye hazır</span>
           ) : (
             !flow && (missing.prep || missing.mock || missing.seo) && (
