@@ -19,6 +19,8 @@ export type DesignItem = {
   hasTemplates: boolean;
   /** her ilana eklenen sabit görsel (chart) sayısı */
   charts: number;
+  /** aynı ilanın koyu/açık tişört renk sürümleri */
+  colorVersions: { id: string; kind: "dark" | "light"; view: string | null }[];
   /** bu ürün için açık şablon sayısı (eksik mockup tespiti) */
   tplCount: number;
   size: string;
@@ -238,7 +240,23 @@ export function DesignTile({ d }: { d: DesignItem }) {
           {d.darkOf ? "🌙 Koyu tişört sürümü" : VARIANT_TR[d.variant ?? ""] ?? d.variant}
         </span>
       )}
-      {d.hasDark && <span className="w-fit rounded bg-[#2b2f36] px-1.5 py-0.5 text-[10px] font-semibold text-white">🌙 Koyu sürümü var</span>}
+      {d.colorVersions.length > 0 && (
+        <div className="flex flex-col gap-1 rounded-md border border-line bg-[#fafbfc] p-1.5">
+          {d.colorVersions.map((c) => (
+            <div key={c.id} className="flex items-center gap-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {c.view && <img src={c.view} alt="" className={"h-10 w-8 rounded object-contain " + (c.kind === "dark" ? "bg-[#3a3a3a]" : "bg-[#f3ecdf]")} />}
+              <span className="flex-1 text-[10px] leading-tight">
+                {c.kind === "light" ? "☀️ Açık tişört sürümü · Ivory/White mockuplarında kullanılır" : "🌙 Koyu tişört sürümü · Pepper/Espresso mockuplarında kullanılır"}
+              </span>
+              <button type="button" title="Renk sürümünü kaldır" disabled={pending} onClick={() => start(() => deleteDesign(c.id))} className="cursor-pointer text-xs text-muted hover:text-warn">
+                ✕
+              </button>
+            </div>
+          ))}
+          <span className="text-[10px] text-muted">Aynı ilanın parçası; ayrıca saklanmaz.</span>
+        </div>
+      )}
       <p className="line-clamp-2 text-xs" title={d.concept}>
         {d.concept}
       </p>

@@ -21,15 +21,34 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
   const supabase = await createClient();
   let qb = supabase
     .from("designs")
-    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report, seo, variant, dark_of, ref_id")
+    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report, seo, variant, dark_of, ref_id, parent_id")
     .order("created_at", { ascending: false })
     .limit(240);
   if (cardId) qb = qb.eq("card_id", cardId);
   if (onlySaved) qb = qb.eq("saved", true);
   if (refOnly) qb = qb.not("ref_id", "is", null);
   const { data } = await qb;
-  const rows = data ?? [];
-  const darkParents = new Set(rows.filter((r) => r.dark_of).map((r) => r.dark_of as string));
+  // Renk sürümleri (koyu/açık tişört) ayrı kart değil: ana tasarımın kartına bağlanır (aynı ilan)
+  const isColorVersion = (r: { dark_of?: unknown; variant?: unknown; parent_id?: unknown }) => !!r.dark_of || (r.variant === "light" && !!r.parent_id);
+  const rows = (data ?? []).filter((r) => !isColorVersion(r));
+  const parentIds = rows.map((r) => r.id as string);
+  const { data: colorRows } = parentIds.length
+    ? await supabase
+        .from("designs")
+        .select("id, parent_id, dark_of, variant, storage_path, status")
+        .or(`dark_of.in.(${parentIds.join(",")}),and(variant.eq.light,parent_id.in.(${parentIds.join(",")}))`)
+        .eq("status", "ok")
+    : { data: [] };
+  const colorPaths = (colorRows ?? []).map((c) => c.storage_path as string).filter(Boolean);
+  const { data: colorSigned } = colorPaths.length ? await supabase.storage.from("designs").createSignedUrls(colorPaths, 3600) : { data: [] };
+  const colorView = new Map((colorSigned ?? []).map((x) => [x.path, x.signedUrl]));
+  const colorMap = new Map<string, { id: string; kind: "dark" | "light"; view: string | null }[]>();
+  for (const c of colorRows ?? []) {
+    const pid = (c.dark_of ?? c.parent_id) as string;
+    const list = colorMap.get(pid) ?? [];
+    list.push({ id: c.id as string, kind: c.dark_of ? "dark" : "light", view: colorView.get(c.storage_path as string) ?? null });
+    colorMap.set(pid, list);
+  }
 
   const paths = [
     ...rows.filter((r) => r.status === "ok" && r.storage_path).map((r) => r.storage_path as string),
@@ -97,10 +116,11 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
       report: (r.prep_report ?? {}) as DesignItem["report"],
       createdAt: r.created_at,
       mockups: mockMap.get(r.id) ?? [],
+      colorVersions: colorMap.get(r.id as string) ?? [],
       seo: (r.seo ?? null) as DesignItem["seo"],
       variant: (r.variant as string | null) ?? null,
       darkOf: (r.dark_of as string | null) ?? null,
-      hasDark: darkParents.has(r.id),
+      hasDark: (colorMap.get(r.id as string) ?? []).some((c) => c.kind === "dark"),
     });
     groups.set(key, g);
   }
