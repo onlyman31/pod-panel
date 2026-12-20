@@ -174,24 +174,35 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   if (tpl.base.return_policy_id) form.return_policy_id = String(tpl.base.return_policy_id);
   if (tpl.base.production_partner_ids.length) form.production_partner_ids = tpl.base.production_partner_ids.join(",");
   if (seo.materials?.length) form.materials = seo.materials.slice(0, 13).join(",");
-  if (personal) {
-    form.is_personalizable = "true";
-    form.personalization_is_required = "true";
-    form.personalization_char_count_max = "256";
-    form.personalization_instructions = PERSONAL_NOTE[personal];
-  }
-  let listing: { listing_id: number };
-  try {
-    listing = await etsyFetch<{ listing_id: number }>(`/shops/${shop}/listings`, { method: "POST", form });
-  } catch (e) {
-    if (!personal) throw e;
-    // kişiselleştirme alanları reddedilirse onlarsız aç, not düş
-    for (const k of ["is_personalizable", "personalization_is_required", "personalization_char_count_max", "personalization_instructions"]) delete form[k];
-    listing = await etsyFetch<{ listing_id: number }>(`/shops/${shop}/listings`, { method: "POST", form });
-    notes.push("Kişiselleştirme kutusu API ile açılamadı; Etsy'de taslakta 'Personalization'ı aç.");
-  }
+  const listing = await etsyFetch<{ listing_id: number }>(`/shops/${shop}/listings`, { method: "POST", form });
   const lid = listing.listing_id;
   await setState({ listingId: lid, cover: cover?.template_name });
+
+  // kişiselleştirme: fotoğraf yükleme sorusu (Etsy'nin yeni çoklu soru yapısı); olmazsa tek metin kutusu
+  if (personal) {
+    await setState({ step: "Kişiselleştirme" });
+    const multi =
+      personal === "photo"
+        ? [
+            { question_text: "Your photo", instructions: "Upload the photo you want printed. A clear, well-lit photo works best.", question_type: "unlabeled_upload", required: true, max_allowed_files: 1 },
+            { question_text: "Notes (optional)", instructions: "Names, date or anything we should know.", question_type: "text_input", required: false, max_allowed_characters: 256 },
+          ]
+        : [{ question_text: "Personalization", instructions: PERSONAL_NOTE.text, question_type: "text_input", required: true, max_allowed_characters: 256 }];
+    try {
+      await etsyFetch(`/shops/${shop}/listings/${lid}/personalization?supports_multiple_personalization_questions=true`, { method: "POST", json: { personalization_questions: multi } });
+    } catch {
+      try {
+        await etsyFetch(`/shops/${shop}/listings/${lid}/personalization`, {
+          method: "POST",
+          json: { personalization_questions: [{ question_text: "Personalization", instructions: PERSONAL_NOTE[personal], question_type: "text_input", required: true, max_allowed_characters: 256 }] },
+        });
+        if (personal === "photo") notes.push("Fotoğraf yükleme sorusu açılamadı; müşteri fotoğrafı mesajla gönderecek (kişiselleştirme kutusu açık).");
+      } catch (e) {
+        notes.push(`Kişiselleştirme açılamadı (${e instanceof Error ? e.message : "hata"}); Etsy'de taslakta Personalization'ı aç.`);
+      }
+    }
+    await sleep(GAP);
+  }
 
   // 2) mockuplar (kapak önce)
   let rank = 1;
