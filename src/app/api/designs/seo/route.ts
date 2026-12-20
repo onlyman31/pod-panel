@@ -76,13 +76,28 @@ export async function POST(req: NextRequest) {
       .gte("avg_searches", 20)
       .order("avg_searches", { ascending: false })
       .limit(60);
+    // Bankadaki (başka tasarımlar için aranmış) ama bu tasarımın konusunu içeren doğrulanmış kelimeler de havuza girer
+    const SKIP = new Set(["shirt", "shirts", "tee", "tees", "tshirt", "funny", "cute", "vintage", "retro", "graphic", "comfort", "colors", "gift", "gifts", "design", "lover", "style", "cozy"]);
+    const tokens = [...new Set([...words.flatMap((x) => x.split(" ")), ...seeds.flatMap((x) => x.split(" "))])]
+      .map((x) => x.replace(/[^a-z0-9]/g, ""))
+      .filter((x) => x.length >= 4 && !SKIP.has(x))
+      .slice(0, 12);
+    const { data: related } = tokens.length
+      ? await supabase
+          .from("keyword_bank")
+          .select("keyword, avg_searches, competition, chars, trend")
+          .or(tokens.map((t) => `keyword.ilike.%${t}%`).join(","))
+          .order("avg_searches", { ascending: false })
+          .limit(3000)
+      : { data: [] };
+
     // Sezonluk kelimeler: eRank'in 12 aylık trendindeki zirve ay da sayılır (Groundhog Day ocak-şubatta aranır)
     const eff = (r: BankRow & { trend?: { value: number }[] | null }) => {
       const peak = Math.max(0, ...((r.trend ?? []).map((t) => Number(t.value) || 0)));
       return peak > r.avg_searches ? { ...r, avg_searches: peak, peak: true } : r;
     };
     const seen = new Set<string>();
-    const pool = [...((bank ?? []) as BankRow[]).map(eff), ...((prodRows ?? []) as BankRow[])]
+    const pool = [...((bank ?? []) as BankRow[]).map(eff), ...((related ?? []) as BankRow[]).map(eff), ...((prodRows ?? []) as BankRow[])]
       .filter((r) => r.avg_searches >= 20)
       .filter((r) => !seen.has(r.keyword) && !!seen.add(r.keyword));
     if (pool.length < 5) return save({ status: "error", seeds, words, pool: pool.length, error: "eRank'te bu konu için yeterli aranan kelime çıkmadı. 'Yeni kelimelerle yeniden' dene." });

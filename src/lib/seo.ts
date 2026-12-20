@@ -236,6 +236,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     const isBroad = !specSet.has(row.keyword);
     if (isBroad && broadUsed >= 3) continue;
     if (NOT_THIS_PRODUCT.test(row.keyword) || (isBroad && !PRODUCT_TAG.test(row.keyword))) continue;
+    if (PRODUCT_TAG.test(row.keyword) && tags.filter((t) => PRODUCT_TAG.test(t.k)).length >= 3) continue;
     if (!trueForDesign(row.keyword)) {
       notes.push(`"${row.keyword}" tasarımda olmayan bir şeyi anlattığı için çıkarıldı`);
       continue;
@@ -265,7 +266,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   const strong = scored.filter((x) => trueForDesign(x.r.keyword) && tagOk(x.r)).sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r)).map((x) => x.r);
   for (const row of strong) if (!NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, false);
   // ürün etiketlerinden en fazla 2 (comfort colors shirt, comfort colors 1717 gibi)
-  for (const row of broad) if (broadUsed < 2 && PRODUCT_TAG.test(row.keyword) && !NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, true);
+  for (const row of broad) if (tags.filter((t) => PRODUCT_TAG.test(t.k)).length < 3 && PRODUCT_TAG.test(row.keyword) && !NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, true);
 
   let title = cleanText(r.title ?? "")
     .replace(/\b(graphic )?(sweatshirt|hoodie|crewneck)s?\b/gi, "Tee")
