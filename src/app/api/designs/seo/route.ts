@@ -64,11 +64,10 @@ export async function POST(req: NextRequest) {
     // 3) Doğrulanmış kelime havuzu
     const { data: bank } = await supabase
       .from("keyword_bank")
-      .select("keyword, avg_searches, competition, chars")
+      .select("keyword, avg_searches, competition, chars, trend")
       .in("seed", [...seeds, ...extraPrev])
-      .gte("avg_searches", 20)
       .order("avg_searches", { ascending: false })
-      .limit(2500);
+      .limit(5000);
     // Bankanın tamamındaki ürün etiketleri (comfort colors tee vb.) da aday: hepsi eRank'te doğrulanmış
     const { data: prodRows } = await supabase
       .from("keyword_bank")
@@ -77,8 +76,15 @@ export async function POST(req: NextRequest) {
       .gte("avg_searches", 20)
       .order("avg_searches", { ascending: false })
       .limit(60);
+    // Sezonluk kelimeler: eRank'in 12 aylık trendindeki zirve ay da sayılır (Groundhog Day ocak-şubatta aranır)
+    const eff = (r: BankRow & { trend?: { value: number }[] | null }) => {
+      const peak = Math.max(0, ...((r.trend ?? []).map((t) => Number(t.value) || 0)));
+      return peak > r.avg_searches ? { ...r, avg_searches: peak, peak: true } : r;
+    };
     const seen = new Set<string>();
-    const pool = [...((bank ?? []) as BankRow[]), ...((prodRows ?? []) as BankRow[])].filter((r) => !seen.has(r.keyword) && !!seen.add(r.keyword));
+    const pool = [...((bank ?? []) as BankRow[]).map(eff), ...((prodRows ?? []) as BankRow[])]
+      .filter((r) => r.avg_searches >= 20)
+      .filter((r) => !seen.has(r.keyword) && !!seen.add(r.keyword));
     if (pool.length < 5) return save({ status: "error", seeds, words, pool: pool.length, error: "eRank'te bu konu için yeterli aranan kelime çıkmadı. 'Yeni kelimelerle yeniden' dene." });
 
     // 4) Diğer tasarımların başlık girişleri (aynı kelimeyle başlamasın)

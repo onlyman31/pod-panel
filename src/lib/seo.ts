@@ -8,8 +8,8 @@ export const MAX_TAGS = 13;
 
 const EXTRA_BANNED = ["most likely to", "road trip", "bill murray", "back to the future", "punxsutawney phil"];
 
-export type BankRow = { keyword: string; avg_searches: number; competition: number | null; chars: number };
-export type SeoTag = { k: string; searches: number; competition: number | null };
+export type BankRow = { keyword: string; avg_searches: number; competition: number | null; chars: number; peak?: boolean };
+export type SeoTag = { k: string; searches: number; competition: number | null; peak?: boolean };
 export type SeoResult = {
   status: "ready" | "waiting" | "error";
   seeds: string[];
@@ -242,7 +242,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     }
     keys.add(key);
     if (isBroad) broadUsed++;
-    tags.push({ k: row.keyword, searches: row.avg_searches, competition: row.competition });
+    tags.push({ k: row.keyword, searches: row.avg_searches, competition: row.competition, peak: row.peak });
     if (tags.length >= MAX_TAGS) break;
   }
   // 13'e tamamla: yapay zekâ az seçtiyse, aynı doğrulanmış listeden en değerlileri sırayla eklenir
@@ -258,7 +258,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     if (keys.has(key)) return;
     keys.add(key);
     if (isBroad) broadUsed++;
-    tags.push({ k: row.keyword, searches: row.avg_searches, competition: row.competition });
+    tags.push({ k: row.keyword, searches: row.avg_searches, competition: row.competition, peak: row.peak });
   };
   // Doldurma SADECE tasarıma özel (ilgili) kelimelerden yapılır; genel kelimelerden sadece bu tişörtün ürün etiketleri
   // doldururken sadece tasarımda geçen kelimeyi içerenler (güçlü ilgi)
