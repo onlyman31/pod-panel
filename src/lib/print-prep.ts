@@ -205,6 +205,9 @@ export async function fitToPrint(input: Buffer): Promise<{ png: Buffer; scale: n
 
 export const CREAM: [number, number, number] = [243, 234, 215];
 export const DARK_SHIRTS = ["Pepper", "Espresso", "Black", "Navy", "Graphite"];
+/** Beyaz yazının kaybolduğu açık tişört renkleri */
+export const LIGHT_SHIRTS = ["Ivory", "White", "Butter", "Blossom", "Chalky Mint"];
+export const CHARCOAL: [number, number, number] = [42, 38, 35];
 
 function luminance100(r: number, g: number, b: number) {
   const lin = (c: number) => {
@@ -245,7 +248,20 @@ function dilate1(mask: Uint8Array, w: number, h: number, r: number): Uint8Array 
   return out;
 }
 
+/** Koyu tişört sürümü: siyah/koyu yazı ve çizgiler (saydam zemine değen) krem rengine çevrilir; tasarımın gerisi aynı kalır */
 export async function darkShirtVersion(input: Buffer): Promise<{ png: Buffer; recolored: number }> {
+  return recolorForShirt(input, "dark");
+}
+
+/** Açık tişört sürümü: beyaz/çok açık yazı ve çizgiler (saydam zemine değen) koyu renge çevrilir; fotoğraftaki beyazlara dokunulmaz */
+export async function lightShirtVersion(input: Buffer): Promise<{ png: Buffer; recolored: number }> {
+  return recolorForShirt(input, "light");
+}
+
+async function recolorForShirt(input: Buffer, mode: "dark" | "light"): Promise<{ png: Buffer; recolored: number }> {
+  const TO = mode === "dark" ? CREAM : CHARCOAL;
+  const isTarget = (r: number, g: number, b: number) =>
+    mode === "dark" ? luminance100(r, g, b) < 32 : luminance100(r, g, b) > 86 && Math.max(r, g, b) - Math.min(r, g, b) < 40;
   const meta = await sharp(input).metadata();
   const W = meta.width ?? 1;
   const H = meta.height ?? 1;
@@ -259,7 +275,7 @@ export async function darkShirtVersion(input: Buffer): Promise<{ png: Buffer; re
   for (let i = 0; i < n; i++) {
     const p = i * 4;
     if (data[p + 3] <= 128) continue;
-    if (luminance100(data[p], data[p + 1], data[p + 2]) < 32) dark[i] = 1;
+    if (isTarget(data[p], data[p + 1], data[p + 2])) dark[i] = 1;
     else light[i] = 1;
   }
   const lab = new Int32Array(n);
@@ -321,9 +337,9 @@ export async function darkShirtVersion(input: Buffer): Promise<{ png: Buffer; re
     const m = mask[i] / 255;
     if (!m) continue;
     const p = i * 4;
-    full[p] = Math.round(full[p] * (1 - m) + CREAM[0] * m);
-    full[p + 1] = Math.round(full[p + 1] * (1 - m) + CREAM[1] * m);
-    full[p + 2] = Math.round(full[p + 2] * (1 - m) + CREAM[2] * m);
+    full[p] = Math.round(full[p] * (1 - m) + TO[0] * m);
+    full[p + 1] = Math.round(full[p + 1] * (1 - m) + TO[1] * m);
+    full[p + 2] = Math.round(full[p + 2] * (1 - m) + TO[2] * m);
   }
   const png = await sharp(full, { raw: { width: W, height: H, channels: 4 } }).withMetadata({ density: PRINT_DPI }).png({ compressionLevel: 6 }).toBuffer();
   return { png, recolored };

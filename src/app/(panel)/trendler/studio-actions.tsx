@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-/** Tasarım kartındaki "✏️ Düzenle" ve "🌙 Koyu sürüm" düğmeleri */
+/** Tasarım kartındaki "✏️ Düzenle" ve "🎨 Renk sürümü" (koyu/açık tişörtte kaybolan yazıyı düzelten) düğmeleri */
 export function StudioActions({ id, isDarkVersion, hasDark, onDarkMade }: { id: string; isDarkVersion: boolean; hasDark: boolean; onDarkMade?: (newId: string) => void }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -20,12 +20,12 @@ export function StudioActions({ id, isDarkVersion, hasDark, onDarkMade }: { id: 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ designId: id, mode, instruction: text }),
       });
-      const r = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; id?: string } | null;
+      const r = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; id?: string; side?: string } | null;
       if (!r?.ok) setMsg(r?.error ?? "Olmadı, tekrar dene.");
       else {
         setText("");
         setOpen(false);
-        setMsg(mode === "dark" ? "Koyu sürüm yanına eklendi ✓" : "Yeni sürüm yanına eklendi ✓");
+        setMsg(mode === "dark" ? (r.side === "light" ? "Beyaz yazılar açık tişörtler için koyulaştırıldı, sürüm yanına eklendi ✓" : "Siyah yazılar koyu tişörtler için açıldı, sürüm yanına eklendi ✓") : "Yeni sürüm yanına eklendi ✓");
         router.refresh();
         if (mode === "dark" && r.id) onDarkMade?.(r.id);
       }
@@ -51,10 +51,10 @@ export function StudioActions({ id, isDarkVersion, hasDark, onDarkMade }: { id: 
             type="button"
             disabled={!!busy}
             onClick={() => run("dark")}
-            title="Koyu tişörtler (Pepper, Espresso…) için açık renkli sürüm"
+            title="Tasarımı aynı bırakır; koyu tişörtte kaybolan siyah yazıları açar, açık tişörtte (Ivory) kaybolan beyaz yazıları koyulaştırır"
             className="h-8 flex-1 cursor-pointer rounded-md border border-line-strong bg-[#2b2f36] text-xs font-semibold text-white hover:bg-black disabled:opacity-50"
           >
-            {busy === "dark" ? "Yapılıyor… (~1 dk)" : hasDark ? "🌙 Koyu sürümü yenile" : "🌙 Koyu sürüm"}
+            {busy === "dark" ? "Yapılıyor…" : "🎨 Renk sürümü"}
           </button>
         )}
       </div>

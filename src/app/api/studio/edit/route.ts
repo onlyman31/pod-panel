@@ -4,7 +4,7 @@ import { loadIpTerms } from "@/lib/trend-data";
 import { AiError, editImage } from "@/lib/openai";
 import { PRODUCTS, isProduct, type ProductType } from "@/lib/products";
 import { editPrompt } from "@/lib/studio";
-import { darkShirtVersion } from "@/lib/print-prep";
+import { darkShirtVersion, lightShirtVersion } from "@/lib/print-prep";
 
 export const maxDuration = 300;
 
@@ -36,13 +36,21 @@ export async function POST(req: NextRequest) {
   if (mode === "dark") {
     const { data: f0 } = await supabase.storage.from("designs").download(d.storage_path as string);
     if (!f0) return NextResponse.json({ ok: false, error: "Tasarım dosyası okunamadı." });
-    const dv = await darkShirtVersion(Buffer.from(await f0.arrayBuffer()));
+    const src0 = Buffer.from(await f0.arrayBuffer());
+    // Hangi tarafta kaybolan yazı var? Siyah yazı → koyu tişört sürümü; beyaz yazı → açık tişört sürümü
+    let side: "dark" | "light" = "dark";
+    let dv = await darkShirtVersion(src0);
+    if (!dv.recolored) {
+      dv = await lightShirtVersion(src0);
+      side = "light";
+    }
     if (!dv.recolored)
       return NextResponse.json({
         ok: false,
-        error: "Bu tasarımda koyu tişörtte kaybolacak siyah yazı/çizgi yok; koyu tişörtlerde olduğu gibi kullanılır, ayrı koyu sürüm gerekmez.",
+        error: "Bu tasarımda ne koyu ne açık tişörtte kaybolacak yazı/çizgi var; her renkte olduğu gibi kullanılır.",
       });
-    await supabase.from("designs").update({ dark_of: null }).eq("dark_of", d.id);
+    if (side === "dark") await supabase.from("designs").update({ dark_of: null }).eq("dark_of", d.id);
+    else await supabase.from("designs").delete().eq("parent_id", d.id).eq("variant", "light");
     const { data: drow, error: derr } = await supabase
       .from("designs")
       .insert({
@@ -50,16 +58,16 @@ export async function POST(req: NextRequest) {
         shop_id: d.shop_id,
         group_title: d.group_title,
         product_type: product,
-        concept: `🌙 Koyu tişört sürümü — ${d.concept}`.slice(0, 2000),
-        prompt: "koyu tişört: koyu yazı/çizgiler açık renge çevrildi (tasarım aynı)",
+        concept: (side === "dark" ? `🌙 Koyu tişört sürümü — ${d.concept}` : `☀️ Açık tişört sürümü — ${d.concept}`).slice(0, 2000),
+        prompt: side === "dark" ? "koyu tişört: siyah yazı/çizgiler krem rengine çevrildi (tasarım aynı)" : "açık tişört: beyaz yazı/çizgiler koyu renge çevrildi (tasarım aynı)",
         quality: d.quality,
         width: d.width ?? p.width,
         height: d.height ?? p.height,
         status: "pending",
         ref_id: d.ref_id,
         parent_id: d.id,
-        variant: "dark",
-        dark_of: d.id,
+        variant: side,
+        dark_of: side === "dark" ? d.id : null,
       })
       .select("id")
       .single();
@@ -71,7 +79,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: "Depoya yüklenemedi." });
     }
     await supabase.from("designs").update({ status: "ok", storage_path: dpath, model: "recolor" }).eq("id", drow.id);
-    return NextResponse.json({ ok: true, id: drow.id, recolored: dv.recolored });
+    return NextResponse.json({ ok: true, id: drow.id, side, recolored: dv.recolored });
   }
 
   const { data: row, error } = await supabase

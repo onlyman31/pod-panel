@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
-import { DARK_SHIRTS, cleanDesign, darkShirtVersion, fitToPrint } from "@/lib/print-prep";
+import { DARK_SHIRTS, LIGHT_SHIRTS, cleanDesign, darkShirtVersion, fitToPrint, lightShirtVersion } from "@/lib/print-prep";
 import { accessToken, createFolder, deleteFile, uploadFile } from "@/lib/drive-oauth";
 
 export const maxDuration = 300;
@@ -118,6 +118,43 @@ export async function POST(req: NextRequest) {
       if (!up2.error) darkUrl = (await supabase.storage.from("designs").createSignedUrl(p2, 900)).data?.signedUrl ?? null;
     }
   }
+  // Açık tişörtler (Ivory, White…) için: beyaz yazı/çizgiler koyu renge çevrilmiş sürüm (tasarım aynı)
+  let lightUrl: string | null = null;
+  if (tpls.some((t) => LIGHT_SHIRTS.includes(t.color))) {
+    let lightBuf: Buffer | null = null;
+    const { data: lc } = await supabase
+      .from("designs")
+      .select("storage_path")
+      .eq("parent_id", d.id)
+      .eq("variant", "light")
+      .eq("status", "ok")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (lc?.storage_path) {
+      const { data: fl } = await supabase.storage.from("designs").download(lc.storage_path as string);
+      if (fl) {
+        try {
+          lightBuf = (await fitToPrint((await cleanDesign(Buffer.from(await fl.arrayBuffer()))).png)).png;
+        } catch {
+          lightBuf = null;
+        }
+      }
+    }
+    if (!lightBuf) {
+      const { data: f4 } = await supabase.storage.from("designs").download(d.print_path as string);
+      if (f4) {
+        const lv = await lightShirtVersion(Buffer.from(await f4.arrayBuffer()));
+        if (lv.recolored > 0) lightBuf = lv.png;
+      }
+    }
+    if (lightBuf) {
+      const small3 = await sharp(lightBuf).resize(2100, 2400, { kernel: "lanczos3" }).png({ compressionLevel: 6 }).toBuffer();
+      const p3 = `${uid}/${d.id}-mock-light.png`;
+      const up3 = await supabase.storage.from("designs").upload(p3, small3, { contentType: "image/png", upsert: true });
+      if (!up3.error) lightUrl = (await supabase.storage.from("designs").createSignedUrl(p3, 900)).data?.signedUrl ?? null;
+    }
+  }
   const { data: ds } = await supabase.storage.from("designs").createSignedUrl(mockPath, 900);
   const { data: ts } = await supabase.storage.from("mockups").createSignedUrls(tpls.map((t) => t.storage_path), 900);
   const tUrl = new Map((ts ?? []).map((x) => [x.path, x.signedUrl]));
@@ -181,7 +218,7 @@ export async function POST(req: NextRequest) {
       const res = await fetch(`${origin}/api/mockup`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-        body: JSON.stringify({ design_url: darkUrl && DARK_SHIRTS.includes(t.color) ? darkUrl : ds.signedUrl, template_url: url, cfg: wideCfg(t), quality: 90 }),
+        body: JSON.stringify({ design_url: darkUrl && DARK_SHIRTS.includes(t.color) ? darkUrl : lightUrl && LIGHT_SHIRTS.includes(t.color) ? lightUrl : ds.signedUrl, template_url: url, cfg: wideCfg(t), quality: 90 }),
         signal: AbortSignal.timeout(120000),
       });
       if (!res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/jpeg")) {

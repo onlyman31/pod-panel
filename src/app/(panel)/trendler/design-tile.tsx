@@ -66,7 +66,7 @@ const checker = {
   backgroundPosition: "0 0,0 8px,8px -8px,-8px 0",
 };
 
-const VARIANT_TR: Record<string, string> = { style: "Aynı stil · yeni tasarım", free: "Aynı ruh · serbest", fresh: "Yeni fikir", edit: "✏️ Düzenleme" };
+const VARIANT_TR: Record<string, string> = { style: "Aynı stil · yeni tasarım", free: "Aynı ruh · serbest", fresh: "Yeni fikir", edit: "✏️ Düzenleme", light: "☀️ Açık tişört sürümü", dark: "🌙 Koyu tişört sürümü" };
 
 export function DesignTile({ d }: { d: DesignItem }) {
   const [pending, start] = useTransition();
@@ -186,7 +186,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
   const toggleSave = () =>
     start(async () => {
       await setDesignSaved(d.id, !d.saved);
-      if (!d.saved && !d.darkOf && (missing.prep || missing.mock || missing.seo)) void runFlow(missing);
+      if (!d.saved && !d.darkOf && d.variant !== "light" && (missing.prep || missing.mock || missing.seo)) void runFlow(missing);
     });
 
   /** Koyu sürüm yapılınca: tasarım zaten hazırsa koyu dosyayı da hazırla ve mockupları yenile */
@@ -276,11 +276,11 @@ export function DesignTile({ d }: { d: DesignItem }) {
           </button>
         )}
       </div>
-      {d.status === "ok" && <StudioActions id={d.id} isDarkVersion={!!d.darkOf} hasDark={d.hasDark} onDarkMade={darkMade} />}
-      {d.status === "ok" && d.saved && d.darkOf && (
+      {d.status === "ok" && <StudioActions id={d.id} isDarkVersion={!!d.darkOf || d.variant === "light"} hasDark={d.hasDark} onDarkMade={darkMade} />}
+      {d.status === "ok" && d.saved && (d.darkOf || d.variant === "light") && (
         <p className="rounded-md bg-[#eef0f3] px-2 py-1.5 text-[10px] text-muted">Ana tasarımın koyu tişört mockup&apos;larında ve KOYU baskı dosyasında kullanılır. Ayrıca saklamana gerek yok.</p>
       )}
-      {d.status === "ok" && d.saved && !d.darkOf && (
+      {d.status === "ok" && d.saved && !d.darkOf && d.variant !== "light" && (
         <div className="flex flex-col gap-1.5 rounded-md border border-line bg-[#fafbfc] p-1.5">
           <ol className="flex flex-col gap-0.5 text-[11px]">
             {[
