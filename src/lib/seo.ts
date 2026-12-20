@@ -242,7 +242,12 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   };
   // Doldurma SADECE tasarıma özel (ilgili) kelimelerden yapılır; genel kelimelerden sadece bu tişörtün ürün etiketleri
   // doldururken sadece tasarımda geçen kelimeyi içerenler (güçlü ilgi)
-  const strong = scored.filter((x) => x.rel >= 2 && tagOk(x.r)).sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r)).map((x) => x.r);
+  // tasarımın konu kelimeleri: tasarım kelimeleri + tohumlardaki özel kelimeler (tek tek)
+  const subject = new Set(
+    [...opts.words.flatMap((w) => w.split(" ")), ...opts.seeds.flatMap((x) => x.split(" "))].filter((w) => w.length >= 4 && !GENERIC.has(w)),
+  );
+  const hasSubject = (k: string) => k.split(" ").some((w) => subject.has(w) || subject.has(w.replace(/s$/, "")));
+  const strong = scored.filter((x) => (x.rel >= 2 || hasSubject(x.r.keyword)) && tagOk(x.r)).sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r)).map((x) => x.r);
   for (const row of strong) if (!NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, false);
   // ürün etiketlerinden en fazla 2 (comfort colors shirt, comfort colors 1717 gibi)
   for (const row of broad) if (broadUsed < 2 && PRODUCT_TAG.test(row.keyword) && !NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, true);
@@ -277,7 +282,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   for (let attempt = 0; attempt < 2; attempt++) {
     const c = await askJson<{ intro: string; print: string }>({
       system: `You write the design-specific part of an Etsy description for a US shop selling Comfort Colors tees. Write in plain, friendly American English.
-INTRO: 2-4 sentences. Describe what is drawn/written on this design, then say it is printed on a soft garment-dyed Comfort Colors tee, and who it is a fun gift for. You MUST use at least ${need} of these exact tag phrases word-for-word (same words, same order) where they read naturally: ${JSON.stringify(tagList)}. Do not list them; weave them into sentences. Do not use any phrase that would be false for this design.
+INTRO: 2-4 sentences. Describe what is drawn/written on this design, then say it is printed on a soft garment-dyed Comfort Colors tee, and who it is a fun gift for. You MUST use at least ${need} of these exact tag phrases word-for-word (same words, same order; normal capitalization like "Comfort Colors" is fine) where they read naturally: ${JSON.stringify(tagList)}. Do not list them; weave them into sentences. Do not use any phrase that would be false for this design.
 PRINT: one short phrase describing the print style, e.g. "a full-color vintage-style print with soft, worn edges." (end with a period).
 No prices, no shipping promises, no brand/celebrity/movie names, never the phrases "Most Likely To" or "Road Trip".`,
       user: JSON.stringify({ design_brief: opts.concept, design_words: opts.words, title }),

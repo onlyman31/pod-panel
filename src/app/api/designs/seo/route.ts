@@ -101,6 +101,7 @@ export async function POST(req: NextRequest) {
     let partial = false;
     if (w.tags.length < 13) {
       const cand = [
+        ...seeds.flatMap((x) => x.split(" ")).filter((x) => x.length >= 5 && !["shirt", "shirts", "funny", "vintage", "retro", "graphic", "comfort", "colors"].includes(x)).slice(0, 2).map((x) => `${x} shirt`),
         ...words.filter((x) => x.length >= 4).slice(0, 4).map((x) => `${x} shirt`),
         "comfort colors tee",
         "comfort colors shirt",
