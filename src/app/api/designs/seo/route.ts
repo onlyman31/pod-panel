@@ -96,6 +96,9 @@ export async function POST(req: NextRequest) {
       const peak = Math.max(0, ...((r.trend ?? []).map((t) => Number(t.value) || 0)));
       return peak > r.avg_searches ? { ...r, avg_searches: peak, peak: true } : r;
     };
+    const allRows = [...((bank ?? []) as BankRow[]).map(eff), ...((related ?? []) as BankRow[]).map(eff)];
+    const lowSeen = new Set<string>();
+    const lowPool = allRows.filter((r) => r.avg_searches < 20 && r.avg_searches > 0 && !lowSeen.has(r.keyword) && !!lowSeen.add(r.keyword));
     const seen = new Set<string>();
     const pool = [...((bank ?? []) as BankRow[]).map(eff), ...((related ?? []) as BankRow[]).map(eff), ...((prodRows ?? []) as BankRow[])]
       .filter((r) => r.avg_searches >= 20)
@@ -112,7 +115,7 @@ export async function POST(req: NextRequest) {
       ),
     ];
 
-    const w = await writeSeo({ concept: d.concept as string, productLabel: product, pool, words, seeds, usedLeads, custom });
+    const w = await writeSeo({ concept: d.concept as string, productLabel: product, pool, lowPool, words, seeds, usedLeads, custom });
     const { data: set } = await supabase.from("seo_settings").select("description_template").maybeSingle();
     const tpl = (set?.description_template as string | undefined)?.trim() || DEFAULT_TEMPLATE;
     let description = tpl.includes("{INTRO}") ? tpl.replace("{INTRO}", w.intro) : `${w.intro}\n\n${tpl}`;

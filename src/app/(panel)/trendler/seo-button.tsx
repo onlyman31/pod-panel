@@ -134,7 +134,7 @@ export function SeoButton({ designId, initial, images = 0 }: { designId: string;
                   <div className="flex flex-wrap gap-1.5">
                     {(seo.tags ?? []).map((t) => (
                       <span key={t.k} className="rounded-full border border-line-strong bg-white px-2.5 py-1 text-xs">
-                        <strong>{t.k}</strong> <span className="text-muted">· {fmt(t.searches)}{t.peak ? " (sezon zirvesi)" : ""} / {t.competition != null ? fmt(t.competition) : "?"}</span>
+                        <strong>{t.k}</strong> <span className="text-muted">· {fmt(t.searches)}{t.peak ? " (sezon zirvesi)" : ""}{t.low ? " (az aranan)" : ""} / {t.competition != null ? fmt(t.competition) : "?"}</span>
                       </span>
                     ))}
                   </div>

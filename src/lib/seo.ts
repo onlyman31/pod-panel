@@ -9,7 +9,7 @@ export const MAX_TAGS = 13;
 const EXTRA_BANNED = ["most likely to", "road trip", "bill murray", "back to the future", "punxsutawney phil"];
 
 export type BankRow = { keyword: string; avg_searches: number; competition: number | null; chars: number; peak?: boolean };
-export type SeoTag = { k: string; searches: number; competition: number | null; peak?: boolean };
+export type SeoTag = { k: string; searches: number; competition: number | null; peak?: boolean; low?: boolean };
 export type SeoResult = {
   status: "ready" | "waiting" | "error";
   seeds: string[];
@@ -166,6 +166,8 @@ export async function writeSeo(opts: {
   concept: string;
   productLabel: string;
   pool: BankRow[];
+  /** 13'e tamamlamak için: tasarıma uyan ama ayda 20'den az aranan doğrulanmış kelimeler */
+  lowPool?: BankRow[];
   words: string[];
   seeds: string[];
   usedLeads: string[];
@@ -267,6 +269,18 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   for (const row of strong) if (!NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, false);
   // ürün etiketlerinden en fazla 2 (comfort colors shirt, comfort colors 1717 gibi)
   for (const row of broad) if (tags.filter((t) => PRODUCT_TAG.test(t.k)).length < 3 && PRODUCT_TAG.test(row.keyword) && !NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, true);
+  // Hâlâ 13 değilse: eRank'te olan, tasarıma uyan ama daha az aranan kelimelerle 13'e tamamla (13 zorunlu)
+  if (tags.length < MAX_TAGS) {
+    const low = (opts.lowPool ?? [])
+      .filter((r) => !isBlocked(r.keyword, opts.custom) && tagOk(r) && !NOT_THIS_PRODUCT.test(r.keyword) && trueForDesign(r.keyword))
+      .sort((a, b) => b.avg_searches - a.avg_searches);
+    for (const row of low) {
+      if (tags.length >= MAX_TAGS) break;
+      const before = tags.length;
+      addTag(row, false);
+      if (tags.length > before) tags[tags.length - 1].low = true;
+    }
+  }
 
   let title = cleanText(r.title ?? "")
     .replace(/\b(graphic )?(sweatshirt|hoodie|crewneck)s?\b/gi, "Tee")
@@ -294,6 +308,8 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   }
   if (title && !/comfort colors/i.test(title.split(" ").slice(0, 7).join(" "))) notes.push("Başlıkta 'Comfort Colors' başa yakın değil.");
   if (tags.length < MAX_TAGS) notes.push(`Şimdilik ${tags.length} doğrulanmış etiket var; eksikler için eRank'te ek arama yapılıyor.`);
+  const lowN = tags.filter((t) => t.low).length;
+  if (lowN) notes.push(`${lowN} etiket 13'e tamamlamak için eRank'te daha az aranan (ayda 20'den az) kelimelerden seçildi.`);
   // Açıklamanın tasarıma özel kısmı: son etiketlerden en az 7'si doğal cümlelerle geçmeli
   const tagList = tags.map((t) => t.k);
   const need = Math.min(7, tagList.length);
