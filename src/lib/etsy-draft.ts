@@ -185,9 +185,7 @@ export async function chooseSection(shop: number, seo: SeoResult, concept: strin
   if (!title) return { id: null, title: null, note: "Uygun bölüm bulunamadı; bölümsüz bırakıldı." };
   if (secs.length >= MAX_SECTIONS) return { id: null, title: null, note: `Bölüm yeri dolu (${secs.length}/${MAX_SECTIONS}); bölümsüz bırakıldı.` };
   try {
-    const fd = new FormData();
-    fd.append("title", title);
-    const created = await etsyFetch<Section>(`/shops/${shop}/sections`, { method: "POST", body: fd });
+    const created = await etsyFetch<Section>(`/shops/${shop}/sections`, { method: "POST", form: { title } });
     return { id: created.shop_section_id, title: created.title, note: `Yeni bölüm açıldı: ${created.title}` };
   } catch (e) {
     const scope = e instanceof EtsyError && (e.status === 403 || e.status === 401);
@@ -215,9 +213,7 @@ export async function fixDraft(designId: string) {
   const sec = await chooseSection(shop, d.seo as SeoResult, (d.concept as string) ?? "");
   if (sec.note) notes.push(sec.note);
   if (sec.id) {
-    const fd = new FormData();
-    fd.append("shop_section_id", String(sec.id));
-    await etsyFetch(`/shops/${shop}/listings/${st.listingId}`, { method: "PATCH", body: fd });
+    await etsyFetch(`/shops/${shop}/listings/${st.listingId}`, { method: "PATCH", form: { shop_section_id: String(sec.id) } });
   }
   const next = { ...st, sku, section: sec.title ?? undefined, notes: [...(st.notes ?? []), ...notes], at: new Date().toISOString() };
   await supabase.from("designs").update({ etsy: next }).eq("id", designId);
