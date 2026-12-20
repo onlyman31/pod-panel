@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { archiveRef, deleteRef } from "./actions";
@@ -54,7 +55,7 @@ export function RefCard({ r }: { r: RefItem }) {
       router.refresh();
     }
     setBusy("");
-    setMsg(fails.length ? fails.join(" · ") : "Tasarımlar sağda ✓");
+    setMsg(fails.length ? fails.join(" · ") : "done");
   };
 
   const ip = IP[r.ip] ?? IP.pending;
@@ -121,7 +122,13 @@ export function RefCard({ r }: { r: RefItem }) {
         </button>
       )}
       {busy && <p className="text-xs font-semibold">{busy}</p>}
-      {msg && <p className="text-xs">{msg}</p>}
+      {msg === "done" ? (
+        <Link href="/studyo?sekme=tasarim" className="text-xs font-semibold text-accent underline">
+          ✓ Tasarımlar hazır → Oluşturulan tasarımlar
+        </Link>
+      ) : (
+        msg && <p className="text-xs">{msg}</p>
+      )}
 
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setOpen(false)}>

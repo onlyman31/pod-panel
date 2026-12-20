@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/supabase/server";
 import { DesignsTab } from "../trendler/designs-tab";
@@ -6,6 +7,7 @@ import { RefCard, type RefItem } from "./ref-card";
 
 export default async function StudioPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
+  const tab = sp.sekme === "tasarim" ? "tasarim" : "ref";
   const me = await getAuth();
   const supabase = await createClient();
   const [{ data: refs }, { data: shops }] = await Promise.all([
@@ -35,16 +37,36 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
         </p>
       </header>
       {me && <RefAdd uid={me.id} shops={(shops ?? []).map((s) => ({ id: s.id as string, name: s.name as string }))} />}
-      <div className="grid items-start gap-5 lg:grid-cols-[300px_1fr]">
-        <section className="flex flex-col gap-3 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:pr-1">
-          <h2 className="font-display text-lg font-bold">Referanslar · {items.length}</h2>
-          {items.length ? items.map((r) => <RefCard key={r.id} r={r} />) : <p className="text-sm text-muted">Henüz referans yok. Yukarıdan ekle.</p>}
-        </section>
-        <section className="flex min-w-0 flex-col gap-3">
-          <h2 className="font-display text-lg font-bold">Oluşturulan tasarımlar</h2>
-          <DesignsTab cardId={null} onlySaved={sp.saklanan === "1"} refOnly hideFinalize base="/studyo" savedHref="/studyo?saklanan=1" />
-        </section>
-      </div>
+      <nav className="flex gap-1 border-b border-line">
+        {[
+          { k: "ref", t: `Referanslar · ${items.length}`, href: "/studyo" },
+          { k: "tasarim", t: "Oluşturulan tasarımlar", href: "/studyo?sekme=tasarim" },
+        ].map((x) => (
+          <Link
+            key={x.k}
+            href={x.href}
+            className={
+              "-mb-px rounded-t-lg border px-4 py-2 text-sm font-semibold " +
+              (tab === x.k ? "border-line border-b-[#f4f5f7] bg-[#f4f5f7] text-ink" : "border-transparent text-muted hover:text-ink")
+            }
+          >
+            {x.t}
+          </Link>
+        ))}
+      </nav>
+      {tab === "ref" ? (
+        items.length ? (
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
+            {items.map((r) => (
+              <RefCard key={r.id} r={r} />
+            ))}
+          </div>
+        ) : (
+          <p className="text-sm text-muted">Henüz referans yok. Yukarıdan ekle.</p>
+        )
+      ) : (
+        <DesignsTab cardId={null} onlySaved={sp.saklanan === "1"} refOnly hideFinalize base="/studyo?sekme=tasarim" savedHref="/studyo?sekme=tasarim&saklanan=1" />
+      )}
     </>
   );
 }
