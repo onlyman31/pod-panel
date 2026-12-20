@@ -119,11 +119,10 @@ export async function POST(req: NextRequest) {
           fresh.map((seed) => ({ seed, design_id: d.id, status: "pending" })),
           { onConflict: "owner_id,seed", ignoreDuplicates: true },
         );
-        partial = true;
-      } else if (extraSeeds.length > extraPrev.length) {
-        // Zaten aranmış ek kelimeler var: hemen bir kez daha yaz
-        partial = true;
       }
+      // ek aramalardan hâlâ eRank'te aranmayı bekleyen varsa: gelince tekrar yazılır
+      const { data: st2 } = await supabase.from("keyword_seeds").select("status").in("seed", extraSeeds);
+      partial = (st2 ?? []).some((x) => x.status === "pending") || extraSeeds.length > extraPrev.length;
     }
     return save({ status: "ready", seeds, words, title: w.title, tags: w.tags, intro: w.intro, print: w.print, materials: MATERIALS, description, notes: w.notes, pool: pool.length, extraSeeds, partial, generatedAt: new Date().toISOString() });
   } catch (e) {

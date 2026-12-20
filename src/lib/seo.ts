@@ -114,6 +114,11 @@ export async function seedKeywords(concept: string, productLabel: string, custom
   return { seeds: seeds.slice(0, 4), words };
 }
 
+/** Tasarımı anlatmayan, her ilana uyan kelimeler (etiket doğrulamasında serbest) */
+const LOOSE = new Set(
+  "aesthetic aesthetics cozy cute fun funny humor humorous vintage retro graphic gift gifts present idea ideas lover lovers fan fans season seasonal style lettering art artsy minimalist boho classic modern trendy cool unique novelty soft relaxed".split(" "),
+);
+
 /** Bu ürüne (Comfort Colors 1717 kısa kol tişört) ait olmayan etiketler */
 const NOT_THIS_PRODUCT = /\b(hoodie|hoodies|sweatshirt|sweatshirts|crewneck|1566|tank|tote|mug|onesie|bodysuit|hat|socks)\b/;
 /** Genel ama doğru ürün etiketleri */
@@ -204,6 +209,17 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     timeoutMs: 90000,
   });
 
+  // Sıkı doğrulama: etiketteki her özel kelime tasarımda olmalı (shirt, gift, vintage gibi genel kelimeler hariç)
+  const subject = new Set(
+    [...opts.words.flatMap((w) => w.split(" ")), ...opts.seeds.flatMap((x) => x.split(" "))]
+      .map((w) => w.replace(/s$/, ""))
+      .filter((w) => w.length >= 3 && !GENERIC.has(w) && !LOOSE.has(w)),
+  );
+  const trueForDesign = (k: string) => {
+    const ws = k.split(" ").filter((w) => !GENERIC.has(w) && !LOOSE.has(w));
+    if (!ws.length) return PRODUCT_TAG.test(k);
+    return ws.every((w) => subject.has(w.replace(/s$/, "")));
+  };
   const byKw = new Map(tagPool.map((x) => [x.keyword, x]));
   const specSet = new Set(specific.map((x) => x.keyword));
   const tags: SeoTag[] = [];
@@ -220,6 +236,10 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     const isBroad = !specSet.has(row.keyword);
     if (isBroad && broadUsed >= 3) continue;
     if (NOT_THIS_PRODUCT.test(row.keyword) || (isBroad && !PRODUCT_TAG.test(row.keyword))) continue;
+    if (!trueForDesign(row.keyword)) {
+      notes.push(`"${row.keyword}" tasarımda olmayan bir şeyi anlattığı için çıkarıldı`);
+      continue;
+    }
     keys.add(key);
     if (isBroad) broadUsed++;
     tags.push({ k: row.keyword, searches: row.avg_searches, competition: row.competition });
@@ -242,17 +262,14 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   };
   // Doldurma SADECE tasarıma özel (ilgili) kelimelerden yapılır; genel kelimelerden sadece bu tişörtün ürün etiketleri
   // doldururken sadece tasarımda geçen kelimeyi içerenler (güçlü ilgi)
-  // tasarımın konu kelimeleri: tasarım kelimeleri + tohumlardaki özel kelimeler (tek tek)
-  const subject = new Set(
-    [...opts.words.flatMap((w) => w.split(" ")), ...opts.seeds.flatMap((x) => x.split(" "))].filter((w) => w.length >= 4 && !GENERIC.has(w)),
-  );
-  const hasSubject = (k: string) => k.split(" ").some((w) => subject.has(w) || subject.has(w.replace(/s$/, "")));
-  const strong = scored.filter((x) => (x.rel >= 2 || hasSubject(x.r.keyword)) && tagOk(x.r)).sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r)).map((x) => x.r);
+  const strong = scored.filter((x) => trueForDesign(x.r.keyword) && tagOk(x.r)).sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r)).map((x) => x.r);
   for (const row of strong) if (!NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, false);
   // ürün etiketlerinden en fazla 2 (comfort colors shirt, comfort colors 1717 gibi)
   for (const row of broad) if (broadUsed < 2 && PRODUCT_TAG.test(row.keyword) && !NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, true);
 
-  let title = cleanText(r.title ?? "").slice(0, 140);
+  let title = cleanText(r.title ?? "")
+    .replace(/\b(graphic )?(sweatshirt|hoodie|crewneck)s?\b/gi, "Tee")
+    .slice(0, 140);
   const wc = title.split(/\s+/).filter(Boolean).length;
   if (title && (wc < 12 || wc > 15 || repeatedWords(title).length)) {
     // Kelime sayısı tutmadıysa bir kez düzelttir
