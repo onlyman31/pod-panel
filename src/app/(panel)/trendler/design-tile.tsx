@@ -21,6 +21,8 @@ export type DesignItem = {
   charts: number;
   /** aynı ilanın koyu/açık tişört renk sürümleri */
   colorVersions: { id: string; kind: "dark" | "light"; view: string | null }[];
+  /** referans görsel (stüdyodan üretildiyse), büyütünce yan yana gösterilir */
+  refView: string | null;
   /** bu ürün için açık şablon sayısı (eksik mockup tespiti) */
   tplCount: number;
   size: string;
@@ -480,9 +482,19 @@ export function DesignTile({ d }: { d: DesignItem }) {
         </div>
       )}
       {big && d.view && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6" onClick={() => setBig(false)}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={d.view} alt={d.concept} className="max-h-full max-w-full rounded-lg" style={checker} />
+        <div className="fixed inset-0 z-50 flex items-center justify-center gap-4 bg-black/70 p-6" onClick={() => setBig(false)}>
+          {d.refView && (
+            <figure className="flex h-full max-w-[48%] flex-col items-center justify-center gap-2">
+              <figcaption className="rounded bg-white/90 px-2 py-0.5 text-xs font-semibold">Referans</figcaption>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={d.refView} alt="referans" className="max-h-[calc(100%-2rem)] max-w-full rounded-lg bg-white object-contain" />
+            </figure>
+          )}
+          <figure className={"flex h-full flex-col items-center justify-center gap-2 " + (d.refView ? "max-w-[48%]" : "max-w-full")}>
+            {d.refView && <figcaption className="rounded bg-white/90 px-2 py-0.5 text-xs font-semibold">Oluşturulan tasarım</figcaption>}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={d.view} alt={d.concept} className={"max-w-full rounded-lg " + (d.refView ? "max-h-[calc(100%-2rem)]" : "max-h-full")} style={checker} />
+          </figure>
         </div>
       )}
     </li>

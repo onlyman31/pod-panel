@@ -42,6 +42,14 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
   const colorPaths = (colorRows ?? []).map((c) => c.storage_path as string).filter(Boolean);
   const { data: colorSigned } = colorPaths.length ? await supabase.storage.from("designs").createSignedUrls(colorPaths, 3600) : { data: [] };
   const colorView = new Map((colorSigned ?? []).map((x) => [x.path, x.signedUrl]));
+  // Referans görselleri (büyütünce yan yana)
+  const refIds = [...new Set(rows.map((r) => r.ref_id as string | null).filter((x): x is string => !!x))];
+  const { data: refRows } = refIds.length ? await supabase.from("design_refs").select("id, storage_path").in("id", refIds) : { data: [] };
+  const { data: refSigned } = (refRows ?? []).length
+    ? await supabase.storage.from("designs").createSignedUrls((refRows ?? []).map((x) => x.storage_path as string), 3600)
+    : { data: [] };
+  const refPathView = new Map((refSigned ?? []).map((x) => [x.path, x.signedUrl]));
+  const refView = new Map((refRows ?? []).map((x) => [x.id as string, refPathView.get(x.storage_path as string) ?? null]));
   const colorMap = new Map<string, { id: string; kind: "dark" | "light"; view: string | null }[]>();
   for (const c of colorRows ?? []) {
     const pid = (c.dark_of ?? c.parent_id) as string;
@@ -117,6 +125,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
       createdAt: r.created_at,
       mockups: mockMap.get(r.id) ?? [],
       colorVersions: colorMap.get(r.id as string) ?? [],
+      refView: r.ref_id ? (refView.get(r.ref_id as string) ?? null) : null,
       seo: (r.seo ?? null) as DesignItem["seo"],
       variant: (r.variant as string | null) ?? null,
       darkOf: (r.dark_of as string | null) ?? null,
