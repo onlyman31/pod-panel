@@ -33,7 +33,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
         <p className="text-sm text-muted">
           Beğendiğin bir tişört görselini ekle; yapay zekâ önce stilini okur ve telif kontrolü yapar, sonra o stilde <strong>özgün</strong> 3 tasarım
           üretir (kopya değil: yazı, karakter ve kompozisyon yeni olur). Beğendiğini &quot;✏️ Düzenle&quot; ile değiştir, koyu ya da açık tişörtte kaybolan yazılar için &quot;🎨 Renk
-          sürüm&quot; yap.
+          sürümü&quot; yap.
         </p>
       </header>
       {me && <RefAdd uid={me.id} shops={(shops ?? []).map((s) => ({ id: s.id as string, name: s.name as string }))} />}
