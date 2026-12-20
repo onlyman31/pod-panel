@@ -7,6 +7,7 @@ import { deleteDesign, setDesignQueued, setDesignSaved } from "../actions";
 import type { SeoResult } from "@/lib/seo";
 import { SeoButton } from "./seo-button";
 import { StudioActions } from "./studio-actions";
+import { EtsyBox } from "./etsy-box";
 
 export type DesignItem = {
   id: string;
@@ -15,6 +16,8 @@ export type DesignItem = {
   saved: boolean;
   /** listeleme kuyruğuna eklendiği an (yoksa null) */
   queuedAt?: string | null;
+  /** Etsy taslak durumu */
+  etsy?: { status?: "running" | "done" | "error"; at?: string; step?: string; listingId?: number; error?: string; notes?: string[]; cover?: string } | null;
   concept: string;
   product: string;
   productType: string;
@@ -286,6 +289,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
           {!missing.prep && !missing.mock && !missing.seo && (!seoNow?.partial || (seoNow.tags?.length ?? 0) >= 13) && d.mockups.length > 0 ? (
             <>
               <span className="rounded bg-ok-bg px-2 py-1 text-center text-[11px] font-bold text-ok">✅ Listelemeye hazır</span>
+              {d.queuedAt && <EtsyBox d={d} onChange={() => router.refresh()} />}
               {d.queuedAt ? (
                 <div className="flex items-center gap-1">
                   <Link href="/kuyruk" className="flex h-8 flex-1 items-center justify-center rounded-md bg-[#efe9ff] text-xs font-semibold text-[#5b3cc4] hover:bg-[#e3d9ff]">

@@ -23,7 +23,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
   const supabase = await createClient();
   let qb = supabase
     .from("designs")
-    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report, seo, variant, dark_of, ref_id, parent_id, queued_at")
+    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report, seo, variant, dark_of, ref_id, parent_id, queued_at, etsy")
     .order(onlyQueued ? "queued_at" : "created_at", { ascending: false })
     .limit(240);
   if (cardId) qb = qb.eq("card_id", cardId);
@@ -108,6 +108,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
       error: stale ? "Zaman aşımı" : r.error,
       saved: r.saved,
       queuedAt: (r.queued_at as string | null) ?? null,
+      etsy: (r.etsy ?? null) as DesignItem["etsy"],
       concept: r.concept,
       product: PRODUCT_LABEL[r.product_type] ?? r.product_type,
       productType: r.product_type as string,
