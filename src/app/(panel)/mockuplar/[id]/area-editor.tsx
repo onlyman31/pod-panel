@@ -59,10 +59,12 @@ export function AreaEditor(props: {
   const [angle, setAngle] = useState(props.init.angle);
   const [folded, setFolded] = useState(props.init.folded);
   const [scale, setScale] = useState(props.init.print_scale || 1);
-  const [fill, setFill] = useState(!!props.init.fill);
-  const [corners, setCorners] = useState<number[][] | null>(props.init.corners ?? null);
+  // her zaman doğrudan tasarımla: çerçeve = tasarımın kendisi
+  const [fill, setFill] = useState(true);
+  const [corners, setCorners] = useState<number[][] | null>(props.init.corners ?? (props.init.rect ? rectCorners(props.init.rect, props.init.angle || 0) : null));
+  const fitted = useRef(false);
   const [fillInfo, setFillInfo] = useState<{ f: FillInfo; at: string } | null>(null);
-  const [lock, setLock] = useState(false);
+  const [lock, setLock] = useState(true);
   const [design, setDesign] = useState(props.designs[0]?.id ?? "");
   // seçili tasarımın şeffaf kenarı kırpılmış hali (motor da böyle kırpıyor): editörde canlı gösterim için
   const [dimg, setDimg] = useState<{ url: string; w: number; h: number } | null>(null);
@@ -163,6 +165,17 @@ export function AreaEditor(props: {
       // kenar: o kenarın iki köşesi birlikte hareket eder (üst/alt dikey, sağ/sol yatay)
       const k = Number(d.mode.slice(1));
       const vert = k === 0 || k === 2;
+      if (lock) {
+        // kenardan çekince tasarım oranı korunarak büyür/küçülür (karşı kenar sabit)
+        const a = d.c[k], b = d.c[(k + 1) % 4];
+        const oa = d.c[(k + 2) % 4], ob = d.c[(k + 3) % 4];
+        const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        const o = [(oa[0] + ob[0]) / 2, (oa[1] + ob[1]) / 2];
+        const v = [m[0] - o[0], m[1] - o[1]];
+        const L = Math.hypot(v[0], v[1]) || 1;
+        const f = Math.max(0.15, ((m[0] + dx - o[0]) * v[0] + (m[1] + dy - o[1]) * v[1]) / (L * L));
+        return setCorners(d.c.map((q) => [cx(o[0] + (q[0] - o[0]) * f), cy(o[1] + (q[1] - o[1]) * f)]));
+      }
       return setCorners(d.c.map((q, i) => (i === k || i === (k + 1) % 4 ? (vert ? [q[0], cy(q[1] + dy)] : [cx(q[0] + dx), q[1]]) : q)));
     }
     if (d.c && d.mode.startsWith("c")) {
@@ -232,6 +245,14 @@ export function AreaEditor(props: {
     return { u0: (fw - nw) / 2 / fw, u1: (fw + nw) / 2 / fw, v0: 0, v1: nh / fh };
   })();
   const liveQuad = live && corners ? innerQuad(corners, live) : null;
+  // çerçeve hep tasarımın kendisi olsun: oran farklıysa çerçeve tasarımın kapladığı alana iner
+  useEffect(() => {
+    if (!live || !liveQuad || !lock) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (live.u1 - live.u0 < 0.995 || live.v1 - live.v0 < 0.995) setCorners(liveQuad.map((q) => q.map(Math.round)));
+    fitted.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dimg, lock]);
   const runPreview = async () => {
     if (!ok) return setMsg("Önce baskı alanını çiz.");
     if (!design) return setMsg("Denemek için baskıya hazır bir tasarım lazım.");
@@ -364,71 +385,17 @@ export function AreaEditor(props: {
             </svg>
           )}
         </div>
-        <p className="text-xs text-muted">
-          {fill ? "Tasarım çerçevenin içinde canlı görünür: köşeleri (yuvarlak) ya da kenarları (kare) sürükle, tasarım oranı bozulmadan büyür/küçülür ve eğilir. Kesin sonuç için Önizleme. " : ""}
-          Turuncu kutu = baskı alanı. Mavi kesikli çizgi = 12×16 baskının yaklaşık yeri (katlı tişörtte motor genişliği tişörtün kendisine göre ayarlar,
-          kesin sonuç için Önizleme&apos;ye bak).
-        </p>
-        <label className="flex items-start gap-2 rounded-lg border border-[#ff5a1e] bg-[#fff6f1] p-2 text-sm">
-          <input
-            type="checkbox"
-            className="mt-1"
-            checked={fill}
-            onChange={(e) => {
-              const on = e.target.checked;
-              setFill(on);
-              if (on && !corners && rect) setCorners(rectCorners(rect, angle));
-            }}
-          />
-          <span>
-            <b>Çerçeveyi tam doldur · köşeler serbest</b>
-            <br />
-            <span className="text-xs text-muted">
-              Tasarım çizdiğin çerçeveye sığabilecek en büyük boyda, oranı bozulmadan yerleşir. 4 köşeyi (yuvarlak tutamaçlar) ayrı ayrı sürükleyerek tişörtün açısına uydur; tasarım o açıyla eğilir.
-            </span>
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-[#fafbfc] p-2 text-sm">
+          <label className="flex cursor-pointer items-center gap-2 font-semibold">
+            <input type="checkbox" checked={!lock} onChange={(e) => setLock(!e.target.checked)} />
+            📐 Açı modu
+          </label>
+          <span className="text-xs text-muted">
+            {lock
+              ? "Tasarımı köşesinden (yuvarlak) ya da kenarından (kare) tutup büyüt/küçült, ortasından tutup taşı. Şekli bozulmaz. Tişörte eğik duruyorsa Açı modunu aç."
+              : "Açı modu açık: her köşe tek başına hareket eder, tasarım tişörtün açısına göre eğilir. Bitince kapat."}
           </span>
-        </label>
-        {fill && corners && (
-          <div className="flex flex-wrap items-center gap-3 text-sm">
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={lock} onChange={(e) => setLock(e.target.checked)} />
-              🔒 Oran kilidi (köşe çekince çerçeve oranı korunur)
-            </label>
-            {live && liveQuad && (live.u1 - live.u0 < 0.985 || live.v1 - live.v0 < 0.985) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCorners(liveQuad.map((q) => q.map(Math.round)));
-                  setLock(true);
-                }}
-                className="h-9 cursor-pointer rounded-lg bg-[#1e6bff] px-3 text-sm font-semibold text-white"
-              >
-                ⤢ Çerçeveyi tasarıma uydur
-              </button>
-            )}
-            {live && (
-              <span className="text-xs text-muted">
-                {live.u1 - live.u0 >= 0.985 && live.v1 - live.v0 >= 0.985
-                  ? "✓ Tasarım çerçeveyi tam dolduruyor."
-                  : "Tasarım bu çerçeveyi bir yönde doldurmuyor (mavi kesikli çizgi). 'Çerçeveyi tasarıma uydur'a bas, sonra kilit açıkken köşeden büyüt."}
-              </span>
-            )}
-          </div>
-        )}
-        {!fill && <div className="grid gap-3 sm:grid-cols-2">
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="font-semibold">Açı: {angle.toFixed(1)}°</span>
-            <input type="range" min={-15} max={15} step={0.5} value={angle} onChange={(e) => setAngle(Number(e.target.value))} />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="font-semibold">Baskı boyu: %{Math.round(scale * 100)}</span>
-            <input type="range" min={0.6} max={1.3} step={0.02} value={scale} onChange={(e) => setScale(Number(e.target.value))} />
-          </label>
-        </div>}
-        {!fill && <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={folded} onChange={(e) => setFolded(e.target.checked)} />
-          Katlanmış tişört (baskı genişliği tişörtün kendisine göre ayarlanır)
-        </label>}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <select value={design} onChange={(e) => setDesign(e.target.value)} className="h-10 max-w-[260px] rounded-lg border border-line-strong bg-white px-2 text-sm">
             {props.designs.length === 0 && <option value="">Baskıya hazır tasarım yok</option>}
