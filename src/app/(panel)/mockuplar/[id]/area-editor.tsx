@@ -63,6 +63,7 @@ export function AreaEditor(props: {
   const [corners, setCorners] = useState<number[][] | null>(props.init.corners ?? null);
   const [fillInfo, setFillInfo] = useState<{ f: FillInfo; at: string } | null>(null);
   const [lock, setLock] = useState(false);
+  const [design, setDesign] = useState(props.designs[0]?.id ?? "");
   // seçili tasarımın şeffaf kenarı kırpılmış hali (motor da böyle kırpıyor): editörde canlı gösterim için
   const [dimg, setDimg] = useState<{ url: string; w: number; h: number } | null>(null);
   const dsrc = props.designs.find((x) => x.id === design)?.img ?? null;
@@ -105,7 +106,6 @@ export function AreaEditor(props: {
       dead = true;
     };
   }, [dsrc]);
-  const [design, setDesign] = useState(props.designs[0]?.id ?? "");
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
