@@ -502,7 +502,8 @@ export async function syncDraft(designId: string, setState: (s: Partial<EtsyStat
   for (const i of cur0) if (!chartSet.has(i.listing_image_id) && !keepIds.has(i.listing_image_id)) toDelete.push(i.listing_image_id);
   // chartlar: önce ilanda gereksiz duranlar (eski chartlar vb.) çıkarılır — Etsy 20 görsel sınırı; ilanda mockup kaldığı için boş kalmaz
   const mockKeep = new Set(Object.values(next.mocks).map((x) => x.img));
-  const libKnown = new Set((tpl.chartLib ?? []).map((c) => c.img));
+  // kopya modunda yalnızca şablon ilanın chartları korunur; daha önce yüklenmiş (AI etiketli) kütüphane chartları kalkar
+  const libKnown = new Set(tpl.chartImageIds.length ? tpl.chartImageIds : (tpl.chartLib ?? []).map((c) => c.img));
   if (mockKeep.size) {
     const { results: curP } = await etsyFetch<{ results: { listing_image_id: number }[] }>(`/listings/${lid}/images`);
     for (const i of curP) {
@@ -592,6 +593,9 @@ export const chartAlts = (tpl: EtsyTemplate) => new Map((tpl.chartLib ?? []).map
 
 /** Kütüphanedeki chartların Etsy görsel numaraları (sırayla). Yeni/değişen chart bu ilana yüklenir ve kaydedilir. */
 export async function libraryChartIds(shop: number, lid: number, tpl: EtsyTemplate, notes: string[]): Promise<number[]> {
+  // Chartlar şablon ilandan KOPYALANIR (yeniden yüklenmez): Etsy yeni yüklenen chart dosyalarına
+  // "Uses AI" etiketi koyuyor; mağazadaki eski chart görselleri etiketsiz. Şablon ilanda chart varsa onlar kullanılır.
+  if (tpl.chartImageIds.length) return tpl.chartImageIds.slice(0, 10);
   const supabase = await createClient();
   const me = await getAuth();
   if (!me) return tpl.chartImageIds;
