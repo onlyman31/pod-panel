@@ -98,6 +98,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
   const [mk, setMk] = useState<"idle" | "run">("idle");
   const [mkMsg, setMkMsg] = useState<string | null>(null);
   const [gallery, setGallery] = useState(false);
+  const [open, setOpen] = useState(false);
   const [coverBusy, setCoverBusy] = useState(false);
   const [coverLocal, setCoverLocal] = useState<string | null>(null);
   const coverName = coverLocal ?? d.etsy?.cover ?? d.mockups[0]?.name ?? "";
@@ -193,12 +194,13 @@ export function DesignTile({ d }: { d: DesignItem }) {
     await runFlow({ prep: false, mock: true, seo: false });
   };
 
+  const ready = !missing.prep && !missing.mock && !missing.seo && (!seoNow?.partial || (seoNow.tags?.length ?? 0) >= 13) && d.mockups.length > 0;
   return (
     <li className="flex flex-col gap-2 rounded-lg border border-line p-2">
       <div className="relative aspect-[4/5] overflow-hidden rounded-md" style={dark ? { background: "#1b1e24" } : checker}>
         {d.status === "ok" && d.view ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={d.view} alt={d.concept} loading="lazy" onClick={() => setBig(true)} className="h-full w-full cursor-zoom-in object-contain" />
+          <img src={d.view} alt={d.concept} loading="lazy" onClick={() => (d.status === "ok" ? setOpen(true) : setBig(true))} className="h-full w-full cursor-pointer object-contain" />
         ) : d.status === "pending" ? (
           <div className="flex h-full items-center justify-center text-sm text-muted">⏳ Üretiliyor…</div>
         ) : (
@@ -215,6 +217,96 @@ export function DesignTile({ d }: { d: DesignItem }) {
           </button>
         )}
       </div>
+      {d.status === "ok" && (
+        <div className="flex flex-wrap items-center gap-1">
+          {(d.variant || d.darkOf) && (
+            <span className={"rounded px-1.5 py-0.5 text-[10px] font-semibold " + (d.darkOf ? "bg-[#2b2f36] text-white" : "bg-[#eef0f3]")}>
+              {d.darkOf ? "🌙 Koyu sürüm" : VARIANT_TR[d.variant ?? ""] ?? d.variant}
+            </span>
+          )}
+          {d.colorVersions.length > 0 && <span className="rounded bg-[#eef0f3] px-1.5 py-0.5 text-[10px] font-semibold">🎨 +{d.colorVersions.length} renk</span>}
+          {d.automation && !d.darkOf && d.variant !== "light" && (
+            <span className={"rounded px-1.5 py-0.5 text-[10px] font-semibold " + (d.autoPaused ? "bg-[#eef0f3] text-muted" : "bg-[#efe9ff] text-[#5b3cc4]")} title="Otomasyon">
+              {d.autoPaused ? "⏸ Pasif" : d.auto?.status === "running" ? "⏳ Otomasyon" : "▶ Aktif"}
+            </span>
+          )}
+        </div>
+      )}
+      <p className="line-clamp-1 text-xs" title={d.concept}>
+        {d.concept}
+      </p>
+      {d.status === "ok" && d.saved && !d.darkOf && d.variant !== "light" && (
+        <div className="flex items-center gap-1 text-[13px]" aria-label="durum">
+          {[
+            { t: "Temizlik", ok: !missing.prep, i: "🧼" },
+            { t: `Mockup ${d.mockups.length}/${d.tplCount}`, ok: !missing.mock, i: "🖼" },
+            { t: "SEO", ok: !missing.seo && (!seoNow?.partial || (seoNow.tags?.length ?? 0) >= 13), i: "✍️" },
+            { t: "Video", ok: !!d.video, i: "🎬" },
+            { t: "Kuyruk", ok: !!d.queuedAt, i: "📥" },
+            { t: "Etsy taslağı", ok: !!d.etsy?.listingId, i: "🟠" },
+          ].map((c) => (
+            <span key={c.t} title={c.t + (c.ok ? " ✓" : " · yok")} className={"flex h-6 w-6 items-center justify-center rounded " + (c.ok ? "bg-ok-bg" : "bg-[#f0f2f5] opacity-40 grayscale")}>
+              {c.i}
+            </span>
+          ))}
+        </div>
+      )}
+      {d.status === "ok" && (
+        <div className="flex items-center gap-1">
+          {!d.saved ? (
+            <button type="button" disabled={pending} onClick={toggleSave} className="h-8 flex-1 cursor-pointer rounded-md bg-[#e8366b] text-xs font-semibold text-white hover:bg-[#cf2558]">
+              ♡ Sakla
+            </button>
+          ) : d.darkOf || d.variant === "light" ? (
+            <span className="flex-1 text-[10px] text-muted">Ana tasarımın renk sürümü</span>
+          ) : step ? (
+            <span className="flex h-8 flex-1 items-center justify-center rounded-md bg-[#f0f2f5] text-xs font-semibold">⏳ Çalışıyor…</span>
+          ) : d.etsy?.listingId ? (
+            <a href={`https://www.etsy.com/your/shops/me/listing-editor/edit/${d.etsy.listingId}`} target="_blank" rel="noreferrer" className="flex h-8 flex-1 items-center justify-center rounded-md bg-[#fff3e8] text-xs font-semibold text-[#c2410c]">
+              🟠 Etsy&apos;de taslak ↗
+            </a>
+          ) : d.queuedAt ? (
+            <Link href="/kuyruk" className="flex h-8 flex-1 items-center justify-center rounded-md bg-[#efe9ff] text-xs font-semibold text-[#5b3cc4]">
+              📥 Kuyrukta
+            </Link>
+          ) : ready ? (
+            <button type="button" disabled={pending} onClick={() => start(() => setDesignQueued(d.id, true))} className="h-8 flex-1 cursor-pointer rounded-md bg-[#5b3cc4] text-xs font-semibold text-white hover:bg-[#4a2fa6] disabled:opacity-50">
+              📥 Kuyruğa ekle
+            </button>
+          ) : (
+            <button type="button" onClick={() => runFlow(missing)} className="h-8 flex-1 cursor-pointer rounded-md bg-ink text-xs font-semibold text-white hover:bg-black">
+              ▶ Devam et
+            </button>
+          )}
+          <button type="button" onClick={() => setOpen(true)} className="h-8 cursor-pointer rounded-md border border-line-strong px-2.5 text-xs font-semibold hover:border-ink" title="Tüm araçlar">
+            ⋯ Detay
+          </button>
+        </div>
+      )}
+      {d.status !== "ok" && (
+        <button type="button" disabled={pending} onClick={() => start(() => deleteDesign(d.id))} className="h-8 cursor-pointer rounded-md border border-line-strong text-xs hover:border-warn">
+          🗑 Sil
+        </button>
+      )}
+      {open && (
+        <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/50 p-4 pt-10" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
+          <div className="flex w-full max-w-3xl gap-4 rounded-2xl bg-white p-5 shadow-xl">
+            <div className="flex w-56 shrink-0 flex-col gap-2">
+              <div className="aspect-[4/5] overflow-hidden rounded-md" style={dark ? { background: "#1b1e24" } : checker}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {d.view && <img src={d.view} alt={d.concept} onClick={() => setBig(true)} className="h-full w-full cursor-zoom-in object-contain" />}
+              </div>
+              <button type="button" onClick={() => setDark(!dark)} className="cursor-pointer text-[11px] text-muted hover:text-ink">
+                {dark ? "☀ Açık zeminde gör" : "☾ Koyu zeminde gör"}
+              </button>
+              <p className="text-xs">{d.concept}</p>
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setOpen(false)} className="cursor-pointer px-2 text-xl text-muted" aria-label="Kapat">
+                  ×
+                </button>
+              </div>
       {(d.variant || d.darkOf) && (
         <span className={"w-fit rounded px-1.5 py-0.5 text-[10px] font-semibold " + (d.darkOf ? "bg-[#2b2f36] text-white" : "bg-[#eef0f3]")}>
           {d.darkOf ? "🌙 Koyu tişört sürümü" : VARIANT_TR[d.variant ?? ""] ?? d.variant}
@@ -238,9 +330,6 @@ export function DesignTile({ d }: { d: DesignItem }) {
           <span className="text-[10px] text-muted">Aynı ilanın parçası; ayrıca saklanmaz.</span>
         </div>
       )}
-      <p className="line-clamp-2 text-xs" title={d.concept}>
-        {d.concept}
-      </p>
       <p className="text-[10px] text-muted">
         {d.product} · {d.size} · {d.quality}
       </p>
@@ -368,6 +457,10 @@ export function DesignTile({ d }: { d: DesignItem }) {
           {!step && sf?.status === "error" && <span className="text-[10px] font-semibold text-warn">{sf.error}</span>}
           {flowErr && <span className="text-[10px] font-semibold text-warn">{flowErr}</span>}
           {mkMsg && <span className="text-[10px] font-semibold text-warn">{mkMsg}</span>}
+        </div>
+      )}
+            </div>
+          </div>
         </div>
       )}
       {compare && (
