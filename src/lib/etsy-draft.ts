@@ -495,7 +495,19 @@ export async function syncDraft(designId: string, setState: (s: Partial<EtsyStat
   // panelde artık olmayan mockuplar + eşleşmeyen eski görseller (chart değil) kaldırılır
   const keepIds = new Set(Object.values(next.mocks).map((x) => x.img));
   for (const i of cur0) if (!chartSet.has(i.listing_image_id) && !keepIds.has(i.listing_image_id)) toDelete.push(i.listing_image_id);
-  // chartlar: kütüphanedekiler (gerekirse bir kez yüklenir); şablondaki eski chartlar ilandan çıkarılır
+  // chartlar: önce ilanda gereksiz duranlar (eski chartlar vb.) çıkarılır — Etsy 20 görsel sınırı; ilanda mockup kaldığı için boş kalmaz
+  const mockKeep = new Set(Object.values(next.mocks).map((x) => x.img));
+  const libKnown = new Set((tpl.chartLib ?? []).map((c) => c.img));
+  if (mockKeep.size) {
+    const { results: curP } = await etsyFetch<{ results: { listing_image_id: number }[] }>(`/listings/${lid}/images`);
+    for (const i of curP) {
+      if (mockKeep.has(i.listing_image_id) || libKnown.has(i.listing_image_id)) continue;
+      await setState({ step: "Eski görsel kaldırılıyor" });
+      await etsyFetch(`/shops/${shop}/listings/${lid}/images/${i.listing_image_id}`, { method: "DELETE" }).catch(() => null);
+      await sleep(GAP);
+    }
+  }
+  // kütüphane chartları (gerekirse bir kez yüklenir)
   await setState({ step: "Chartlar" });
   const libIds = await libraryChartIds(shop, lid, tpl, notes);
   const keepAll = new Set([...Object.values(next.mocks).map((x) => x.img), ...libIds]);
@@ -631,7 +643,7 @@ export async function applyProperties(shop: number, lid: number, taxonomyId: num
   try {
     const ai = await askJson<{ clothing_style: string; occasion: string; holiday: string; clothing_graphic: string[] }>({
       system:
-        "You fill Etsy listing attributes for a graphic t-shirt. Choose ONLY from the given lists, copying the value exactly. Use an empty string (or empty array) unless the value clearly fits this design. Never guess a holiday or occasion that the design and title do not clearly state.",
+        "You fill Etsy listing attributes for a graphic t-shirt. Choose ONLY from the given lists, copying the value exactly. For clothing_graphic always pick the 1-2 closest options (e.g. a phrase design → 'Phrase & saying'). For the others use an empty string unless the value clearly fits this design. Never guess a holiday or occasion that the design and title do not clearly state.",
       user: `Title: ${seo.title}\nTags: ${(seo.tags ?? []).map((t) => t.k).join(", ")}\nDesign: ${concept}\n\nClothing style options: ${list("Clothing style").join(" | ")}\nOccasion options: ${list("Occasion").join(" | ")}\nHoliday options: ${list("Holiday").join(" | ")}\nClothing graphic options (pick 1-2): ${list("Clothing graphic").join(" | ")}`,
       schemaName: "listing_attributes",
       schema: {
@@ -642,7 +654,7 @@ export async function applyProperties(shop: number, lid: number, taxonomyId: num
           clothing_style: { type: "string" },
           occasion: { type: "string" },
           holiday: { type: "string" },
-          clothing_graphic: { type: "array", items: { type: "string" }, maxItems: 2 },
+          clothing_graphic: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 2 },
         },
       },
     });
@@ -674,5 +686,6 @@ export async function applyProperties(shop: number, lid: number, taxonomyId: num
 /** Mockup görsel açıklaması (alt text) */
 export function mockAlt(title: string, tplColor: string | undefined, k: number, n: number) {
   const color = (tplColor ?? "").trim();
-  return `${title} on a ${color ? color + " " : ""}Comfort Colors t-shirt, photo ${k} of ${n}`.slice(0, 250);
+  const art = /^[aeiou]/i.test(color || "Comfort") ? "an" : "a";
+  return `${title} on ${art} ${color ? color + " " : ""}Comfort Colors t-shirt, photo ${k} of ${n}`.slice(0, 250);
 }
