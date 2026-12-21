@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
       const r = await etsyFetch<{ results: { listing_id: number; title: string; num_favorers: number; views?: number }[] }>(`/shops/${shop_id}/listings?state=active&limit=100&sort_on=score`);
       return NextResponse.json(r.results.map((x) => [x.listing_id, x.title.slice(0, 50), x.num_favorers, x.views]).sort((a, b) => Number(b[2]) - Number(a[2])).slice(0, 15));
     }
-    const l = await etsyFetch(`/listings/${id}?includes=Images,Videos,Shipping,Shop,Inventory,Translations`);
+    const l = await etsyFetch(`/listings/${id}?includes=Images,Videos,Personalization`);
     const props = await etsyFetch(`/shops/${shop_id}/listings/${id}/properties`).catch((e) => ({ error: String(e) }));
     return NextResponse.json({ listing: l, properties: props });
   } catch (e) {
