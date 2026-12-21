@@ -70,7 +70,6 @@ export function AreaEditor(props: {
   // her zaman doğrudan tasarımla: çerçeve = tasarımın kendisi
   const [fill, setFill] = useState(true);
   const [corners, setCorners] = useState<number[][] | null>(props.init.corners ?? (props.init.rect ? rectCorners(props.init.rect, props.init.angle || 0) : null));
-  const fitted = useRef(false);
   const [fillInfo, setFillInfo] = useState<{ f: FillInfo; at: string } | null>(null);
   const lock = true;
   const [design, setDesign] = useState(props.designs[0]?.id ?? "");
@@ -183,21 +182,15 @@ export function AreaEditor(props: {
     }
     if (d.c && d.mode === "cmove") return setCorners(d.c.map(([x, y]) => [cx(x + dx), cy(y + dy)]));
     if (d.c && d.mode.startsWith("e")) {
-      // kenar: o kenarın iki köşesi birlikte hareket eder (üst/alt dikey, sağ/sol yatay)
+      // kenar: sadece o kenar, kendi dik yönünde (çerçeve dönük olsa da) içeri/dışarı gider
       const k = Number(d.mode.slice(1));
-      const vert = k === 0 || k === 2;
-      if (lock) {
-        // kenardan çekince tasarım oranı korunarak büyür/küçülür (karşı kenar sabit)
-        const a = d.c[k], b = d.c[(k + 1) % 4];
-        const oa = d.c[(k + 2) % 4], ob = d.c[(k + 3) % 4];
-        const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-        const o = [(oa[0] + ob[0]) / 2, (oa[1] + ob[1]) / 2];
-        const v = [m[0] - o[0], m[1] - o[1]];
-        const L = Math.hypot(v[0], v[1]) || 1;
-        const f = Math.max(0.15, ((m[0] + dx - o[0]) * v[0] + (m[1] + dy - o[1]) * v[1]) / (L * L));
-        return setCorners(d.c.map((q) => [cx(o[0] + (q[0] - o[0]) * f), cy(o[1] + (q[1] - o[1]) * f)]));
-      }
-      return setCorners(d.c.map((q, i) => (i === k || i === (k + 1) % 4 ? (vert ? [q[0], cy(q[1] + dy)] : [cx(q[0] + dx), q[1]]) : q)));
+      const a = d.c[k], b = d.c[(k + 1) % 4];
+      const oa = d.c[(k + 2) % 4], ob = d.c[(k + 3) % 4];
+      const n0 = [(a[0] + b[0]) / 2 - (oa[0] + ob[0]) / 2, (a[1] + b[1]) / 2 - (oa[1] + ob[1]) / 2];
+      const nl = Math.hypot(n0[0], n0[1]) || 1;
+      const n = [n0[0] / nl, n0[1] / nl];
+      const t = Math.max(-nl * 0.85, dx * n[0] + dy * n[1]);
+      return setCorners(d.c.map((q, i) => (i === k || i === (k + 1) % 4 ? [cx(q[0] + n[0] * t), cy(q[1] + n[1] * t)] : q)));
     }
     if (d.c && d.mode.startsWith("c")) {
       const k = Number(d.mode.slice(1));
@@ -266,14 +259,7 @@ export function AreaEditor(props: {
     return { u0: (fw - nw) / 2 / fw, u1: (fw + nw) / 2 / fw, v0: 0, v1: nh / fh };
   })();
   const liveQuad = live && corners ? innerQuad(corners, live) : null;
-  // çerçeve hep tasarımın kendisi olsun: oran farklıysa çerçeve tasarımın kapladığı alana iner
-  useEffect(() => {
-    if (!live || !liveQuad || !lock) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (live.u1 - live.u0 < 0.995 || live.v1 - live.v0 < 0.995) setCorners(liveQuad.map((q) => q.map(Math.round)));
-    fitted.current = true;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dimg, lock]);
+
   const runPreview = async () => {
     if (!ok) return setMsg("Önce baskı alanını çiz.");
     if (!design) return setMsg("Denemek için baskıya hazır bir tasarım lazım.");
@@ -419,7 +405,9 @@ export function AreaEditor(props: {
           )}
         </div>
         <p className="text-xs text-muted">
-          Tasarımı köşesinden ya da kenarından tutup büyüt/küçült (şekli bozulmaz), ortasından tutup taşı, üstteki <b>↻</b> tutamacından tutup sağa sola çevir.
+          <b>Turuncu çerçeve = baskı alanı.</b> Tasarım değişse de çerçeve sabit kalır: her tasarım çerçevenin <b>genişliği kadar</b>, üst kenardan başlayarak basılır;
+          boyu tasarımın şekline göre olur (alt kenar en fazla ne kadar ineceğini gösterir). Köşeden tutunca çerçeve oranıyla büyür/küçülür, kenardan tutunca sadece o kenar
+          gider, ortadan tutunca taşınır, üstteki <b>↻</b> ile çevrilir. Tasarım hiçbir zaman sündürülmez.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <select value={design} onChange={(e) => setDesign(e.target.value)} className="h-10 max-w-[260px] rounded-lg border border-line-strong bg-white px-2 text-sm">
