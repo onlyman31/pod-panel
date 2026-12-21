@@ -6,29 +6,30 @@ import { join } from "node:path";
 import ffmpegPath from "ffmpeg-static";
 
 const FPS = 30;
-/** her görsel ~1,6 sn, geçiş 0,35 sn → 8 görselde ~10 sn (Etsy: 5–15 sn) */
-const SEG = 1.6;
-const FADE = 0.35;
+/** her görsel 2,8 sn, geçiş 0,6 sn → 6 görselde 13,8 sn (Etsy: 5–15 sn) */
+const SEG = 2.8;
+const FADE = 0.6;
+const MAX_IMAGES = 6;
 const SIZE = 1080;
 
 /** Mockuplardan sessiz, kare, hafif yakınlaşmalı ve geçişli MP4 slayt */
 export async function makeSlideshow(images: Buffer[]): Promise<{ mp4: Buffer; seconds: number }> {
   if (!ffmpegPath) throw new Error("ffmpeg bulunamadı");
-  const imgs = images.slice(0, 9);
+  const imgs = images.slice(0, MAX_IMAGES);
   if (imgs.length < 3) throw new Error("Video için en az 3 mockup gerekli");
   const dir = await mkdtemp(join(tmpdir(), "ss-"));
   try {
-    const frames = Math.round(SEG * FPS);
     const args: string[] = ["-y", "-hide_banner", "-loglevel", "error"];
     for (let i = 0; i < imgs.length; i++) {
       const p = join(dir, `m${i}.jpg`);
       await writeFile(p, imgs[i]);
-      args.push("-i", p);
+      args.push("-loop", "1", "-framerate", String(FPS), "-t", String(SEG), "-i", p);
     }
     let f = "";
     imgs.forEach((_, i) => {
-      const z = i % 2 === 0 ? `1+0.06*on/${frames}` : `1.06-0.06*on/${frames}`;
-      f += `[${i}:v]scale=2160:2160:force_original_aspect_ratio=increase,crop=2160:2160,zoompan=z='${z}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=${frames}:s=${SIZE}x${SIZE}:fps=${FPS},setsar=1,format=yuv420p[v${i}];`;
+      // titremesiz yakınlaşma: her karede 2 px büyüt + ortadan kırp (hareket hep tek yönde)
+      const w = i % 2 === 0 ? `${SIZE}+2*trunc(22*t/${SEG})` : `${SIZE + 44}-2*trunc(22*t/${SEG})`;
+      f += `[${i}:v]scale=2160:2160:force_original_aspect_ratio=increase,crop=2160:2160,scale=w='${w}':h='${w}':eval=frame:flags=lanczos,crop=${SIZE}:${SIZE},setsar=1,format=yuv420p,fps=${FPS}[v${i}];`;
     });
     let prev = "v0";
     for (let i = 1; i < imgs.length; i++) {
