@@ -187,6 +187,13 @@ def prepare(mockup, cfg):
         ctx["fabric"] = fabric
         core = reg[q[0, 1]:max(q[2, 1], q[0, 1] + 2), q[0, 0]:max(q[2, 0], q[0, 0] + 2)]
         ctx["fabc"] = np.median(core.reshape(-1, 3), axis=0) if core.size else np.array([fabL] * 3)
+        # CERCEVE MODU: tasarim tisortun disina (zemin, sapka, yaprak) asla basilmaz -> kumas RENGIYLE
+        # ikinci bir tisort maskesi; tasan kisim burada kesilir
+        if c.get("fill") and c.get("corners"):
+            cm = _color_shirt_mask(reg, ctx["fabc"], seed)
+            if cm is not None:
+                ctx["fabric"] = ctx["fabric"] * cm
+                ctx["shirtmask"] = cm
         # silüet bazen benzer tondaki zemine (yaprak, hasir) tasar: alt siniri kumasin RENGIYLE de olc
         ah2 = _avail_by_color(reg, q, ctx["fabc"])
         if ah2 and ctx.get("avail_h"):
@@ -420,6 +427,38 @@ def _avail_height(sil, q, img_rest):
         return None
 
 
+def _color_shirt_mask(reg, fabc, seed, tol=26.0):
+    """Kumas rengine (ton/doygunluk agirlikli) yakin, tohum noktasina bagli bolge = tisort.
+    Golge/kivrimlar kumas sayilir; ayni aydinlikta beyaz zemin, yaprak, sapka sayilmaz.
+    Tisortu zeminden ayiramiyorsa (beyaz tisort beyaz zemin) None doner."""
+    try:
+        f = np.asarray(fabc, np.float32)
+        r = reg.astype(np.float32)
+        cl = r.mean(axis=2)
+        dc = np.sqrt((((r - cl[..., None]) - (f - f.mean())) ** 2).sum(axis=2))
+        d = dc * 3.0 + np.abs(cl - float(f.mean())) * 0.3
+        ok = d < tol
+        ok = ndimage.binary_opening(ok, iterations=2)
+        lab, n = ndimage.label(ok)
+        if n == 0:
+            return None
+        sx = int(np.clip(seed[0], 0, reg.shape[1] - 1)); sy = int(np.clip(seed[1], 0, reg.shape[0] - 1))
+        k = lab[sy, sx]
+        if k == 0:
+            # tohum kolye/etiket ustune dustuyse: en buyuk bolge
+            k = int(np.argmax(ndimage.sum(ok, lab, range(1, n + 1)))) + 1
+        sh = lab == k
+        frac = sh.mean()
+        if frac > 0.97 or frac < 0.02:
+            return None
+        sh = ndimage.binary_closing(sh, iterations=6)
+        sh = ndimage.binary_fill_holes(sh)
+        m = ndimage.gaussian_filter(sh.astype(np.float32), 1.5)
+        return np.clip(m, 0, 1)
+    except Exception:
+        return None
+
+
 def _avail_by_color(reg, q, fabc, tol=None):
     """Kutunun ustunden asagi, piksellerin tisort kumasi rengine yakin kaldigi kesintisiz yukseklik.
     Kisa kesintiler (kivrim golgesi, kolye) atlanir; sutunlarin 30. yuzdeligi alinir."""
@@ -634,16 +673,9 @@ def render(ctx, design, base=None):
                 # KESILMESIN: tasarim tisortun gorunen kismindan (katlanma yeri / fotograf alti) asagi tasiyorsa
                 # ust kenar ayni kalir, oran korunarak kucultulur ve ortalanir. Kalite kontrolu kesilme gorurse
                 # (fit_scale) ayrica kucultur.
-                k = float(ctx.get("fit_scale", 1.0))
-                # KURAL 1: standart DTG baski orani - boy, genisligin 16/12'sini gecemez
-                room = fw * PRINT_RATIO
-                if avail:
-                    # KURAL 2: tisortun gorunen kismina (katlanma yeri / fotograf alti) degmez,
-                    # altta genisligin ~%7'si kadar bos kumas kalir (bestseller gorunumu)
-                    vert = max(1.0, float(np.linalg.norm(bl - tl)) / max(1.0, abs(float(bl[1] - tl[1]))))
-                    room = min(room, avail * vert - fw * 0.07)
-                if nh_full * k > room:
-                    k = room / nh_full
+                # CERCEVE NE GOSTERIYORSA O: tasarim cerceve genisliginde, ustten basilir.
+                # Kucultme yok; tisortun disina tasan kisimlar (katlanma yeri, zemin) silüetle kesilir.
+                k = 1.0
                 k = max(0.5, min(1.0, k))
                 nw = max(1, int(round(fw * k)))
                 nh = max(1, int(round(dh0 * nw / dw0)))
@@ -1584,7 +1616,8 @@ def render_auto(ctxs, design, max_tries=5):
                 continue
             qa = ctx.get("qa", {})
             tag = (f"Alan {i + 1}: " if len(ctxs) > 1 else "")
-            if qa.get("vis", 1.0) < VIS_MIN:
+            if qa.get("vis", 1.0) < VIS_MIN and not ctx["cfg"].get("fill"):
+                # cerceve modunda kesilme bilerek: kullanici cercevesine gore tasan kisim kesilir
                 problems.append(("cut", i, tag))
             if qa.get("low", 0.0) > LOW_MAX or qa.get("ko_loss", 0.0) > KO_MAX:
                 problems.append(("low", i, tag))
