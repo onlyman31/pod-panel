@@ -11,11 +11,14 @@ export default async function TemplateEditPage({ params }: { params: Promise<{ i
   const { data: s } = await supabase.storage.from("mockups").createSignedUrl(t.storage_path as string, 3600);
   const { data: ready } = await supabase
     .from("designs")
-    .select("id, concept, group_title, product_type")
+    .select("id, concept, group_title, product_type, storage_path")
     .neq("print_status", "none")
     .eq("product_type", t.product)
     .order("created_at", { ascending: false })
     .limit(30);
+  const rows = ready ?? [];
+  const { data: dsig } = rows.length ? await supabase.storage.from("designs").createSignedUrls(rows.map((r) => r.storage_path as string), 3600) : { data: [] };
+  const dview = new Map((dsig ?? []).map((x) => [x.path, x.signedUrl]));
   const cfg = (t.cfg as { areas?: Record<string, unknown>[]; draft?: boolean } | null) ?? {};
   const a = cfg.areas?.[0] ?? {};
 
@@ -48,7 +51,11 @@ export default async function TemplateEditPage({ params }: { params: Promise<{ i
             corners: Array.isArray(a.corners) && (a.corners as unknown[]).length === 4 ? (a.corners as number[][]) : null,
           }}
           baseCfg={cfg}
-          designs={(ready ?? []).map((d) => ({ id: d.id as string, label: ((d.concept as string) || (d.group_title as string) || (d.id as string).slice(0, 8)).slice(0, 60) }))}
+          designs={rows.map((d) => ({
+            id: d.id as string,
+            label: ((d.concept as string) || (d.group_title as string) || (d.id as string).slice(0, 8)).slice(0, 60),
+            img: dview.get(d.storage_path as string) ?? null,
+          }))}
         />
       ) : (
         <p className="text-sm text-warn">Şablon dosyası açılamadı.</p>

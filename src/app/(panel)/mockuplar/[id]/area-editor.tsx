@@ -1,11 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { saveTemplateArea } from "../actions";
 
 type Area = { rect: number[] | null; angle: number; folded: boolean; print_scale: number; fill?: boolean; corners?: number[][] | null };
-type Drag = { mode: "new" | "move" | "tl" | "tr" | "bl" | "br" | "c0" | "c1" | "c2" | "c3" | "cmove"; x: number; y: number; r: number[]; c?: number[][] };
+type Drag = { mode: "new" | "move" | "tl" | "tr" | "bl" | "br" | "c0" | "c1" | "c2" | "c3" | "e0" | "e1" | "e2" | "e3" | "cmove"; x: number; y: number; r: number[]; c?: number[][] };
 
 /** dikdörtgen + açı → 4 köşe (sol-üst, sağ-üst, sağ-alt, sol-alt) */
 function rectCorners(r: number[], angle: number): number[][] {
@@ -52,7 +52,7 @@ export function AreaEditor(props: {
   color: string;
   init: Area;
   baseCfg: { areas?: Record<string, unknown>[]; hide?: unknown };
-  designs: { id: string; label: string }[];
+  designs: { id: string; label: string; img: string | null }[];
 }) {
   const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
   const [rect, setRect] = useState<number[] | null>(props.init.rect);
@@ -63,6 +63,48 @@ export function AreaEditor(props: {
   const [corners, setCorners] = useState<number[][] | null>(props.init.corners ?? null);
   const [fillInfo, setFillInfo] = useState<{ f: FillInfo; at: string } | null>(null);
   const [lock, setLock] = useState(false);
+  // seçili tasarımın şeffaf kenarı kırpılmış hali (motor da böyle kırpıyor): editörde canlı gösterim için
+  const [dimg, setDimg] = useState<{ url: string; w: number; h: number } | null>(null);
+  const dsrc = props.designs.find((x) => x.id === design)?.img ?? null;
+  useEffect(() => {
+    if (!dsrc) return;
+    let dead = false;
+    const im = new Image();
+    im.crossOrigin = "anonymous";
+    im.onload = () => {
+      if (dead) return;
+      try {
+        const cv = document.createElement("canvas");
+        const k = Math.min(1, 900 / Math.max(im.naturalWidth, im.naturalHeight));
+        cv.width = Math.round(im.naturalWidth * k);
+        cv.height = Math.round(im.naturalHeight * k);
+        const g = cv.getContext("2d")!;
+        g.drawImage(im, 0, 0, cv.width, cv.height);
+        const px = g.getImageData(0, 0, cv.width, cv.height).data;
+        let x0 = cv.width, y0 = cv.height, x1 = -1, y1 = -1;
+        for (let y = 0; y < cv.height; y++)
+          for (let x = 0; x < cv.width; x++)
+            if (px[(y * cv.width + x) * 4 + 3] > 20) {
+              if (x < x0) x0 = x;
+              if (x > x1) x1 = x;
+              if (y < y0) y0 = y;
+              if (y > y1) y1 = y;
+            }
+        if (x1 < 0) return setDimg({ url: im.src, w: im.naturalWidth, h: im.naturalHeight });
+        const out = document.createElement("canvas");
+        out.width = x1 - x0 + 1;
+        out.height = y1 - y0 + 1;
+        out.getContext("2d")!.drawImage(cv, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+        setDimg({ url: out.toDataURL("image/png"), w: out.width, h: out.height });
+      } catch {
+        setDimg({ url: im.src, w: im.naturalWidth, h: im.naturalHeight });
+      }
+    };
+    im.src = dsrc;
+    return () => {
+      dead = true;
+    };
+  }, [dsrc]);
   const [design, setDesign] = useState(props.designs[0]?.id ?? "");
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -85,6 +127,9 @@ export function AreaEditor(props: {
     if (fill && corners) {
       const k = corners.findIndex(([x, y]) => Math.abs(p.x - x) < hs * 1.4 && Math.abs(p.y - y) < hs * 1.4);
       if (k >= 0) return void (drag.current = { mode: (`c${k}` as Drag["mode"]), x: p.x, y: p.y, r: [], c: corners.map((q) => [...q]) });
+      const mids = corners.map((q, i) => [(q[0] + corners[(i + 1) % 4][0]) / 2, (q[1] + corners[(i + 1) % 4][1]) / 2]);
+      const e2 = mids.findIndex(([x, y]) => Math.abs(p.x - x) < hs * 1.3 && Math.abs(p.y - y) < hs * 1.3);
+      if (e2 >= 0) return void (drag.current = { mode: (`e${e2}` as Drag["mode"]), x: p.x, y: p.y, r: [], c: corners.map((q) => [...q]) });
       if (inPoly(p, corners)) return void (drag.current = { mode: "cmove", x: p.x, y: p.y, r: [], c: corners.map((q) => [...q]) });
     }
     if (rect && !fill) {
@@ -107,6 +152,12 @@ export function AreaEditor(props: {
     const dx = p.x - d.x;
     const dy = p.y - d.y;
     if (d.c && d.mode === "cmove") return setCorners(d.c.map(([x, y]) => [cx(x + dx), cy(y + dy)]));
+    if (d.c && d.mode.startsWith("e")) {
+      // kenar: o kenarın iki köşesi birlikte hareket eder (üst/alt dikey, sağ/sol yatay)
+      const k = Number(d.mode.slice(1));
+      const vert = k === 0 || k === 2;
+      return setCorners(d.c.map((q, i) => (i === k || i === (k + 1) % 4 ? (vert ? [q[0], cy(q[1] + dy)] : [cx(q[0] + dx), q[1]]) : q)));
+    }
     if (d.c && d.mode.startsWith("c")) {
       const k = Number(d.mode.slice(1));
       if (lock) {
@@ -136,7 +187,7 @@ export function AreaEditor(props: {
     else setRect([x0, y0, cx(x1 + dx), cy(y1 + dy)]);
   };
   const up = () => {
-    const wasFill = drag.current?.mode?.startsWith("c") || (fill && drag.current?.mode === "new");
+    const wasFill = drag.current?.mode?.startsWith("c") || drag.current?.mode?.startsWith("e") || (fill && drag.current?.mode === "new");
     drag.current = null;
     if (fill && corners) {
       const xs = corners.map((q) => q[0]);
@@ -162,6 +213,18 @@ export function AreaEditor(props: {
   };
 
   const ok = fill ? !!corners : !!rect;
+  // motorla aynı hesap: tasarım çerçeveye oranı korunarak en büyük boyda, ortada ve üstten
+  const live: FillInfo | null = (() => {
+    if (!fill || !corners || !dimg) return null;
+    const [tl, tr, br, bl] = corners;
+    const fw = (Math.hypot(tr[0] - tl[0], tr[1] - tl[1]) + Math.hypot(br[0] - bl[0], br[1] - bl[1])) / 2;
+    const fh = (Math.hypot(bl[0] - tl[0], bl[1] - tl[1]) + Math.hypot(br[0] - tr[0], br[1] - tr[1])) / 2;
+    const sc = Math.min(fw / dimg.w, fh / dimg.h);
+    const nw = dimg.w * sc;
+    const nh = dimg.h * sc;
+    return { u0: (fw - nw) / 2 / fw, u1: (fw + nw) / 2 / fw, v0: 0, v1: nh / fh };
+  })();
+  const liveQuad = live && corners ? innerQuad(corners, live) : null;
   const runPreview = async () => {
     if (!ok) return setMsg("Önce baskı alanını çiz.");
     if (!design) return setMsg("Denemek için baskıya hazır bir tasarım lazım.");
@@ -233,12 +296,29 @@ export function AreaEditor(props: {
               onPointerUp={up}
               onPointerCancel={up}
             >
+              {fill && liveQuad && dimg && (
+                <image
+                  href={dimg.url}
+                  x={0}
+                  y={0}
+                  width={dimg.w}
+                  height={dimg.h}
+                  preserveAspectRatio="none"
+                  opacity={0.92}
+                  pointerEvents="none"
+                  transform={`matrix(${(liveQuad[1][0] - liveQuad[0][0]) / dimg.w} ${(liveQuad[1][1] - liveQuad[0][1]) / dimg.w} ${(liveQuad[3][0] - liveQuad[0][0]) / dimg.h} ${(liveQuad[3][1] - liveQuad[0][1]) / dimg.h} ${liveQuad[0][0]} ${liveQuad[0][1]})`}
+                />
+              )}
               {fill && corners && (
                 <g>
-                  <polygon points={corners.map((q) => q.join(",")).join(" ")} fill="rgba(255,90,30,0.08)" stroke="#ff5a1e" strokeWidth={hs * 0.25} className="cursor-move" />
-                  {fillInfo && fillInfo.at === JSON.stringify(corners) && (
+                  <polygon points={corners.map((q) => q.join(",")).join(" ")} fill="rgba(255,90,30,0.02)" stroke="#ff5a1e" strokeWidth={hs * 0.2} className="cursor-move" />
+                  {corners.map((q, i) => {
+                    const n = corners[(i + 1) % 4];
+                    return <rect key={`e${i}`} x={(q[0] + n[0]) / 2 - hs * 0.45} y={(q[1] + n[1]) / 2 - hs * 0.45} width={hs * 0.9} height={hs * 0.9} rx={hs * 0.15} fill="#ff5a1e" className={i % 2 ? "cursor-ew-resize" : "cursor-ns-resize"} />;
+                  })}
+                  {liveQuad && (
                     <polygon
-                      points={innerQuad(corners, fillInfo.f).map((q) => q.join(",")).join(" ")}
+                      points={liveQuad.map((q) => q.join(",")).join(" ")}
                       fill="none"
                       stroke="#1e6bff"
                       strokeDasharray={`${hs} ${hs * 0.6}`}
@@ -278,6 +358,7 @@ export function AreaEditor(props: {
           )}
         </div>
         <p className="text-xs text-muted">
+          {fill ? "Tasarım çerçevenin içinde canlı görünür: köşeleri (yuvarlak) ya da kenarları (kare) sürükle, tasarım oranı bozulmadan büyür/küçülür ve eğilir. Kesin sonuç için Önizleme. " : ""}
           Turuncu kutu = baskı alanı. Mavi kesikli çizgi = 12×16 baskının yaklaşık yeri (katlı tişörtte motor genişliği tişörtün kendisine göre ayarlar,
           kesin sonuç için Önizleme&apos;ye bak).
         </p>
@@ -306,12 +387,11 @@ export function AreaEditor(props: {
               <input type="checkbox" checked={lock} onChange={(e) => setLock(e.target.checked)} />
               🔒 Oran kilidi (köşe çekince çerçeve oranı korunur)
             </label>
-            {fillInfo && fillInfo.at === JSON.stringify(corners) && (fillInfo.f.u1 - fillInfo.f.u0 < 0.985 || fillInfo.f.v1 - fillInfo.f.v0 < 0.985) && (
+            {live && liveQuad && (live.u1 - live.u0 < 0.985 || live.v1 - live.v0 < 0.985) && (
               <button
                 type="button"
                 onClick={() => {
-                  setCorners(innerQuad(corners, fillInfo.f).map((q) => q.map(Math.round)));
-                  setFillInfo({ f: { u0: 0, u1: 1, v0: 0, v1: 1 }, at: JSON.stringify(innerQuad(corners, fillInfo.f).map((q) => q.map(Math.round))) });
+                  setCorners(liveQuad.map((q) => q.map(Math.round)));
                   setLock(true);
                 }}
                 className="h-9 cursor-pointer rounded-lg bg-[#1e6bff] px-3 text-sm font-semibold text-white"
@@ -319,11 +399,11 @@ export function AreaEditor(props: {
                 ⤢ Çerçeveyi tasarıma uydur
               </button>
             )}
-            {fillInfo && fillInfo.at === JSON.stringify(corners) && (
+            {live && (
               <span className="text-xs text-muted">
-                {fillInfo.f.u1 - fillInfo.f.u0 >= 0.985 && fillInfo.f.v1 - fillInfo.f.v0 >= 0.985
+                {live.u1 - live.u0 >= 0.985 && live.v1 - live.v0 >= 0.985
                   ? "✓ Tasarım çerçeveyi tam dolduruyor."
-                  : "Mavi kesikli çizgi = tasarımın oturduğu yer. Boşluk kalmasın diye 'Çerçeveyi tasarıma uydur'a bas, sonra kilit açıkken köşeden büyüt."}
+                  : "Tasarım bu çerçeveyi bir yönde doldurmuyor (mavi kesikli çizgi). 'Çerçeveyi tasarıma uydur'a bas, sonra kilit açıkken köşeden büyüt."}
               </span>
             )}
           </div>
