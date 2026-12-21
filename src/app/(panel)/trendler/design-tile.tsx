@@ -98,6 +98,16 @@ export function DesignTile({ d }: { d: DesignItem }) {
   const [mk, setMk] = useState<"idle" | "run">("idle");
   const [mkMsg, setMkMsg] = useState<string | null>(null);
   const [gallery, setGallery] = useState(false);
+  const [coverBusy, setCoverBusy] = useState(false);
+  const [coverLocal, setCoverLocal] = useState<string | null>(null);
+  const coverName = coverLocal ?? d.etsy?.cover ?? d.mockups[0]?.name ?? "";
+  const makeCover = async (name: string) => {
+    setCoverBusy(true);
+    setCoverLocal(name);
+    await fetch("/api/etsy/draft", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: d.id, cover: name }) }).catch(() => null);
+    setCoverBusy(false);
+    router.refresh();
+  };
 
   const [flow, setFlow] = useState<"" | "prep" | "mock" | "seo">("");
   const [flowErr, setFlowErr] = useState("");
@@ -442,12 +452,17 @@ export function DesignTile({ d }: { d: DesignItem }) {
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="font-display text-lg font-bold">Mockuplar · {d.mockups.length} görsel</h2>
-                <p className="text-xs text-muted">İlk görsel kapak. {d.report.mockupDrive ? `Drive: ${d.report.mockupDrive}.` : ""}</p>
+                <p className="text-xs text-muted">
+                  ★ işaretli görsel Etsy&apos;de kapak olur; değiştirmek için başka bir görselin altındaki <b>☆ Kapak yap</b>&apos;a bas.
+                  {d.etsy?.listingId ? " Etsy'deki taslağa yansıması için kartta ↻ Etsy taslağını güncelle'ye bas." : ""} {d.report.mockupDrive ? `Drive: ${d.report.mockupDrive}.` : ""}
+                </p>
               </div>
               <button type="button" onClick={() => setGallery(false)} className="cursor-pointer px-2 text-xl text-muted" aria-label="Kapat">×</button>
             </div>
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
-              {d.mockups.map((m, i) => (
+              {[...d.mockups]
+                .sort((a, b) => (a.name === coverName ? -1 : b.name === coverName ? 1 : 0))
+                .map((m) => (
                 <li key={m.name} className="flex flex-col gap-1">
                   {m.view && (
                     <a href={m.view} target="_blank" rel="noreferrer">
@@ -456,10 +471,16 @@ export function DesignTile({ d }: { d: DesignItem }) {
                     </a>
                   )}
                   <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted">
-                      {i === 0 ? "★ Kapak · " : ""}
-                      {m.name}
-                    </span>
+                    {m.name === coverName ? (
+                      <span className="font-semibold text-[#c2410c]">★ Kapak · {m.name}</span>
+                    ) : (
+                      <span className="flex items-center gap-2 text-muted">
+                        {m.name}
+                        <button type="button" disabled={coverBusy} onClick={() => makeCover(m.name)} className="cursor-pointer rounded border border-line-strong px-1.5 py-0.5 text-[11px] font-semibold text-ink hover:border-[#c2410c] disabled:opacity-50">
+                          ☆ Kapak yap
+                        </button>
+                      </span>
+                    )}
                     {m.download && (
                       <a href={m.download} className="font-semibold text-accent">
                         ⬇ İndir
