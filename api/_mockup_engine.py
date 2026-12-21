@@ -427,13 +427,24 @@ def _avail_height(sil, q, img_rest):
         return None
 
 
+def _kmeans(x, k, it=15):
+    """Kucuk numpy k-means (OpenCV sunucuda yok)."""
+    rng = np.random.default_rng(0)
+    c = x[rng.choice(len(x), size=min(k, len(x)), replace=False)].copy()
+    for _ in range(it):
+        lab = np.argmin(((x[:, None, :] - c[None]) ** 2).sum(-1), 1)
+        for j in range(len(c)):
+            if (lab == j).any():
+                c[j] = x[lab == j].mean(0)
+    return c
+
+
 def _color_shirt_mask(reg, fabc, seed, tol=32.0):
     """Tisort maskesi (cerceve modu icin). Kumas rengine (ton/doygunluk agirlikli) yakin, tohuma
     bagli bolge bulunur; sonra DIS BUKEY ORTUSU alinir: tisortun icinde asla delik/girinti olmaz
     (tasarim icten bozulmaz), yalnizca tisortun disina tasan kisim kesilir.
     Tisortu zeminden ayiramiyorsa None doner."""
     try:
-        import cv2
         r = reg.astype(np.float32)
         cl = r.mean(axis=2)
         cc = r - cl[..., None]
@@ -444,9 +455,7 @@ def _color_shirt_mask(reg, fabc, seed, tol=32.0):
         patch = r[max(0, sy0 - rad):sy0 + rad, max(0, sx0 - rad):sx0 + rad].reshape(-1, 3)
         refs = [np.asarray(fabc, np.float32)]
         if len(patch) > 50:
-            _, _, cen = cv2.kmeans(patch[:: max(1, len(patch) // 4000)].astype(np.float32), 4, None,
-                                   (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 1.0), 2, cv2.KMEANS_PP_CENTERS)
-            refs += list(cen)
+            refs += list(_kmeans(patch[:: max(1, len(patch) // 4000)].astype(np.float32), 4))
         d = None
         for f in refs:
             dd = np.sqrt(((cc - (f - f.mean())) ** 2).sum(axis=2)) * 3.0 + np.abs(cl - float(f.mean())) * 0.5
@@ -463,16 +472,21 @@ def _color_shirt_mask(reg, fabc, seed, tol=32.0):
         frac = sh.mean()
         if frac > 0.97 or frac < 0.02:
             return None
-        cnts, _ = cv2.findContours(sh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-        if not cnts:
+        # dis bukey ortu (yalnizca kenar pikselleri yeter)
+        edge = sh.astype(bool) & ~ndimage.binary_erosion(sh.astype(bool))
+        ys, xs = np.nonzero(edge)
+        if len(xs) < 3:
             return None
-        hull = cv2.convexHull(np.vstack(cnts))
-        out = np.zeros_like(sh)
-        cv2.fillPoly(out, [hull], 1)
+        from scipy.spatial import ConvexHull
+        from PIL import ImageDraw
+        pts = np.stack([xs, ys], 1)
+        hv = pts[ConvexHull(pts).vertices]
+        im = Image.new("L", (sh.shape[1], sh.shape[0]), 0)
+        ImageDraw.Draw(im).polygon([tuple(map(float, q)) for q in hv], fill=255)
+        out = np.asarray(im, np.float32) / 255.0
         if out.mean() > 0.97:
             return None
-        m = cv2.GaussianBlur(out.astype(np.float32), (0, 0), 1.5)
-        return np.clip(m, 0, 1)
+        return np.clip(ndimage.gaussian_filter(out, 1.5), 0, 1)
     except Exception:
         return None
 
