@@ -1,7 +1,7 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { EtsyError } from "@/lib/etsy";
-import { fixDraft, sendDraft, type EtsyState } from "@/lib/etsy-draft";
+import { deleteDraft, fixDraft, sendDraft, syncDraft, type EtsyState } from "@/lib/etsy-draft";
 
 export const maxDuration = 300;
 
@@ -49,17 +49,44 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ ok: true, started: todo.length, skipped: ids.length - todo.length });
 }
 
-/** Önceden gönderilmiş taslağa SKU + bölüm uygula */
+/** PUT {id, fix:true}: SKU + bölüm uygula · PUT {id}: ↻ taslağı paneldekiyle güncelle (sunucuda) */
 export async function PUT(req: NextRequest) {
-  const b = (await req.json().catch(() => null)) as { id?: string } | null;
+  const supabase = await createClient();
+  const b = (await req.json().catch(() => null)) as { id?: string; fix?: boolean } | null;
+  const id = String(b?.id ?? "");
   try {
-    return NextResponse.json({ ok: true, etsy: await fixDraft(String(b?.id ?? "")) });
+    if (b?.fix) return NextResponse.json({ ok: true, etsy: await fixDraft(id) });
+    const set = async (s: Partial<EtsyState>) => {
+      const { data: cur } = await supabase.from("designs").select("etsy").eq("id", id).maybeSingle();
+      await supabase.from("designs").update({ etsy: { ...((cur?.etsy as EtsyState | null) ?? {}), ...s, at: new Date().toISOString() } }).eq("id", id);
+    };
+    await set({ status: "running", step: "Güncelleniyor", error: undefined });
+    after(async () => {
+      try {
+        const r = await syncDraft(id, set);
+        await set({ status: "done", step: "", notes: r.notes, cover: r.cover, sku: r.sku });
+      } catch (e) {
+        await set({ status: "done", step: "", error: e instanceof Error ? e.message : "Güncellenemedi." });
+      }
+    });
+    return NextResponse.json({ ok: true });
   } catch (e) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : String(e) });
   }
 }
 
-/** Kapak seçimi (gönderilmeden önce) */
+/** 🗑 Etsy taslağını sil (sadece taslak) */
+export async function DELETE(req: NextRequest) {
+  const id = req.nextUrl.searchParams.get("id") ?? "";
+  try {
+    await deleteDraft(id);
+    return NextResponse.json({ ok: true });
+  } catch (e) {
+    return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : "Silinemedi." });
+  }
+}
+
+/** Kapak seçimi */
 export async function PATCH(req: NextRequest) {
   const supabase = await createClient();
   const b = (await req.json().catch(() => null)) as { id?: string; cover?: string } | null;

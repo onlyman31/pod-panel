@@ -252,7 +252,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
 
   // 0) SKU + bölüm
   await setState({ step: "Bölüm seçiliyor" });
-  const sku = await nextSku();
+  const sku = prev?.sku ?? (await nextSku());
   const sec = await chooseSection(shop, seo, (d.concept as string) ?? "").catch((e) => ({ id: null, title: null, note: `Bölüm seçilemedi (${e instanceof Error ? e.message : "hata"}).` }));
   if (sec.note) notes.push(sec.note);
 
@@ -308,10 +308,27 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
     await sleep(GAP);
   }
 
-  // 2) mockuplar (kapak önce)
+  // 2) mockuplar (kapak önce) + chartlar + video
+  notes.push(...(await pushMedia(shop, lid, ordered, tpl, (d.video as { path?: string } | null)?.path ?? null, setState)));
+
+  // 4) varyantlar + fiyatlar (aktif ilandaki yapı aynen)
+  await setState({ step: "Varyant ve fiyatlar" });
+  await putInventory(lid, tpl, sku);
+
+  return { listingId: lid, notes, cover: cover?.template_name, sku, section: sec.title ?? undefined };
+}
+
+
+type Ordered = { template_name: string; storage_path: string }[];
+
+/** Görselleri (kapak önce, sonra mockuplar, sonra chartlar) ve varsa videoyu yükler; uyarıları döndürür */
+async function pushMedia(shop: number, lid: number, ordered: Ordered, tpl: EtsyTemplate, videoPath: string | null, setState: (s: Partial<EtsyState>) => Promise<void>) {
+  const supabase = await createClient();
+  const notes: string[] = [];
+  const total = ordered.length + tpl.chartImageIds.length;
   let rank = 1;
   for (const m of ordered) {
-    await setState({ step: `Görsel ${rank}/${ordered.length + tpl.chartImageIds.length}` });
+    await setState({ step: `Görsel ${rank}/${total}` });
     const { data: blob } = await supabase.storage.from("mockups").download(m.storage_path);
     if (!blob) {
       notes.push(`${m.template_name} indirilemedi`);
@@ -328,10 +345,10 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
     }
     await sleep(GAP);
   }
-  // 3) chartlar (şablondaki görseller yeniden kullanılır)
+  // chartlar: şablondaki görseller yeniden kullanılır (yeniden yüklenmez)
   for (const imgId of tpl.chartImageIds) {
     if (rank > 20) break;
-    await setState({ step: `Görsel ${rank}/${ordered.length + tpl.chartImageIds.length}` });
+    await setState({ step: `Görsel ${rank}/${total}` });
     try {
       const fd = new FormData();
       fd.append("listing_image_id", String(imgId));
@@ -343,12 +360,9 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
     }
     await sleep(GAP);
   }
-
-  // 3b) video (varsa; sen beğenip ürettiysen)
-  const vpath = (d.video as { path?: string } | null)?.path;
-  if (vpath) {
+  if (videoPath) {
     await setState({ step: "Video" });
-    const { data: vb } = await supabase.storage.from("mockups").download(vpath);
+    const { data: vb } = await supabase.storage.from("mockups").download(videoPath);
     if (vb) {
       const fd = new FormData();
       fd.append("video", new File([vb], "video.mp4", { type: "video/mp4" }));
@@ -361,10 +375,77 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
       await sleep(GAP);
     }
   }
+  return notes;
+}
 
-  // 4) varyantlar + fiyatlar (aktif ilandaki yapı aynen)
+/** Sadece TASLAK ilana dokunulur; yayındaysa (ya da satıştaysa) reddedilir */
+async function assertDraft(lid: number) {
+  const l = await etsyFetch<{ state: string }>(`/listings/${lid}`);
+  if (l.state !== "draft") throw new EtsyError(`Bu ilan artık taslak değil (${l.state}); panelden değiştirilmez/silinmez.`, "api");
+}
+
+/**
+ * ↻ Etsy taslağını güncelle: başlık, açıklama, etiket, malzeme, bölüm, görseller (kapak dahil), video, varyant/fiyat, SKU
+ * panelde ne varsa ona eşitlenir. Sadece taslakta.
+ */
+export async function syncDraft(designId: string, setState: (s: Partial<EtsyState>) => Promise<void>) {
+  const supabase = await createClient();
+  const tpl = await loadTemplate();
+  const { shop_id: shop } = await etsyCreds();
+  const { data: d } = await supabase.from("designs").select("id, seo, etsy, concept, video").eq("id", designId).maybeSingle();
+  const st = (d?.etsy as EtsyState | null) ?? null;
+  if (!d || !st?.listingId || !tpl || !shop) throw new EtsyError("Etsy taslağı bulunamadı.", "api");
+  const lid = st.listingId;
+  await setState({ step: "Kontrol" });
+  await assertDraft(lid);
+  const seo = d.seo as SeoResult | null;
+  if (!seo || !seo.title || !seo.description) throw new EtsyError("SEO hazır değil.", "api");
+  const notes: string[] = [];
+
+  // metinler
+  await setState({ step: "Başlık, açıklama, etiketler" });
+  const tags = [...new Set((seo.tags ?? []).map((t) => cleanTag(t.k)).filter(Boolean))].slice(0, 13);
+  const mats = [...new Set((seo.materials ?? []).map(cleanMaterial).filter(Boolean))].slice(0, 13);
+  const form: Record<string, string> = { title: cleanTitle(seo.title), description: seo.description, tags: tags.join(",") };
+  if (mats.length) form.materials = mats.join(",");
+  await etsyFetch(`/shops/${shop}/listings/${lid}`, { method: "PATCH", form });
+  await sleep(GAP);
+
+  // görseller: eskileri kaldır (chartlar sadece ilandan ayrılır, mağazada kalır), sırayla yeniden ekle
+  await setState({ step: "Eski görseller kaldırılıyor" });
+  const { results: imgs } = await etsyFetch<{ results: { listing_image_id: number }[] }>(`/listings/${lid}/images`);
+  for (const im of imgs) {
+    await etsyFetch(`/shops/${shop}/listings/${lid}/images/${im.listing_image_id}`, { method: "DELETE" }).catch(() => null);
+    await sleep(GAP);
+  }
+  const { data: vids } = await etsyFetch<{ results: { video_id: number }[] }>(`/listings/${lid}/videos`)
+    .then((r) => ({ data: r.results }))
+    .catch(() => ({ data: [] as { video_id: number }[] }));
+  for (const v of vids) {
+    await etsyFetch(`/shops/${shop}/listings/${lid}/videos/${v.video_id}`, { method: "DELETE" }).catch(() => null);
+    await sleep(GAP);
+  }
+  const { data: mrows } = await supabase.from("design_mockups").select("template_name, storage_path, sort").eq("design_id", designId).order("sort");
+  const mocks = (mrows ?? []) as MockRow[];
+  const { data: trows } = await supabase.from("mockup_templates").select("name, color, kind");
+  const cover = pickCover(mocks, (trows ?? []) as TplRow[], 0, st.cover) ;
+  const ordered = cover ? [cover, ...mocks.filter((m) => m !== cover)] : mocks;
+  notes.push(...(await pushMedia(shop, lid, ordered, tpl, (d.video as { path?: string } | null)?.path ?? null, setState)));
+
+  // varyant/fiyat + SKU
   await setState({ step: "Varyant ve fiyatlar" });
+  const sku = st.sku ?? (await nextSku());
   await putInventory(lid, tpl, sku);
+  return { notes, cover: cover?.template_name, sku };
+}
 
-  return { listingId: lid, notes, cover: cover?.template_name, sku, section: sec.title ?? undefined };
+/** 🗑 Etsy'den sil: sadece taslak ilan silinir; SKU numarası tasarımda kalır */
+export async function deleteDraft(designId: string) {
+  const supabase = await createClient();
+  const { data: d } = await supabase.from("designs").select("etsy").eq("id", designId).maybeSingle();
+  const st = (d?.etsy as EtsyState | null) ?? null;
+  if (!st?.listingId) throw new EtsyError("Etsy taslağı yok.", "api");
+  await assertDraft(st.listingId);
+  await etsyFetch(`/listings/${st.listingId}`, { method: "DELETE" });
+  await supabase.from("designs").update({ etsy: { sku: st.sku, cover: st.cover, at: new Date().toISOString() } }).eq("id", designId);
 }
