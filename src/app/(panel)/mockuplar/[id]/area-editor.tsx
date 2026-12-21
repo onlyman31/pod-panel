@@ -166,6 +166,10 @@ export function AreaEditor(props: {
     const p = pt(e);
     const cx = (v: number) => Math.max(0, Math.min(nat.w, v));
     const cy = (v: number) => Math.max(0, Math.min(nat.h, v));
+    // çerçeve köşeleri tek tek kırpılmaz (kırpılınca şekli bozulup tasarım eğri basılıyordu):
+    // fotoğrafın dışına biraz taşabilir; motor zaten yalnızca tişörtün üstüne basar
+    const lx = (v: number) => Math.max(-nat.w * 0.5, Math.min(nat.w * 1.5, v));
+    const ly = (v: number) => Math.max(-nat.h * 0.5, Math.min(nat.h * 1.5, v));
     const [x0, y0, x1, y1] = d.r;
     const dx = p.x - d.x;
     const dy = p.y - d.y;
@@ -180,7 +184,13 @@ export function AreaEditor(props: {
       const ca = Math.cos(ang), sa = Math.sin(ang);
       return setCorners(d.c.map(([x, y]) => [c0[0] + (x - c0[0]) * ca - (y - c0[1]) * sa, c0[1] + (x - c0[0]) * sa + (y - c0[1]) * ca]));
     }
-    if (d.c && d.mode === "cmove") return setCorners(d.c.map(([x, y]) => [cx(x + dx), cy(y + dy)]));
+    if (d.c && d.mode === "cmove") {
+      // bütün çerçeve birlikte kayar; merkezi fotoğrafın içinde kalır
+      const c0 = [d.c.reduce((a, q) => a + q[0], 0) / 4, d.c.reduce((a, q) => a + q[1], 0) / 4];
+      const mx = Math.max(-c0[0], Math.min(nat.w - c0[0], dx));
+      const my = Math.max(-c0[1], Math.min(nat.h - c0[1], dy));
+      return setCorners(d.c.map(([x, y]) => [x + mx, y + my]));
+    }
     if (d.c && d.mode.startsWith("e")) {
       // kenar: sadece o kenar, kendi dik yönünde (çerçeve dönük olsa da) içeri/dışarı gider
       const k = Number(d.mode.slice(1));
@@ -190,7 +200,7 @@ export function AreaEditor(props: {
       const nl = Math.hypot(n0[0], n0[1]) || 1;
       const n = [n0[0] / nl, n0[1] / nl];
       const t = Math.max(-nl * 0.85, dx * n[0] + dy * n[1]);
-      return setCorners(d.c.map((q, i) => (i === k || i === (k + 1) % 4 ? [cx(q[0] + n[0] * t), cy(q[1] + n[1] * t)] : q)));
+      return setCorners(d.c.map((q, i) => (i === k || i === (k + 1) % 4 ? [lx(q[0] + n[0] * t), ly(q[1] + n[1] * t)] : q)));
     }
     if (d.c && d.mode.startsWith("c")) {
       const k = Number(d.mode.slice(1));
@@ -201,9 +211,9 @@ export function AreaEditor(props: {
         const len0 = Math.hypot(v0[0], v0[1]) || 1;
         const proj = ((d.c[k][0] + dx - o[0]) * v0[0] + (d.c[k][1] + dy - o[1]) * v0[1]) / len0;
         const f = Math.max(0.15, proj / len0);
-        return setCorners(d.c.map((q) => [cx(o[0] + (q[0] - o[0]) * f), cy(o[1] + (q[1] - o[1]) * f)]));
+        return setCorners(d.c.map((q) => [lx(o[0] + (q[0] - o[0]) * f), ly(o[1] + (q[1] - o[1]) * f)]));
       }
-      return setCorners(d.c.map((q, i) => (i === k ? [cx(q[0] + dx), cy(q[1] + dy)] : q)));
+      return setCorners(d.c.map((q, i) => (i === k ? [lx(q[0] + dx), ly(q[1] + dy)] : q)));
     }
     if (d.mode === "new" && fill) {
       const r = [d.x, d.y, cx(p.x), cy(p.y)];
