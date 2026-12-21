@@ -61,6 +61,44 @@ export async function addPhotoTemplate(input: { product: string; name: string; s
   return { error: null, id: data.id as string };
 }
 
+/**
+ * Toplu yükleme: dosya depoya yüklendikten sonra şablonu açar.
+ * Yanında mockup_ayarlari.json ayarı geldiyse hemen kullanıma açılır; gelmediyse çerçevesi çizilene kadar taslak kalır.
+ */
+export async function addBulkTemplate(input: { product: string; name: string; storagePath: string; color: string; kind: string; w: number; h: number; cfg?: unknown }) {
+  const { supabase, uid } = await sb();
+  if (!isProduct(input.product)) return { error: "Geçersiz ürün.", id: null, draft: false };
+  if (!input.storagePath.startsWith(uid + "/templates/")) return { error: "Geçersiz dosya yolu.", id: null, draft: false };
+  const kind = (KINDS as readonly string[]).includes(input.kind) ? input.kind : "katli";
+  const given = input.cfg as { areas?: Record<string, unknown>[] } | null | undefined;
+  let cfg: Record<string, unknown>;
+  let draft = false;
+  if (given && Array.isArray(given.areas) && given.areas.length && Array.isArray(given.areas[0]?.rect)) {
+    cfg = { ...(given as Record<string, unknown>), enabled: true };
+    delete cfg.draft;
+  } else {
+    const W = num(input.w, 100, 20000, 2000);
+    const H = num(input.h, 100, 20000, 2000);
+    const rect = [Math.round(W * 0.3), Math.round(H * 0.3), Math.round(W * 0.7), Math.round(H * 0.75)];
+    cfg = { areas: [{ type: "tisort", rect, angle: 0, folded: kind === "katli", align: "top" }], hide: [], enabled: true, draft: true };
+    draft = true;
+  }
+  const { data, error } = await supabase
+    .from("mockup_templates")
+    .upsert(
+      { product: input.product, name: input.name.slice(0, 120), storage_path: input.storagePath, cfg, kind, color: input.color.slice(0, 40), enabled: !draft, sort: 50 },
+      { onConflict: "owner_id,product,name" },
+    )
+    .select("id")
+    .single();
+  if (error || !data) return { error: "Kaydedilemedi.", id: null, draft };
+  return { error: null, id: data.id as string, draft };
+}
+
+export async function refreshMockups() {
+  revalidatePath("/mockuplar");
+}
+
 /** Düzenleyiciden gelen baskı alanını kaydeder; yaka, gizlenen alanlar gibi diğer ayarlar korunur */
 export async function saveTemplateArea(id: string, area: { rect: number[]; angle: number; folded: boolean; print_scale: number; fill?: boolean; corners?: number[][] }) {
   const { supabase } = await sb();

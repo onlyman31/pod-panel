@@ -20,14 +20,32 @@ export default async function TemplateEditPage({ params }: { params: Promise<{ i
   const { data: dsig } = rows.length ? await supabase.storage.from("designs").createSignedUrls(rows.map((r) => r.storage_path as string), 3600) : { data: [] };
   const dview = new Map((dsig ?? []).map((x) => [x.path, x.signedUrl]));
   const cfg = (t.cfg as { areas?: Record<string, unknown>[]; draft?: boolean } | null) ?? {};
+  // toplu yüklemeden sonra: çerçevesi henüz çizilmemiş sıradaki şablon
+  const { data: nextRows } = await supabase
+    .from("mockup_templates")
+    .select("id, name")
+    .eq("cfg->>draft", "true")
+    .neq("id", t.id)
+    .order("sort", { ascending: true })
+    .order("name", { ascending: true })
+    .limit(1);
+  const next = nextRows?.[0] ?? null;
+  const { count: draftLeft } = await supabase.from("mockup_templates").select("id", { count: "exact", head: true }).eq("cfg->>draft", "true");
   const a = cfg.areas?.[0] ?? {};
 
   return (
     <>
       <header className="flex flex-col gap-1.5">
-        <Link href="/mockuplar" className="text-sm text-muted hover:text-ink">
-          ← Mockup şablonları
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link href="/mockuplar" className="text-sm text-muted hover:text-ink">
+            ← Mockup şablonları
+          </Link>
+          {next && (
+            <Link href={`/mockuplar/${next.id}`} className="ml-auto rounded-lg bg-[#efe9ff] px-3 py-1.5 text-sm font-semibold text-[#5b3cc4] hover:bg-[#e3d9ff]">
+              Sıradaki şablon → <span className="font-normal">({draftLeft ?? 0} tanesinin çerçevesi çizilmedi)</span>
+            </Link>
+          )}
+        </div>
         <h1 className="font-display text-[26px] font-bold">
           Baskı alanı · {t.name} {t.color ? `· ${t.color}` : ""}
         </h1>

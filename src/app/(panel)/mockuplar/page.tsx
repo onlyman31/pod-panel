@@ -1,8 +1,7 @@
 import { createClient, getAuth } from "@/lib/supabase/server";
 import { listCharts } from "@/lib/charts";
 import { Charts } from "./charts";
-import { ImportForm } from "./import-form";
-import { PhotoForm } from "./photo-form";
+import { BulkForm } from "./bulk-form";
 import { TemplateCard, type TemplateItem } from "./template-row";
 
 const LABEL: Record<string, string> = { tshirt: "Kısa kol tişört", longsleeve: "Uzun kol tişört", sweatshirt: "Sweatshirt" };
@@ -39,13 +38,12 @@ export default async function MockupsPage() {
       <header className="flex flex-col gap-1.5">
         <h1 className="font-display text-[30px] font-bold">Mockup şablonları</h1>
         <p className="text-sm text-muted">
-          Mockup Studio&apos;nun motoru. Yeni şablonu fotoğraftan ekleyip baskı alanını burada çizebilirsin. Baskıya hazır tasarımda &quot;🖼 Mockup üret&quot;e basınca tasarım bu şablonların hepsine yerleşir.
+          Mockup Studio&apos;nun motoru. Mockup fotoğraflarını klasörden topluca ekleyip baskı alanını burada çizebilirsin. Baskıya hazır tasarımda &quot;🖼 Mockup üret&quot;e basınca tasarım bu şablonların hepsine yerleşir.
           Sıra numarası en küçük olan kapak görselidir.
         </p>
       </header>
       {me && <Charts uid={me.id} items={charts.map((c) => ({ ...c, view: chartView.get(c.path) ?? null }))} />}
-      {me && <PhotoForm uid={me.id} />}
-      {me && <ImportForm uid={me.id} />}
+      {me && <BulkForm uid={me.id} existing={rows.map((r) => ({ product: r.product as string, name: r.name as string, color: (r.color as string) ?? "", kind: (r.kind as string) ?? "" }))} />}
       {[...groups.entries()].map(([p, items]) => (
         <section key={p} className="flex flex-col gap-3 rounded-xl border border-line bg-white p-4">
           <h2 className="font-display text-base font-bold">
