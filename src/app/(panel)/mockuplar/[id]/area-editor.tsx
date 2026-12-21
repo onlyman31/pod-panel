@@ -166,10 +166,18 @@ export function AreaEditor(props: {
       const rh = rotHandle(corners, hs);
       if (Math.hypot(p.x - rh.h[0], p.y - rh.h[1]) < hs * 1.2) return void (drag.current = { mode: "rot", x: p.x, y: p.y, r: [], c: corners.map((q) => [...q]) });
       const k = corners.findIndex(([x, y]) => Math.abs(p.x - x) < hs * 1.4 && Math.abs(p.y - y) < hs * 1.4);
-      if (k >= 0) return void (drag.current = { mode: (`c${k}` as Drag["mode"]), x: p.x, y: p.y, r: [], c: corners.map((q) => [...q]) });
+      // tasarım seçiliyse çerçeve = tasarımın kendisi: tutunca önce tasarımın görünen sınırına oturur
+      const base = live ? innerQuad(corners, live) : corners.map((q) => [...q]);
+      if (k >= 0) {
+        if (live) setCorners(base);
+        return void (drag.current = { mode: (`c${k}` as Drag["mode"]), x: p.x, y: p.y, r: [], c: base });
+      }
       const mids = corners.map((q, i) => [(q[0] + corners[(i + 1) % 4][0]) / 2, (q[1] + corners[(i + 1) % 4][1]) / 2]);
       const e2 = mids.findIndex(([x, y]) => Math.abs(p.x - x) < hs * 1.3 && Math.abs(p.y - y) < hs * 1.3);
-      if (e2 >= 0) return void (drag.current = { mode: (`e${e2}` as Drag["mode"]), x: p.x, y: p.y, r: [], c: corners.map((q) => [...q]) });
+      if (e2 >= 0) {
+        if (live) setCorners(base);
+        return void (drag.current = { mode: (`e${e2}` as Drag["mode"]), x: p.x, y: p.y, r: [], c: base });
+      }
       if (inPoly(p, corners)) return void (drag.current = { mode: "cmove", x: p.x, y: p.y, r: [], c: corners.map((q) => [...q]) });
     }
     if (rect && !fill) {
@@ -212,6 +220,43 @@ export function AreaEditor(props: {
       const mx = Math.max(-c0[0], Math.min(nat.w - c0[0], dx));
       const my = Math.max(-c0[1], Math.min(nat.h - c0[1], dy));
       return setCorners(d.c.map(([x, y]) => [x + mx, y + my]));
+    }
+    if (d.c && dimg && (d.mode.startsWith("e") || /^c\d$/.test(d.mode))) {
+      // TASARIM GİBİ (Mockup Studio / Canva): oran kilitli, tasarım hiç bozulmaz.
+      // Hangi kenarı/köşeyi çekersen o yöne büyür-küçülür; karşı kenar/köşe yerinde kalır.
+      const c = d.c;
+      const ux = c[1][0] - c[0][0], uy = c[1][1] - c[0][1];
+      const vx = c[3][0] - c[0][0], vy = c[3][1] - c[0][1];
+      const W = Math.hypot(ux, uy) || 1, H = Math.hypot(vx, vy) || 1;
+      const u = [ux / W, uy / W], v = [vx / H, vy / H];
+      const r = dimg.h / dimg.w;
+      const ds = dx * u[0] + dy * u[1], dt = dx * v[0] + dy * v[1];
+      const MIN = 30;
+      let s0 = 0, s1 = W, t0 = 0, t1 = H;
+      if (d.mode.startsWith("e")) {
+        const k = Number(d.mode.slice(1)); // 0 üst, 1 sağ, 2 alt, 3 sol
+        if (k === 0 || k === 2) {
+          const nh = Math.max(MIN, k === 0 ? H - dt : H + dt);
+          const nw = nh / r;
+          if (k === 0) t0 = H - nh; else t1 = nh;
+          s0 = W / 2 - nw / 2; s1 = W / 2 + nw / 2;
+        } else {
+          const nw = Math.max(MIN, k === 3 ? W - ds : W + ds);
+          const nh = nw * r;
+          if (k === 3) s0 = W - nw; else s1 = nw;
+          t0 = H / 2 - nh / 2; t1 = H / 2 + nh / 2;
+        }
+      } else {
+        const k = Number(d.mode.slice(1)); // 0 sol-üst, 1 sağ-üst, 2 sağ-alt, 3 sol-alt
+        const sx = k === 0 || k === 3 ? -1 : 1, sy = k === 0 || k === 1 ? -1 : 1;
+        // köşegen yönünde ne kadar çekildi
+        const grow = (sx * ds + sy * dt * r) / (1 + r * r);
+        const nw = Math.max(MIN, W + grow * 1), nh = nw * r;
+        if (sx < 0) s0 = W - nw; else s1 = nw;
+        if (sy < 0) t0 = H - nh; else t1 = nh;
+      }
+      const at = (ss: number, tt: number) => [lx(c[0][0] + ss * u[0] + tt * v[0]), ly(c[0][1] + ss * u[1] + tt * v[1])];
+      return setCorners([at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)]);
     }
     if (d.c && d.mode.startsWith("e")) {
       // kenar: sadece o kenar, kendi dik yönünde (çerçeve dönük olsa da) içeri/dışarı gider
@@ -458,8 +503,8 @@ export function AreaEditor(props: {
         </div>
         <p className="text-xs text-muted">
           <b>Turuncu çerçeve = baskı alanı.</b> Tasarım çerçevenin <b>içine sığdırılır</b>: oranı korunur, üstten ve ortadan hizalanır, hiç kesilmez.
-          Çerçeveyi daraltır ya da kısaltırsan tasarım küçülür. Köşeden tutunca sadece o köşenin iki kenarı gider (en ve boy ayrı ayrı değişir), kenardan tutunca sadece o kenar
-          gider, ortadan tutunca taşınır, üstteki <b>↻</b> ile çevrilir. Tasarım hiçbir zaman sündürülmez.
+          Tutunca çerçeve tasarımın kendisine oturur ve tasarım gibi davranır: hangi kenarı ya da köşeyi çekersen tasarım o yöne büyür/küçülür, karşı taraf yerinde kalır.
+          Ortadan tutunca taşınır, üstteki <b>↻</b> ile çevrilir. Tasarım hiçbir zaman sündürülmez.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <select value={design} onChange={(e) => setDesign(e.target.value)} className="h-10 max-w-[260px] rounded-lg border border-line-strong bg-white px-2 text-sm">
