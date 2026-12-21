@@ -141,6 +141,7 @@ Card rules:
 - lasting_tr: Turkish, 1 sentence — an evergreen generic slogan/angle that can sell for weeks, or "Yok".
 - concepts: exactly 4 IP-safe design concepts. "en" = precise English art-direction brief for an image model describing ONLY the artwork (layout, exact final text in quotes, typography, illustration subject, palette, vibe). No product type words, no placeholders like [NAME], no protected names/logos/lyrics/titles. "tr" = Turkish translation.
 - key: short lowercase English slug of the event.
+- MIX (mandatory): at least 12 cards must be specific pop-culture / viral moments from the last 72 hours (a named song or artist climbing charts, a movie or series release/box office result, a TV/streaming moment, a viral TikTok/meme/phrase, a celebrity or sports moment with a generic angle) — each with a real source_url. At most 7 cards may be calendar/holiday/seasonal items, and at most 2 about weather. Do not write vague cards like "shoppers are still looking for gifts" — every card must be one concrete, nameable event or moment.
 - Order by pod_score * trend_score descending. All 25 cards must be about different events.
 IP RULES: ${ipRulesText(custom)}`;
   const user = JSON.stringify({
