@@ -43,7 +43,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   const supabase = await auth();
   if (!supabase) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
-  const body = (await req.json().catch(() => null)) as { id?: string; corners?: number[][] } | null;
+  const body = (await req.json().catch(() => null)) as { id?: string; corners?: number[][]; color?: string; kind?: string } | null;
   const c = body?.corners;
   if (!body?.id || !Array.isArray(c) || c.length !== 4 || c.some((q) => !Array.isArray(q) || q.length !== 2 || q.some((v) => !Number.isFinite(v))))
     return NextResponse.json({ ok: false, error: "Geçersiz çerçeve." }, { status: 400 });
@@ -58,6 +58,9 @@ export async function POST(req: NextRequest) {
   areas[0] = { ...areas[0], rect: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], angle: 0, folded: false, print_scale: 1, fill: true, corners };
   cfg.areas = areas;
   cfg.proposed = true; // taslak kalır; kullanıcı Kaydet'e basınca kullanıma açılır
-  const { error } = await supabase.from("mockup_templates").update({ cfg }).eq("id", body.id);
+  const patch: Record<string, unknown> = { cfg };
+  if (typeof body.color === "string" && body.color.trim()) patch.color = body.color.trim().slice(0, 40);
+  if (body.kind === "katli" || body.kind === "model") patch.kind = body.kind;
+  const { error } = await supabase.from("mockup_templates").update(patch).eq("id", body.id);
   return NextResponse.json({ ok: !error, error: error ? "Kaydedilemedi." : null });
 }
