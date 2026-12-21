@@ -5,15 +5,20 @@ import { useState, useTransition } from "react";
 import { COLORS } from "@/lib/shirt-colors";
 import { deleteTemplate, updateTemplate } from "./actions";
 
-export type TemplateItem = { id: string; name: string; color: string; kind: string; enabled: boolean; sort: number; view: string | null };
+export type TemplateItem = { id: string; name: string; color: string; kind: string; enabled: boolean; sort: number; view: string | null; draft?: boolean };
 
 export { COLORS };
 
-export function TemplateCard({ t }: { t: TemplateItem }) {
+export function TemplateCard({ t, selected, onToggle }: { t: TemplateItem; selected?: boolean; onToggle?: () => void }) {
   const [pending, start] = useTransition();
   const [confirm, setConfirm] = useState(false);
   return (
-    <li className={"flex flex-col gap-2 rounded-lg border p-2 " + (t.enabled ? "border-line" : "border-line opacity-50")}>
+    <li className={"relative flex flex-col gap-2 rounded-lg border p-2 " + (selected ? "border-warn ring-2 ring-warn" : "border-line") + (t.enabled || selected ? "" : " opacity-50")}>
+      {onToggle && (
+        <label className="absolute left-3 top-3 z-10 flex h-7 w-7 cursor-pointer items-center justify-center rounded-md bg-white/90 shadow" title="Toplu silmek için seç">
+          <input type="checkbox" checked={!!selected} onChange={onToggle} className="h-4 w-4 cursor-pointer accent-[#c2410c]" />
+        </label>
+      )}
       <div className="aspect-square overflow-hidden rounded-md bg-[#f2f3f5]">
         {t.view && (
           // eslint-disable-next-line @next/next/no-img-element

@@ -151,6 +151,19 @@ export async function deleteTemplate(id: string) {
   revalidatePath("/mockuplar");
 }
 
+/** Seçilen şablonları topluca siler (fotoğrafları da depodan kalkar) */
+export async function deleteTemplates(ids: string[]) {
+  const { supabase } = await sb();
+  const list = [...new Set(ids.filter((x) => typeof x === "string"))].slice(0, 500);
+  if (!list.length) return { error: "Seçili şablon yok.", n: 0 };
+  const { data } = await supabase.from("mockup_templates").select("id, storage_path").in("id", list);
+  const paths = (data ?? []).map((r) => r.storage_path as string).filter(Boolean);
+  for (let i = 0; i < paths.length; i += 100) await supabase.storage.from("mockups").remove(paths.slice(i, i + 100));
+  const { error } = await supabase.from("mockup_templates").delete().in("id", (data ?? []).map((r) => r.id as string));
+  revalidatePath("/mockuplar");
+  return { error: error ? "Silinemedi." : null, n: (data ?? []).length };
+}
+
 /** Sabit görseli (chart) siler: yalnızca kendi klasöründeki dosya */
 export async function deleteChart(path: string) {
   const supabase = await createClient();

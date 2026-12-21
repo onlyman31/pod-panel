@@ -2,7 +2,8 @@ import { createClient, getAuth } from "@/lib/supabase/server";
 import { listCharts } from "@/lib/charts";
 import { Charts } from "./charts";
 import { BulkForm } from "./bulk-form";
-import { TemplateCard, type TemplateItem } from "./template-row";
+import { type TemplateItem } from "./template-row";
+import { TemplateGrid } from "./template-grid";
 
 const LABEL: Record<string, string> = { tshirt: "Kısa kol tişört", longsleeve: "Uzun kol tişört", sweatshirt: "Sweatshirt" };
 
@@ -11,7 +12,7 @@ export default async function MockupsPage() {
   const me = await getAuth();
   const { data } = await supabase
     .from("mockup_templates")
-    .select("id, product, name, color, kind, enabled, sort, storage_path")
+    .select("id, product, name, color, kind, enabled, sort, storage_path, cfg")
     .order("product")
     .order("sort")
     .order("name");
@@ -29,7 +30,7 @@ export default async function MockupsPage() {
   const groups = new Map<string, TemplateItem[]>();
   for (const r of rows) {
     const g = groups.get(r.product) ?? [];
-    g.push({ id: r.id, name: r.name, color: r.color, kind: r.kind, enabled: r.enabled, sort: r.sort, view: view.get(r.storage_path as string) ?? null });
+    g.push({ id: r.id, name: r.name, color: r.color, kind: r.kind, enabled: r.enabled, sort: r.sort, view: view.get(r.storage_path as string) ?? null, draft: !!(r.cfg as { draft?: boolean } | null)?.draft });
     groups.set(r.product, g);
   }
 
@@ -49,11 +50,7 @@ export default async function MockupsPage() {
           <h2 className="font-display text-base font-bold">
             {LABEL[p] ?? p} · {items.length} şablon
           </h2>
-          <ul className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3">
-            {items.map((t) => (
-              <TemplateCard key={t.id} t={t} />
-            ))}
-          </ul>
+          <TemplateGrid items={items} />
         </section>
       ))}
     </>
