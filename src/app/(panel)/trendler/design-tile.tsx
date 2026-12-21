@@ -297,7 +297,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
           view={d.view}
           productType={d.productType}
           selected={d.mockTpls}
-          made={d.mockups.map((m) => m.name)}
+          made={d.mockups}
           onClose={() => setPicker(false)}
           onStarted={() => {
             setPicker(false);

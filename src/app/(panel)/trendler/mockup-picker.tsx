@@ -4,49 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 
 type Area = { fill: boolean; corners: number[][] | null; rect: number[] | null; angle: number; print_scale: number };
 type Tpl = { id: string; name: string; color: string; kind: string; url: string | null; area: Area };
-type Img = { url: string; w: number; h: number };
 
 const KIND_TR: Record<string, string> = { katli: "Katlı", manken: "Manken", model: "Modelli", duz: "Düz" };
 
-function lerpQuad(c: number[][], u: number, v: number) {
-  const [tl, tr, br, bl] = c;
-  const top = [tl[0] + (tr[0] - tl[0]) * u, tl[1] + (tr[1] - tl[1]) * u];
-  const bot = [bl[0] + (br[0] - bl[0]) * u, bl[1] + (br[1] - bl[1]) * u];
-  return [top[0] + (bot[0] - top[0]) * v, top[1] + (bot[1] - top[1]) * v];
-}
-
-/** Motorla aynı kural: yeni çerçevede genişlik = çerçeve genişliği, boy tasarıma göre; eski ayarda kutuya sığdır, üstten */
-function placeQuad(a: Area, img: Img): number[][] | null {
-  if (a.fill && a.corners) {
-    const [tl, tr, br, bl] = a.corners;
-    const fw = (Math.hypot(tr[0] - tl[0], tr[1] - tl[1]) + Math.hypot(br[0] - bl[0], br[1] - bl[1])) / 2;
-    const fh = (Math.hypot(bl[0] - tl[0], bl[1] - tl[1]) + Math.hypot(br[0] - tr[0], br[1] - tr[1])) / 2;
-    const v1 = (img.h * fw) / img.w / fh;
-    return [lerpQuad(a.corners, 0, 0), lerpQuad(a.corners, 1, 0), lerpQuad(a.corners, 1, v1), lerpQuad(a.corners, 0, v1)];
-  }
-  if (!a.rect) return null;
-  const [x0, y0, x1, y1] = a.rect;
-  let w = (x1 - x0) * (a.print_scale || 1);
-  let h = (w * img.h) / img.w;
-  if (h > y1 - y0) {
-    h = y1 - y0;
-    w = (h * img.w) / img.h;
-  }
-  const cx = (x0 + x1) / 2;
-  const cy = (y0 + y1) / 2;
-  const r = ((a.angle || 0) * Math.PI) / 180;
-  return [
-    [cx - w / 2, y0],
-    [cx + w / 2, y0],
-    [cx + w / 2, y0 + h],
-    [cx - w / 2, y0 + h],
-  ].map(([x, y]) => [cx + (x - cx) * Math.cos(r) - (y - cy) * Math.sin(r), cy + (x - cx) * Math.sin(r) + (y - cy) * Math.cos(r)]);
-}
-
-function TplCard(props: { t: Tpl; img: Img | null; on: boolean; made: boolean; toggle: () => void }) {
-  const { t, img } = props;
-  const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
-  const q = img ? placeQuad(t.area, img) : null;
+function TplCard(props: { t: Tpl; src: string | null; state: "" | "wait" | "run" | "err"; on: boolean; made: boolean; toggle: () => void; retry: () => void }) {
+  const { t } = props;
   return (
     <button
       type="button"
@@ -54,28 +16,40 @@ function TplCard(props: { t: Tpl; img: Img | null; on: boolean; made: boolean; t
       className={"flex cursor-pointer flex-col gap-1 rounded-lg border-2 p-1.5 text-left transition " + (props.on ? "border-accent bg-[#fff6f1]" : "border-line hover:border-line-strong")}
     >
       <div className="relative aspect-square w-full overflow-hidden rounded-md bg-[#f2f3f5]">
-        {t.url && (
+        {props.src ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={t.url} alt={t.name} loading="lazy" className="absolute inset-0 h-full w-full object-cover" onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
-        )}
-        {nat && img && q && (
-          <svg viewBox={`0 0 ${nat.w} ${nat.h}`} preserveAspectRatio="xMidYMid slice" className="pointer-events-none absolute inset-0 h-full w-full">
-            <image
-              href={img.url}
-              x={0}
-              y={0}
-              width={img.w}
-              height={img.h}
-              preserveAspectRatio="none"
-              transform={`matrix(${(q[1][0] - q[0][0]) / img.w} ${(q[1][1] - q[0][1]) / img.w} ${(q[3][0] - q[0][0]) / img.h} ${(q[3][1] - q[0][1]) / img.h} ${q[0][0]} ${q[0][1]})`}
-            />
-          </svg>
+          <img src={props.src} alt={t.name} loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
+        ) : (
+          <>
+            {t.url && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={t.url} alt={t.name} loading="lazy" className="absolute inset-0 h-full w-full object-cover opacity-40 blur-[1px]" />
+            )}
+            <span className="absolute inset-x-2 top-1/2 -translate-y-1/2 rounded bg-white/90 px-2 py-1 text-center text-[11px] font-semibold">
+              {props.state === "err" ? (
+                <span
+                  role="button"
+                  tabIndex={0}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    props.retry();
+                  }}
+                  className="text-warn"
+                >
+                  Olmadı · tekrar dene
+                </span>
+              ) : props.state === "run" ? (
+                "⏳ Hazırlanıyor…"
+              ) : (
+                "Sırada…"
+              )}
+            </span>
+          </>
         )}
         <span className={"absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded border text-[11px] font-bold " + (props.on ? "border-accent bg-accent text-white" : "border-line-strong bg-white/90")}>
           {props.on ? "✓" : ""}
         </span>
         {props.made && <span className="absolute right-1.5 top-1.5 rounded bg-ok-bg px-1.5 py-0.5 text-[10px] font-semibold text-ok">üretildi</span>}
-        {!t.area.fill && <span className="absolute bottom-1.5 left-1.5 rounded bg-white/90 px-1.5 py-0.5 text-[9px] text-muted" title="Baskı alanı eski ayarla kayıtlı; önizleme yaklaşık">eski ayar</span>}
       </div>
       <span className="line-clamp-1 text-[11px] font-semibold">
         {t.color || t.name}
@@ -90,13 +64,14 @@ export function MockupPicker(props: {
   view: string | null;
   productType: string;
   selected: string[] | null;
-  made: string[];
+  made: { name: string; view: string | null }[];
   onClose: () => void;
   onStarted: () => void;
 }) {
   const [tpls, setTpls] = useState<Tpl[] | null>(null);
   const [err, setErr] = useState("");
-  const [img, setImg] = useState<Img | null>(null);
+  const [prev, setPrev] = useState<Record<string, { src: string | null; state: "" | "wait" | "run" | "err" }>>({});
+  const [tick, setTick] = useState(0);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
@@ -120,54 +95,32 @@ export function MockupPicker(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Tasarımın boş (şeffaf) kenarları kırpılır: motor da kırpılmış tasarımı yerleştirir
+  const madeView = useMemo(() => new Map(props.made.filter((m) => m.view).map((m) => [m.name, m.view as string])), [props.made]);
+
+  // Gerçek motor önizlemesi: üretilmiş mockup varsa o gösterilir; yoksa motor 3'er 3'er çalışır (saklanır, ikinci açılış anında)
   useEffect(() => {
-    if (!props.view) return;
+    if (!tpls) return;
     let dead = false;
-    const im = new Image();
-    im.crossOrigin = "anonymous";
-    im.onload = () => {
-      if (dead) return;
-      try {
-        const S = 400 / Math.max(im.naturalWidth, im.naturalHeight);
-        const c = document.createElement("canvas");
-        c.width = Math.max(1, Math.round(im.naturalWidth * S));
-        c.height = Math.max(1, Math.round(im.naturalHeight * S));
-        const x = c.getContext("2d")!;
-        x.drawImage(im, 0, 0, c.width, c.height);
-        const px = x.getImageData(0, 0, c.width, c.height).data;
-        let x0 = c.width, y0 = c.height, x1 = -1, y1 = -1;
-        for (let y = 0; y < c.height; y++)
-          for (let xx = 0; xx < c.width; xx++)
-            if (px[(y * c.width + xx) * 4 + 3] > 8) {
-              if (xx < x0) x0 = xx;
-              if (xx > x1) x1 = xx;
-              if (y < y0) y0 = y;
-              if (y > y1) y1 = y;
-            }
-        if (x1 < 0) return setImg({ url: im.src, w: im.naturalWidth, h: im.naturalHeight });
-        const sx = Math.floor(x0 / S), sy = Math.floor(y0 / S);
-        const sw = Math.ceil((x1 - x0 + 1) / S), sh = Math.ceil((y1 - y0 + 1) / S);
-        const k = Math.min(1, 900 / Math.max(sw, sh));
-        const out = document.createElement("canvas");
-        out.width = Math.max(1, Math.round(sw * k));
-        out.height = Math.max(1, Math.round(sh * k));
-        out.getContext("2d")!.drawImage(im, sx, sy, sw, sh, 0, 0, out.width, out.height);
-        setImg({ url: out.toDataURL("image/png"), w: out.width, h: out.height });
-      } catch {
-        setImg({ url: im.src, w: im.naturalWidth, h: im.naturalHeight });
+    const jobs = tpls.filter((t) => !madeView.has(t.name) && !(prev[t.id]?.src));
+    let k = 0;
+    const worker = async () => {
+      while (!dead && k < jobs.length) {
+        const t = jobs[k++];
+        setPrev((p) => ({ ...p, [t.id]: { src: null, state: "run" } }));
+        const r = await fetch("/api/mockups/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templateId: t.id, designId: props.id, cache: true }) }).catch(() => null);
+        if (dead) return;
+        if (r && r.ok && (r.headers.get("content-type") ?? "").startsWith("image/")) {
+          const u = URL.createObjectURL(await r.blob());
+          setPrev((p) => ({ ...p, [t.id]: { src: u, state: "" } }));
+        } else setPrev((p) => ({ ...p, [t.id]: { src: null, state: "err" } }));
       }
     };
-    im.onerror = () => {
-      const im2 = new Image();
-      im2.onload = () => !dead && setImg({ url: props.view!, w: im2.naturalWidth, h: im2.naturalHeight });
-      im2.src = props.view!;
-    };
-    im.src = props.view;
+    void Promise.all([worker(), worker(), worker()]);
     return () => {
       dead = true;
     };
-  }, [props.view]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tpls, tick]);
 
   const shown = useMemo(() => {
     const s = q.trim().toLocaleLowerCase("tr");
@@ -201,7 +154,7 @@ export function MockupPicker(props: {
         <div className="flex items-center gap-3 border-b border-line px-5 py-3">
           <h2 className="font-display text-lg font-bold">Mockup seç</h2>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Renk ya da şablon ara…" className="h-9 w-60 rounded-md border border-line-strong px-3 text-sm" />
-          <span className="text-xs text-muted">Önizleme yaklaşık: kırışık ve gölge son üretimde gelir.</span>
+          <span className="text-xs text-muted">Görseller gerçek motor çıktısıdır; ilk açılışta hazırlanır, sonra anında gelir.</span>
           <button type="button" onClick={props.onClose} className="ml-auto cursor-pointer text-xl text-muted hover:text-ink" aria-label="Kapat">
             ✕
           </button>
@@ -234,7 +187,16 @@ export function MockupPicker(props: {
             {tpls && !tpls.length && <p className="text-sm text-muted">Bu ürün için etkin şablon yok. Mockup şablonları sayfasından ekle.</p>}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
               {shown.map((t) => (
-                <TplCard key={t.id} t={t} img={img} on={sel.has(t.id)} made={props.made.includes(t.name)} toggle={() => toggle(t.id)} />
+                <TplCard
+                  key={t.id}
+                  t={t}
+                  src={madeView.get(t.name) ?? prev[t.id]?.src ?? null}
+                  state={prev[t.id]?.state ?? "wait"}
+                  on={sel.has(t.id)}
+                  made={madeView.has(t.name)}
+                  toggle={() => toggle(t.id)}
+                  retry={() => setTick((x) => x + 1)}
+                />
               ))}
             </div>
           </div>

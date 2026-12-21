@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
 import { DARK_SHIRTS } from "@/lib/print-prep";
@@ -15,8 +16,8 @@ export async function POST(req: NextRequest) {
   const jwt = sess.session?.access_token;
   if (!jwt) return NextResponse.json({ ok: false, error: "Oturum bulunamadı, sayfayı yenile." }, { status: 401 });
 
-  const body = (await req.json().catch(() => null)) as { templateId?: string; designId?: string; cfg?: unknown; color?: string } | null;
-  const { data: t } = await supabase.from("mockup_templates").select("id, storage_path, color").eq("id", String(body?.templateId ?? "")).maybeSingle();
+  const body = (await req.json().catch(() => null)) as { templateId?: string; designId?: string; cfg?: unknown; color?: string; cache?: boolean } | null;
+  const { data: t } = await supabase.from("mockup_templates").select("id, storage_path, color, cfg").eq("id", String(body?.templateId ?? "")).maybeSingle();
   if (!t) return NextResponse.json({ ok: false, error: "Şablon bulunamadı." });
   const { data: d } = await supabase
     .from("designs")
@@ -24,6 +25,14 @@ export async function POST(req: NextRequest) {
     .eq("id", String(body?.designId ?? ""))
     .maybeSingle();
   if (!d?.print_path || d.print_status === "none") return NextResponse.json({ ok: false, error: "Denemek için hazırlanmış bir tasarım seç." });
+
+  // "Mockup seç" penceresi: kayıtlı ayarla gerçek motor çıktısı; şablon ayarı değişmedikçe saklanan kopya kullanılır
+  const cfg = body?.cfg ?? t.cfg;
+  const cachePath = body?.cache ? `${uid}/prev/${d.id}/${t.id}-${createHash("sha1").update(JSON.stringify(cfg ?? {})).digest("hex").slice(0, 10)}.jpg` : null;
+  if (cachePath) {
+    const { data: hit } = await supabase.storage.from("mockups").download(cachePath);
+    if (hit) return new NextResponse(Buffer.from(await hit.arrayBuffer()), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" } });
+  }
 
   // Koyu tişörtte krem yazılı sürüm, açıkta normal sürüm (mockup üretimindeki kuralın aynısı)
   const color = typeof body?.color === "string" ? body.color : (t.color as string);
@@ -46,15 +55,21 @@ export async function POST(req: NextRequest) {
   const res = await fetch(`${req.nextUrl.origin}/api/mockup`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-    body: JSON.stringify({ design_url: ds, template_url: ts, cfg: body?.cfg, quality: 85 }),
+    body: JSON.stringify({ design_url: ds, template_url: ts, cfg, quality: 85 }),
     signal: AbortSignal.timeout(110000),
   }).catch(() => null);
   if (!res || !res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/jpeg")) {
     const e = res ? ((await res.json().catch(() => null)) as { error?: string } | null) : null;
     return NextResponse.json({ ok: false, error: e?.error ?? "Motor cevap vermedi, bir daha dene." });
   }
+  const jpg = Buffer.from(await res.arrayBuffer());
+  if (cachePath) {
+    const small = await sharp(jpg).resize(900, 900, { fit: "inside" }).jpeg({ quality: 82 }).toBuffer();
+    await supabase.storage.from("mockups").upload(cachePath, small, { contentType: "image/jpeg", upsert: true });
+    return new NextResponse(small, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" } });
+  }
   const fill = res.headers.get("x-mockup-fill");
-  return new NextResponse(Buffer.from(await res.arrayBuffer()), {
+  return new NextResponse(jpg, {
     headers: { "Content-Type": "image/jpeg", "Cache-Control": "no-store", ...(fill ? { "X-Mockup-Fill": fill } : {}) },
   });
 }
