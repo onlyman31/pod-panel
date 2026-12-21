@@ -112,7 +112,7 @@ export async function saveTemplateArea(id: string, area: { rect: number[]; angle
   const areas = cfg.areas?.length ? cfg.areas : [{ type: "tisort", align: "top" }];
   const corners =
     area.fill && Array.isArray(area.corners) && area.corners.length === 4
-      ? area.corners.map((q) => [Math.round(num(q?.[0], 0, 20000, 0)), Math.round(num(q?.[1], 0, 20000, 0))])
+      ? area.corners.map((q) => [Math.round(num(q?.[0], -20000, 20000, 0)), Math.round(num(q?.[1], -20000, 20000, 0))])
       : null;
   areas[0] = corners
     ? { ...areas[0], rect, angle: 0, folded: false, print_scale: 1, fill: true, corners }
@@ -120,6 +120,7 @@ export async function saveTemplateArea(id: string, area: { rect: number[]; angle
   cfg.areas = areas;
   const wasDraft = !!cfg.draft;
   delete cfg.draft;
+  delete (cfg as { proposed?: boolean }).proposed;
   const patch: Record<string, unknown> = { cfg };
   // tam doldur modunda şablonun türü (katlı/manken) değişmez — kapak kuralı buna bakıyor
   if (!corners && area.folded && t.kind !== "katli") patch.kind = "katli";

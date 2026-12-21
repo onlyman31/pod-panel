@@ -51,7 +51,8 @@ export default async function TemplateEditPage({ params }: { params: Promise<{ i
         </h1>
         <p className="text-sm text-muted">
           Tasarım doğrudan tişörtün üzerinde görünür. Köşesinden ya da kenarından tutup büyüt/küçült, ortasından tutup taşı; şekli bozulmaz. Üstteki ↻ tutamacından tutup sağa sola çevir. Beğenince Kaydet: bu şablona giren her tasarım aynı yere, aynı boya oturur.
-          {cfg.draft && <strong className="text-warn"> Bu şablon yeni: kaydedince mockup üretiminde kullanılmaya başlar.</strong>}
+          {cfg.draft && (cfg as { proposed?: boolean }).proposed && <strong className="text-[#5b3cc4]"> Çerçeveyi Claude önerdi: 👁 Önizleme ile kontrol et, gerekirse düzelt, Kaydet&apos;e basınca kullanılmaya başlar.</strong>}
+          {cfg.draft && !(cfg as { proposed?: boolean }).proposed && <strong className="text-warn"> Bu şablon yeni: kaydedince mockup üretiminde kullanılmaya başlar.</strong>}
         </p>
       </header>
       {s?.signedUrl ? (
