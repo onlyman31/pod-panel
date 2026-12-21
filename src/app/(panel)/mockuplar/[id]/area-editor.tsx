@@ -31,6 +31,16 @@ type FillInfo = { u0: number; u1: number; v0: number; v1: number };
 function innerQuad(c: number[][], f: FillInfo) {
   return [lerpQuad(c, f.u0, f.v0), lerpQuad(c, f.u1, f.v0), lerpQuad(c, f.u1, f.v1), lerpQuad(c, f.u0, f.v1)];
 }
+/** köşeleri merkez etrafında derece kadar döndür */
+function rotateCorners(c: number[][], deg: number) {
+  const c0 = [c.reduce((a, q) => a + q[0], 0) / 4, c.reduce((a, q) => a + q[1], 0) / 4];
+  const a = (deg * Math.PI) / 180, ca = Math.cos(a), sa = Math.sin(a);
+  return c.map(([x, y]) => [c0[0] + (x - c0[0]) * ca - (y - c0[1]) * sa, c0[1] + (x - c0[0]) * sa + (y - c0[1]) * ca]);
+}
+/** çerçevenin şu anki açısı (üst kenarın eğimi), derece */
+function cornersAngle(c: number[][]) {
+  return (Math.atan2(c[1][1] - c[0][1], c[1][0] - c[0][0]) * 180) / Math.PI;
+}
 /** döndürme tutamacı: üst kenarın ortasından dışarı doğru */
 function rotHandle(c: number[][], hs: number) {
   const [tl, tr, , bl] = c;
@@ -75,6 +85,19 @@ export function AreaEditor(props: {
   const [design, setDesign] = useState(props.designs[0]?.id ?? "");
   // seçili tasarımın şeffaf kenarı kırpılmış hali (motor da böyle kırpıyor): editörde canlı gösterim için
   const [dimg, setDimg] = useState<{ url: string; w: number; h: number } | null>(null);
+  // ince ayar: ← → ok tuşları 0,1° (Shift ile 1°) döndürür; yazı kutusundayken çalışmaz
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "SELECT" || t.tagName === "TEXTAREA")) return;
+      e.preventDefault();
+      const step = (e.shiftKey ? 1 : 0.1) * (e.key === "ArrowLeft" ? -1 : 1);
+      setCorners((c) => (c ? rotateCorners(c, step) : c));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const dsrc = props.designs.find((x) => x.id === design)?.img ?? null;
   useEffect(() => {
     if (!dsrc) return;
@@ -176,13 +199,13 @@ export function AreaEditor(props: {
     if (d.c && d.mode === "rot") {
       // Canva gibi: üstteki tutamaçtan çevir, tasarım merkezinden döner
       const c0 = [d.c.reduce((a, q) => a + q[0], 0) / 4, d.c.reduce((a, q) => a + q[1], 0) / 4];
-      let ang = Math.atan2(p.y - c0[1], p.x - c0[0]) - Math.atan2(d.y - c0[1], d.x - c0[0]);
-      const deg = (ang * 180) / Math.PI;
-      const snap = Math.round(deg);
-      if (Math.abs(deg - Math.round(deg / 90) * 90) < 1.5) ang = (Math.round(deg / 90) * 90 * Math.PI) / 180;
-      else ang = (snap * Math.PI) / 180;
-      const ca = Math.cos(ang), sa = Math.sin(ang);
-      return setCorners(d.c.map(([x, y]) => [c0[0] + (x - c0[0]) * ca - (y - c0[1]) * sa, c0[1] + (x - c0[0]) * sa + (y - c0[1]) * ca]));
+      // hassas: 1° adım ve ölü bölge yok, fare ne kadar giderse o kadar döner (0,1° hassasiyet).
+      // Shift basılıysa 15°'lik adımlar. İnce ayar için ok tuşları / ±0,1° düğmeleri var.
+      let deg = ((Math.atan2(p.y - c0[1], p.x - c0[0]) - Math.atan2(d.y - c0[1], d.x - c0[0])) * 180) / Math.PI;
+      if (deg > 180) deg -= 360;
+      if (deg < -180) deg += 360;
+      deg = e.shiftKey ? Math.round(deg / 15) * 15 : Math.round(deg * 10) / 10;
+      return setCorners(rotateCorners(d.c, deg));
     }
     if (d.c && d.mode === "cmove") {
       // bütün çerçeve birlikte kayar; merkezi fotoğrafın içinde kalır
@@ -429,6 +452,24 @@ export function AreaEditor(props: {
               </option>
             ))}
           </select>
+          {fill && corners && (
+            <div className="flex h-10 items-center gap-1 rounded-lg border border-line-strong px-1 text-sm" title="İnce açı ayarı (klavyede ← → da olur, Shift ile 1°)">
+              {[-1, -0.1].map((v) => (
+                <button key={v} type="button" onClick={() => setCorners((c) => (c ? rotateCorners(c, v) : c))} className="cursor-pointer rounded px-2 py-1 hover:bg-[#f2f3f5]">
+                  ↺ {Math.abs(v).toString().replace(".", ",")}°
+                </button>
+              ))}
+              <span className="min-w-[52px] text-center font-semibold tabular-nums">{cornersAngle(corners).toFixed(1).replace(".", ",")}°</span>
+              {[0.1, 1].map((v) => (
+                <button key={v} type="button" onClick={() => setCorners((c) => (c ? rotateCorners(c, v) : c))} className="cursor-pointer rounded px-2 py-1 hover:bg-[#f2f3f5]">
+                  ↻ {v.toString().replace(".", ",")}°
+                </button>
+              ))}
+              <button type="button" onClick={() => setCorners((c) => (c ? rotateCorners(c, -cornersAngle(c)) : c))} className="cursor-pointer rounded px-2 py-1 text-muted hover:bg-[#f2f3f5] hover:text-ink">
+                Düz
+              </button>
+            </div>
+          )}
           <button type="button" disabled={busy || !ok} onClick={runPreview} className="h-10 cursor-pointer rounded-lg border border-line-strong px-4 text-sm font-semibold hover:border-ink disabled:opacity-50">
             {busy ? "Deneniyor…" : "👁 Önizleme"}
           </button>
