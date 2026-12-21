@@ -81,7 +81,6 @@ export function AreaEditor(props: {
   const [fill, setFill] = useState(true);
   const [corners, setCorners] = useState<number[][] | null>(props.init.corners ?? (props.init.rect ? rectCorners(props.init.rect, props.init.angle || 0) : null));
   const [fillInfo, setFillInfo] = useState<{ f: FillInfo; at: string; d: string } | null>(null);
-  const lock = true;
   const [design, setDesign] = useState(props.designs[0]?.id ?? "");
   // seçili tasarımın şeffaf kenarı kırpılmış hali (motor da böyle kırpıyor): editörde canlı gösterim için
   const [dimg, setDimg] = useState<{ url: string; w: number; h: number } | null>(null);
@@ -226,17 +225,24 @@ export function AreaEditor(props: {
       return setCorners(d.c.map((q, i) => (i === k || i === (k + 1) % 4 ? [lx(q[0] + n[0] * t), ly(q[1] + n[1] * t)] : q)));
     }
     if (d.c && d.mode.startsWith("c")) {
+      // köşe: sadece tutulan köşenin iki kenarı gider, karşı köşe ve diğer kenarlar yerinde kalır
+      // (çerçeve kendi açısında; en ve boy ayrı ayrı değişir)
       const k = Number(d.mode.slice(1));
-      if (lock) {
-        // oran kilidi: karşı köşe sabit, çerçeve oranı ve açısı korunarak büyür/küçülür
-        const o = d.c[(k + 2) % 4];
-        const v0 = [d.c[k][0] - o[0], d.c[k][1] - o[1]];
-        const len0 = Math.hypot(v0[0], v0[1]) || 1;
-        const proj = ((d.c[k][0] + dx - o[0]) * v0[0] + (d.c[k][1] + dy - o[1]) * v0[1]) / len0;
-        const f = Math.max(0.15, proj / len0);
-        return setCorners(d.c.map((q) => [lx(o[0] + (q[0] - o[0]) * f), ly(o[1] + (q[1] - o[1]) * f)]));
-      }
-      return setCorners(d.c.map((q, i) => (i === k ? [lx(q[0] + dx), ly(q[1] + dy)] : q)));
+      const c = d.c;
+      const ux = c[1][0] - c[0][0], uy = c[1][1] - c[0][1];
+      const vx = c[3][0] - c[0][0], vy = c[3][1] - c[0][1];
+      const W = Math.hypot(ux, uy) || 1, H = Math.hypot(vx, vy) || 1;
+      const u = [ux / W, uy / W], v = [vx / H, vy / H];
+      const px = c[k][0] + dx - c[0][0], py = c[k][1] + dy - c[0][1];
+      const s = px * u[0] + py * u[1], t = px * v[0] + py * v[1];
+      let s0 = 0, s1 = W, t0 = 0, t1 = H;
+      const MIN = 20;
+      if (k === 0 || k === 3) s0 = Math.min(s, s1 - MIN);
+      else s1 = Math.max(s, s0 + MIN);
+      if (k === 0 || k === 1) t0 = Math.min(t, t1 - MIN);
+      else t1 = Math.max(t, t0 + MIN);
+      const at = (ss: number, tt: number) => [lx(c[0][0] + ss * u[0] + tt * v[0]), ly(c[0][1] + ss * u[1] + tt * v[1])];
+      return setCorners([at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)]);
     }
     if (d.mode === "new" && fill) {
       const r = [d.x, d.y, cx(p.x), cy(p.y)];
@@ -449,7 +455,7 @@ export function AreaEditor(props: {
         </div>
         <p className="text-xs text-muted">
           <b>Turuncu çerçeve = baskı alanı.</b> Tasarım değişse de çerçeve sabit kalır: her tasarım çerçevenin <b>genişliği kadar</b>, üst kenardan başlayarak basılır;
-          boyu tasarımın şekline göre olur (alt kenar en fazla ne kadar ineceğini gösterir). Köşeden tutunca çerçeve oranıyla büyür/küçülür, kenardan tutunca sadece o kenar
+          boyu tasarımın şekline göre olur (alt kenar en fazla ne kadar ineceğini gösterir). Köşeden tutunca sadece o köşenin iki kenarı gider (en ve boy ayrı ayrı değişir), kenardan tutunca sadece o kenar
           gider, ortadan tutunca taşınır, üstteki <b>↻</b> ile çevrilir. Tasarım hiçbir zaman sündürülmez.
         </p>
         <div className="flex flex-wrap items-center gap-2">
