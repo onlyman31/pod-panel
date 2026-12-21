@@ -586,6 +586,9 @@ def render(ctx, design, base=None):
                 fw = max(10, int(round((np.linalg.norm(tr - tl) + np.linalg.norm(br - bl)) / 2)))
                 fh = max(10, int(round((np.linalg.norm(bl - tl) + np.linalg.norm(br - tr)) / 2)))
                 flat = _place_flat(design, fw, fh, "top")
+                _nw, _nh = _fit(design.size[0], design.size[1], fw, fh, "contain")
+                # tasarimin cerceve icinde kapladigi yer (0-1): editorde mavi cizgi + "cerceveyi uydur"
+                ctx["fillinfo"] = {"u0": round((fw - _nw) / 2 / fw, 4), "u1": round((fw + _nw) / 2 / fw, 4), "v0": 0.0, "v1": round(_nh / fh, 4)}
                 fimg = Image.fromarray(np.clip(flat, 0, 255).astype(np.uint8), "RGBA")
                 coeffs = _persp_coeffs([tuple(p) for p in q], [(0, 0), (fw, 0), (fw, fh), (0, fh)])
                 layer = np.asarray(fimg.transform((rw, rh), Image.PERSPECTIVE, coeffs, Image.BICUBIC)).astype(np.float32)

@@ -20,6 +20,17 @@ function rectCorners(r: number[], angle: number): number[][] {
     [x0, y1],
   ].map(([x, y]) => [cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a), cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a)]);
 }
+/** çerçeve içindeki (u,v) noktası: 4 köşeden çift doğrusal */
+function lerpQuad(c: number[][], u: number, v: number) {
+  const [tl, tr, br, bl] = c;
+  const top = [tl[0] + (tr[0] - tl[0]) * u, tl[1] + (tr[1] - tl[1]) * u];
+  const bot = [bl[0] + (br[0] - bl[0]) * u, bl[1] + (br[1] - bl[1]) * u];
+  return [top[0] + (bot[0] - top[0]) * v, top[1] + (bot[1] - top[1]) * v];
+}
+type FillInfo = { u0: number; u1: number; v0: number; v1: number };
+function innerQuad(c: number[][], f: FillInfo) {
+  return [lerpQuad(c, f.u0, f.v0), lerpQuad(c, f.u1, f.v0), lerpQuad(c, f.u1, f.v1), lerpQuad(c, f.u0, f.v1)];
+}
 function bbox(c: number[][]) {
   const xs = c.map((q) => q[0]);
   const ys = c.map((q) => q[1]);
@@ -50,6 +61,8 @@ export function AreaEditor(props: {
   const [scale, setScale] = useState(props.init.print_scale || 1);
   const [fill, setFill] = useState(!!props.init.fill);
   const [corners, setCorners] = useState<number[][] | null>(props.init.corners ?? null);
+  const [fillInfo, setFillInfo] = useState<{ f: FillInfo; at: string } | null>(null);
+  const [lock, setLock] = useState(false);
   const [design, setDesign] = useState(props.designs[0]?.id ?? "");
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -96,6 +109,15 @@ export function AreaEditor(props: {
     if (d.c && d.mode === "cmove") return setCorners(d.c.map(([x, y]) => [cx(x + dx), cy(y + dy)]));
     if (d.c && d.mode.startsWith("c")) {
       const k = Number(d.mode.slice(1));
+      if (lock) {
+        // oran kilidi: karşı köşe sabit, çerçeve oranı ve açısı korunarak büyür/küçülür
+        const o = d.c[(k + 2) % 4];
+        const v0 = [d.c[k][0] - o[0], d.c[k][1] - o[1]];
+        const len0 = Math.hypot(v0[0], v0[1]) || 1;
+        const proj = ((d.c[k][0] + dx - o[0]) * v0[0] + (d.c[k][1] + dy - o[1]) * v0[1]) / len0;
+        const f = Math.max(0.15, proj / len0);
+        return setCorners(d.c.map((q) => [cx(o[0] + (q[0] - o[0]) * f), cy(o[1] + (q[1] - o[1]) * f)]));
+      }
       return setCorners(d.c.map((q, i) => (i === k ? [cx(q[0] + dx), cy(q[1] + dy)] : q)));
     }
     if (d.mode === "new" && fill) {
@@ -153,6 +175,12 @@ export function AreaEditor(props: {
         signal: AbortSignal.timeout(90_000),
       });
       if ((res.headers.get("content-type") ?? "").startsWith("image/")) {
+        const fh = res.headers.get("x-mockup-fill");
+        try {
+          setFillInfo(fh && corners ? { f: JSON.parse(fh) as FillInfo, at: JSON.stringify(corners) } : null);
+        } catch {
+          setFillInfo(null);
+        }
         if (preview) URL.revokeObjectURL(preview);
         setPreview(URL.createObjectURL(await res.blob()));
         setMsg("");
@@ -208,6 +236,16 @@ export function AreaEditor(props: {
               {fill && corners && (
                 <g>
                   <polygon points={corners.map((q) => q.join(",")).join(" ")} fill="rgba(255,90,30,0.08)" stroke="#ff5a1e" strokeWidth={hs * 0.25} className="cursor-move" />
+                  {fillInfo && fillInfo.at === JSON.stringify(corners) && (
+                    <polygon
+                      points={innerQuad(corners, fillInfo.f).map((q) => q.join(",")).join(" ")}
+                      fill="none"
+                      stroke="#1e6bff"
+                      strokeDasharray={`${hs} ${hs * 0.6}`}
+                      strokeWidth={hs * 0.2}
+                      pointerEvents="none"
+                    />
+                  )}
                   {corners.map(([x, y], i) => (
                     <circle key={i} cx={x} cy={y} r={hs * 0.6} fill="#fff" stroke="#ff5a1e" strokeWidth={hs * 0.2} className="cursor-pointer" />
                   ))}
@@ -262,6 +300,34 @@ export function AreaEditor(props: {
             </span>
           </span>
         </label>
+        {fill && corners && (
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={lock} onChange={(e) => setLock(e.target.checked)} />
+              🔒 Oran kilidi (köşe çekince çerçeve oranı korunur)
+            </label>
+            {fillInfo && fillInfo.at === JSON.stringify(corners) && (fillInfo.f.u1 - fillInfo.f.u0 < 0.985 || fillInfo.f.v1 - fillInfo.f.v0 < 0.985) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCorners(innerQuad(corners, fillInfo.f).map((q) => q.map(Math.round)));
+                  setFillInfo({ f: { u0: 0, u1: 1, v0: 0, v1: 1 }, at: JSON.stringify(innerQuad(corners, fillInfo.f).map((q) => q.map(Math.round))) });
+                  setLock(true);
+                }}
+                className="h-9 cursor-pointer rounded-lg bg-[#1e6bff] px-3 text-sm font-semibold text-white"
+              >
+                ⤢ Çerçeveyi tasarıma uydur
+              </button>
+            )}
+            {fillInfo && fillInfo.at === JSON.stringify(corners) && (
+              <span className="text-xs text-muted">
+                {fillInfo.f.u1 - fillInfo.f.u0 >= 0.985 && fillInfo.f.v1 - fillInfo.f.v0 >= 0.985
+                  ? "✓ Tasarım çerçeveyi tam dolduruyor."
+                  : "Mavi kesikli çizgi = tasarımın oturduğu yer. Boşluk kalmasın diye 'Çerçeveyi tasarıma uydur'a bas, sonra kilit açıkken köşeden büyüt."}
+              </span>
+            )}
+          </div>
+        )}
         {!fill && <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-sm">
             <span className="font-semibold">Açı: {angle.toFixed(1)}°</span>

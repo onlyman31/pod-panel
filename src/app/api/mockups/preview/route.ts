@@ -53,5 +53,8 @@ export async function POST(req: NextRequest) {
     const e = res ? ((await res.json().catch(() => null)) as { error?: string } | null) : null;
     return NextResponse.json({ ok: false, error: e?.error ?? "Motor cevap vermedi, bir daha dene." });
   }
-  return new NextResponse(Buffer.from(await res.arrayBuffer()), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "no-store" } });
+  const fill = res.headers.get("x-mockup-fill");
+  return new NextResponse(Buffer.from(await res.arrayBuffer()), {
+    headers: { "Content-Type": "image/jpeg", "Cache-Control": "no-store", ...(fill ? { "X-Mockup-Fill": fill } : {}) },
+  });
 }

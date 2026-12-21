@@ -83,7 +83,11 @@ class handler(BaseHTTPRequestHandler):
             q = int(req.get("quality") or 90)
             img.convert("RGB").save(buf, "JPEG", quality=max(70, min(95, q)), optimize=False, progressive=True)
             report = json.dumps({"fixes": rep.get("fixes", []), "warnings": rep.get("warnings", []), "tries": rep.get("tries", 1)}, ensure_ascii=True)
-            self._send(200, buf.getvalue(), "image/jpeg", {"X-Mockup-Report": report})
+            extra = {"X-Mockup-Report": report}
+            fi = next((c.get("fillinfo") for c in (ctxs or []) if isinstance(c, dict) and c.get("fillinfo")), None)
+            if fi:
+                extra["X-Mockup-Fill"] = json.dumps(fi)
+            self._send(200, buf.getvalue(), "image/jpeg", extra)
         except ValueError as e:
             self._err(400, str(e))
         except Exception as e:  # noqa: BLE001
