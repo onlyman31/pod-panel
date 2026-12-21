@@ -32,7 +32,7 @@ export default async function TemplateEditPage({ params }: { params: Promise<{ i
           Baskı alanı · {t.name} {t.color ? `· ${t.color}` : ""}
         </h1>
         <p className="text-sm text-muted">
-          Tasarım doğrudan tişörtün üzerinde görünür. Köşesinden ya da kenarından tutup büyüt/küçült, ortasından tutup taşı; şekli bozulmaz. Tişört eğikse Açı moduyla köşeleri tek tek oynat. Beğenince Kaydet: bu şablona giren her tasarım aynı yere, aynı boya oturur.
+          Tasarım doğrudan tişörtün üzerinde görünür. Köşesinden ya da kenarından tutup büyüt/küçült, ortasından tutup taşı; şekli bozulmaz. Üstteki ↻ tutamacından tutup sağa sola çevir. Beğenince Kaydet: bu şablona giren her tasarım aynı yere, aynı boya oturur.
           {cfg.draft && <strong className="text-warn"> Bu şablon yeni: kaydedince mockup üretiminde kullanılmaya başlar.</strong>}
         </p>
       </header>
