@@ -101,6 +101,13 @@ export function AreaEditor(props: {
         setDimg({ url: im.src, w: im.naturalWidth, h: im.naturalHeight });
       }
     };
+    im.onerror = () => {
+      // kırpma için izin gelmezse kırpmadan göster
+      if (dead) return;
+      const im2 = new Image();
+      im2.onload = () => !dead && setDimg({ url: dsrc, w: im2.naturalWidth, h: im2.naturalHeight });
+      im2.src = dsrc;
+    };
     im.src = dsrc;
     return () => {
       dead = true;
