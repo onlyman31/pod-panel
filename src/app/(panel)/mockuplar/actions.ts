@@ -62,7 +62,7 @@ export async function addPhotoTemplate(input: { product: string; name: string; s
 }
 
 /** Düzenleyiciden gelen baskı alanını kaydeder; yaka, gizlenen alanlar gibi diğer ayarlar korunur */
-export async function saveTemplateArea(id: string, area: { rect: number[]; angle: number; folded: boolean; print_scale: number }) {
+export async function saveTemplateArea(id: string, area: { rect: number[]; angle: number; folded: boolean; print_scale: number; fill?: boolean; corners?: number[][] }) {
   const { supabase } = await sb();
   const { data: t } = await supabase.from("mockup_templates").select("cfg, kind").eq("id", id).maybeSingle();
   if (!t) return { error: "Şablon bulunamadı." };
@@ -72,13 +72,20 @@ export async function saveTemplateArea(id: string, area: { rect: number[]; angle
   if (rect[2] - rect[0] < 40 || rect[3] - rect[1] < 40) return { error: "Baskı alanı çok küçük." };
   const cfg = structuredClone((t.cfg as { areas?: Record<string, unknown>[]; draft?: boolean } | null) ?? {});
   const areas = cfg.areas?.length ? cfg.areas : [{ type: "tisort", align: "top" }];
-  areas[0] = { ...areas[0], rect, angle: num(area.angle, -30, 30, 0), folded: !!area.folded, print_scale: num(area.print_scale, 0.5, 1.5, 1) };
+  const corners =
+    area.fill && Array.isArray(area.corners) && area.corners.length === 4
+      ? area.corners.map((q) => [Math.round(num(q?.[0], 0, 20000, 0)), Math.round(num(q?.[1], 0, 20000, 0))])
+      : null;
+  areas[0] = corners
+    ? { ...areas[0], rect, angle: 0, folded: false, print_scale: 1, fill: true, corners }
+    : { ...areas[0], rect, angle: num(area.angle, -30, 30, 0), folded: !!area.folded, print_scale: num(area.print_scale, 0.5, 1.5, 1), fill: false, corners: null };
   cfg.areas = areas;
   const wasDraft = !!cfg.draft;
   delete cfg.draft;
   const patch: Record<string, unknown> = { cfg };
-  if (area.folded && t.kind !== "katli") patch.kind = "katli";
-  if (!area.folded && t.kind === "katli") patch.kind = "model";
+  // tam doldur modunda şablonun türü (katlı/manken) değişmez — kapak kuralı buna bakıyor
+  if (!corners && area.folded && t.kind !== "katli") patch.kind = "katli";
+  if (!corners && !area.folded && t.kind === "katli") patch.kind = "model";
   if (wasDraft) patch.enabled = true; // ilk kayıtta kullanıma açılır
   const { error } = await supabase.from("mockup_templates").update(patch).eq("id", id);
   if (error) return { error: "Kaydedilemedi." };

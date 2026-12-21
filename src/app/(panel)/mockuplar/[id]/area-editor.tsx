@@ -4,8 +4,36 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { saveTemplateArea } from "../actions";
 
-type Area = { rect: number[] | null; angle: number; folded: boolean; print_scale: number };
-type Drag = { mode: "new" | "move" | "tl" | "tr" | "bl" | "br"; x: number; y: number; r: number[] };
+type Area = { rect: number[] | null; angle: number; folded: boolean; print_scale: number; fill?: boolean; corners?: number[][] | null };
+type Drag = { mode: "new" | "move" | "tl" | "tr" | "bl" | "br" | "c0" | "c1" | "c2" | "c3" | "cmove"; x: number; y: number; r: number[]; c?: number[][] };
+
+/** dikdörtgen + açı → 4 köşe (sol-üst, sağ-üst, sağ-alt, sol-alt) */
+function rectCorners(r: number[], angle: number): number[][] {
+  const [x0, y0, x1, y1] = r;
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
+  const a = (angle * Math.PI) / 180;
+  return [
+    [x0, y0],
+    [x1, y0],
+    [x1, y1],
+    [x0, y1],
+  ].map(([x, y]) => [cx + (x - cx) * Math.cos(a) - (y - cy) * Math.sin(a), cy + (x - cx) * Math.sin(a) + (y - cy) * Math.cos(a)]);
+}
+function bbox(c: number[][]) {
+  const xs = c.map((q) => q[0]);
+  const ys = c.map((q) => q[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(Math.round);
+}
+function inPoly(p: { x: number; y: number }, poly: number[][]) {
+  let ins = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i];
+    const [xj, yj] = poly[j];
+    if (yi > p.y !== yj > p.y && p.x < ((xj - xi) * (p.y - yi)) / (yj - yi) + xi) ins = !ins;
+  }
+  return ins;
+}
 
 export function AreaEditor(props: {
   id: string;
@@ -20,6 +48,8 @@ export function AreaEditor(props: {
   const [angle, setAngle] = useState(props.init.angle);
   const [folded, setFolded] = useState(props.init.folded);
   const [scale, setScale] = useState(props.init.print_scale || 1);
+  const [fill, setFill] = useState(!!props.init.fill);
+  const [corners, setCorners] = useState<number[][] | null>(props.init.corners ?? null);
   const [design, setDesign] = useState(props.designs[0]?.id ?? "");
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -39,7 +69,12 @@ export function AreaEditor(props: {
     if (!nat) return;
     const p = pt(e);
     svg.current?.setPointerCapture(e.pointerId);
-    if (rect) {
+    if (fill && corners) {
+      const k = corners.findIndex(([x, y]) => Math.abs(p.x - x) < hs * 1.4 && Math.abs(p.y - y) < hs * 1.4);
+      if (k >= 0) return void (drag.current = { mode: (`c${k}` as Drag["mode"]), x: p.x, y: p.y, r: [], c: corners.map((q) => [...q]) });
+      if (inPoly(p, corners)) return void (drag.current = { mode: "cmove", x: p.x, y: p.y, r: [], c: corners.map((q) => [...q]) });
+    }
+    if (rect && !fill) {
       const [x0, y0, x1, y1] = rect;
       const near = (x: number, y: number) => Math.abs(p.x - x) < hs * 1.4 && Math.abs(p.y - y) < hs * 1.4;
       const corner = near(x0, y0) ? "tl" : near(x1, y0) ? "tr" : near(x0, y1) ? "bl" : near(x1, y1) ? "br" : null;
@@ -58,6 +93,16 @@ export function AreaEditor(props: {
     const [x0, y0, x1, y1] = d.r;
     const dx = p.x - d.x;
     const dy = p.y - d.y;
+    if (d.c && d.mode === "cmove") return setCorners(d.c.map(([x, y]) => [cx(x + dx), cy(y + dy)]));
+    if (d.c && d.mode.startsWith("c")) {
+      const k = Number(d.mode.slice(1));
+      return setCorners(d.c.map((q, i) => (i === k ? [cx(q[0] + dx), cy(q[1] + dy)] : q)));
+    }
+    if (d.mode === "new" && fill) {
+      const r = [d.x, d.y, cx(p.x), cy(p.y)];
+      setRect(r);
+      return setCorners(rectCorners([Math.min(r[0], r[2]), Math.min(r[1], r[3]), Math.max(r[0], r[2]), Math.max(r[1], r[3])], 0));
+    }
     if (d.mode === "new") setRect([d.x, d.y, cx(p.x), cy(p.y)]);
     else if (d.mode === "move") {
       const mx = Math.max(-x0, Math.min(nat.w - x1, dx));
@@ -69,7 +114,15 @@ export function AreaEditor(props: {
     else setRect([x0, y0, cx(x1 + dx), cy(y1 + dy)]);
   };
   const up = () => {
+    const wasFill = drag.current?.mode?.startsWith("c") || (fill && drag.current?.mode === "new");
     drag.current = null;
+    if (fill && corners) {
+      const xs = corners.map((q) => q[0]);
+      const ys = corners.map((q) => q[1]);
+      if (Math.max(...xs) - Math.min(...xs) < 10 || Math.max(...ys) - Math.min(...ys) < 10) setCorners(null);
+      else setRect([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map(Math.round));
+      if (wasFill) return;
+    }
     if (rect) {
       const r = [Math.min(rect[0], rect[2]), Math.min(rect[1], rect[3]), Math.max(rect[0], rect[2]), Math.max(rect[1], rect[3])].map(Math.round);
       setRect(r[2] - r[0] < 10 || r[3] - r[1] < 10 ? null : r);
@@ -79,13 +132,16 @@ export function AreaEditor(props: {
   const cfgNow = () => {
     const c = structuredClone(props.baseCfg) as { areas?: Record<string, unknown>[] };
     const areas = c.areas?.length ? c.areas : [{ type: "tisort", align: "top" }];
-    areas[0] = { ...areas[0], rect, angle, folded, print_scale: scale };
+    areas[0] = fill && corners
+      ? { ...areas[0], rect: bbox(corners), angle: 0, folded: false, print_scale: 1, fill: true, corners: corners.map((q) => q.map(Math.round)) }
+      : { ...areas[0], rect, angle, folded, print_scale: scale, fill: false };
     c.areas = areas;
     return c;
   };
 
+  const ok = fill ? !!corners : !!rect;
   const runPreview = async () => {
-    if (!rect) return setMsg("Önce baskı alanını çiz.");
+    if (!ok) return setMsg("Önce baskı alanını çiz.");
     if (!design) return setMsg("Denemek için baskıya hazır bir tasarım lazım.");
     setBusy(true);
     setMsg("Gerçek motorla deneniyor (~20 sn)…");
@@ -111,8 +167,11 @@ export function AreaEditor(props: {
 
   const save = () =>
     start(async () => {
-      if (!rect) return setMsg("Önce baskı alanını çiz.");
-      const r = await saveTemplateArea(props.id, { rect, angle, folded, print_scale: scale });
+      if (!ok) return setMsg("Önce baskı alanını çiz.");
+      const r = await saveTemplateArea(
+        props.id,
+        fill && corners ? { rect: bbox(corners), angle: 0, folded: false, print_scale: 1, fill: true, corners } : { rect: rect!, angle, folded, print_scale: scale, fill: false },
+      );
       setMsg(r.error ?? "Kaydedildi ✓ Bundan sonraki mockup üretimleri bu yerleşimle yapılır.");
       if (!r.error) router.refresh();
     });
@@ -145,7 +204,15 @@ export function AreaEditor(props: {
               onPointerUp={up}
               onPointerCancel={up}
             >
-              {rect && (
+              {fill && corners && (
+                <g>
+                  <polygon points={corners.map((q) => q.join(",")).join(" ")} fill="rgba(255,90,30,0.08)" stroke="#ff5a1e" strokeWidth={hs * 0.25} className="cursor-move" />
+                  {corners.map(([x, y], i) => (
+                    <circle key={i} cx={x} cy={y} r={hs * 0.6} fill="#fff" stroke="#ff5a1e" strokeWidth={hs * 0.2} className="cursor-pointer" />
+                  ))}
+                </g>
+              )}
+              {rect && !fill && (
                 <g transform={`rotate(${angle} ${cxr} ${cyr})`}>
                   <rect
                     x={Math.min(rect[0], rect[2])}
@@ -175,7 +242,26 @@ export function AreaEditor(props: {
           Turuncu kutu = baskı alanı. Mavi kesikli çizgi = 12×16 baskının yaklaşık yeri (katlı tişörtte motor genişliği tişörtün kendisine göre ayarlar,
           kesin sonuç için Önizleme&apos;ye bak).
         </p>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <label className="flex items-start gap-2 rounded-lg border border-[#ff5a1e] bg-[#fff6f1] p-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-1"
+            checked={fill}
+            onChange={(e) => {
+              const on = e.target.checked;
+              setFill(on);
+              if (on && !corners && rect) setCorners(rectCorners(rect, angle));
+            }}
+          />
+          <span>
+            <b>Çerçeveyi tam doldur · köşeler serbest</b>
+            <br />
+            <span className="text-xs text-muted">
+              Tasarım çizdiğin çerçeveye sığabilecek en büyük boyda, oranı bozulmadan yerleşir. 4 köşeyi (yuvarlak tutamaçlar) ayrı ayrı sürükleyerek tişörtün açısına uydur; tasarım o açıyla eğilir.
+            </span>
+          </span>
+        </label>
+        {!fill && <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-sm">
             <span className="font-semibold">Açı: {angle.toFixed(1)}°</span>
             <input type="range" min={-15} max={15} step={0.5} value={angle} onChange={(e) => setAngle(Number(e.target.value))} />
@@ -184,11 +270,11 @@ export function AreaEditor(props: {
             <span className="font-semibold">Baskı boyu: %{Math.round(scale * 100)}</span>
             <input type="range" min={0.6} max={1.3} step={0.02} value={scale} onChange={(e) => setScale(Number(e.target.value))} />
           </label>
-        </div>
-        <label className="flex items-center gap-2 text-sm">
+        </div>}
+        {!fill && <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={folded} onChange={(e) => setFolded(e.target.checked)} />
           Katlanmış tişört (baskı genişliği tişörtün kendisine göre ayarlanır)
-        </label>
+        </label>}
         <div className="flex flex-wrap items-center gap-2">
           <select value={design} onChange={(e) => setDesign(e.target.value)} className="h-10 max-w-[260px] rounded-lg border border-line-strong bg-white px-2 text-sm">
             {props.designs.length === 0 && <option value="">Baskıya hazır tasarım yok</option>}
@@ -198,10 +284,10 @@ export function AreaEditor(props: {
               </option>
             ))}
           </select>
-          <button type="button" disabled={busy || !rect} onClick={runPreview} className="h-10 cursor-pointer rounded-lg border border-line-strong px-4 text-sm font-semibold hover:border-ink disabled:opacity-50">
+          <button type="button" disabled={busy || !ok} onClick={runPreview} className="h-10 cursor-pointer rounded-lg border border-line-strong px-4 text-sm font-semibold hover:border-ink disabled:opacity-50">
             {busy ? "Deneniyor…" : "👁 Önizleme"}
           </button>
-          <button type="button" disabled={saving || !rect} onClick={save} className="h-10 cursor-pointer rounded-lg bg-ink px-4 text-sm font-semibold text-white hover:bg-black disabled:opacity-50">
+          <button type="button" disabled={saving || !ok} onClick={save} className="h-10 cursor-pointer rounded-lg bg-ink px-4 text-sm font-semibold text-white hover:bg-black disabled:opacity-50">
             {saving ? "Kaydediliyor…" : "💾 Kaydet"}
           </button>
           <button
@@ -211,6 +297,8 @@ export function AreaEditor(props: {
               setAngle(props.init.angle);
               setFolded(props.init.folded);
               setScale(props.init.print_scale || 1);
+              setFill(!!props.init.fill);
+              setCorners(props.init.corners ?? null);
             }}
             className="h-10 cursor-pointer rounded-lg px-3 text-sm text-muted hover:text-ink"
           >

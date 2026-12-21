@@ -44,6 +44,8 @@ export default async function TemplateEditPage({ params }: { params: Promise<{ i
             angle: Number(a.angle ?? 0),
             folded: !!a.folded,
             print_scale: Number(a.print_scale ?? 1),
+            fill: !!a.fill,
+            corners: Array.isArray(a.corners) && (a.corners as unknown[]).length === 4 ? (a.corners as number[][]) : null,
           }}
           baseCfg={cfg}
           designs={(ready ?? []).map((d) => ({ id: d.id as string, label: ((d.concept as string) || (d.group_title as string) || (d.id as string).slice(0, 8)).slice(0, 60) }))}

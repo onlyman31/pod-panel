@@ -97,6 +97,8 @@ def is_configured(cfg):
     c = full_cfg(cfg)
     if c["type"] == "poster":
         return bool(c.get("quad")) and len(c["quad"]) == 4
+    if c.get("fill") and c.get("corners") and len(c["corners"]) == 4:
+        return True
     return bool(c.get("rect"))
 
 
@@ -112,6 +114,14 @@ def prepare(mockup, cfg):
     H, W = m.shape[:2]
     if c["type"] == "poster":
         quad = np.array(c["quad"], float)
+    elif c["type"] == "tisort" and c.get("fill") and c.get("corners") and len(c["corners"]) == 4:
+        # TAM DOLDUR: 4 serbest kose (sol-ust, sag-ust, sag-alt, sol-alt); aci koselerden gelir
+        quad = np.array(c["corners"], float)
+        c["rect"] = [float(quad[:, 0].min()), float(quad[:, 1].min()), float(quad[:, 0].max()), float(quad[:, 1].max())]
+        c["angle"] = 0.0
+        c["body_curve"] = 0.0
+        c["folded"] = False
+        x0, y0, x1, y1 = c["rect"]
     else:
         x0, y0, x1, y1 = c["rect"]
         x0, x1 = sorted((x0, x1)); y0, y1 = sorted((y0, y1))
@@ -121,7 +131,9 @@ def prepare(mockup, cfg):
     if c["type"] == "tisort":
         # dondurulmus (ve katlanmis modda asagi uzayan) baski alaninin kapsami
         ext = quad.copy()
-        if c.get("folded"):
+        if c.get("fill") and c.get("corners"):
+            pass
+        elif c.get("folded"):
             ext[2:, 1] = ext[2:, 1] + 3 * H
         elif c.get("align", "top") == "top":
             ext[2:, 1] = max(y1, y0 + (x1 - x0) * PRINT_RATIO)
@@ -568,7 +580,17 @@ def render(ctx, design, base=None):
             # tasarimin etrafindaki seffaf bosluk kirpilir: konum/boyut gercek cizime gore olur
             design = _trim(design)
             avail = ctx.get("avail_h")
-            if c.get("place", "auto") == "auto":
+            if c.get("fill") and c.get("corners"):
+                # cizilen cerceveye sigabilecek en buyuk boy (oran korunur, ustten), sonra 4 koseye perspektif
+                tl, tr, br, bl = q
+                fw = max(10, int(round((np.linalg.norm(tr - tl) + np.linalg.norm(br - bl)) / 2)))
+                fh = max(10, int(round((np.linalg.norm(bl - tl) + np.linalg.norm(br - tr)) / 2)))
+                flat = _place_flat(design, fw, fh, "top")
+                fimg = Image.fromarray(np.clip(flat, 0, 255).astype(np.uint8), "RGBA")
+                coeffs = _persp_coeffs([tuple(p) for p in q], [(0, 0), (fw, 0), (fw, fh), (0, fh)])
+                layer = np.asarray(fimg.transform((rw, rh), Image.PERSPECTIVE, coeffs, Image.BICUBIC)).astype(np.float32)
+                ctx["placed"] = (int(q[:, 0].min()), int(q[:, 1].min()), fw, fh)
+            elif c.get("place", "auto") == "auto":
                 # STANDART YERLESIM (v2): gercek DTG baski olcusu.
                 # Genislik = tisort genisliginin print_frac'i (12 inc / ~20 inc gogus),
                 # cizilen kutudan genis olamaz. Yukseklik 12x16 oranini ve tisortun
