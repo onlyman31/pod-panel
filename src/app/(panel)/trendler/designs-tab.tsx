@@ -19,7 +19,7 @@ function isStale(status: string, createdAt: string) {
 
 const dayFmt = new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", year: "numeric", weekday: "long" });
 
-export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref, hideFinalize = false, byDate = false, onlyQueued = false, automation = false }: { cardId: string | null; onlySaved: boolean; onlyQueued?: boolean; automation?: boolean; refOnly?: boolean; base?: string; savedHref?: string; hideFinalize?: boolean; byDate?: boolean }) {
+export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref, hideFinalize = false, byDate = false, onlyQueued = false, automation = false, source }: { source?: "ref" | "trend"; cardId: string | null; onlySaved: boolean; onlyQueued?: boolean; automation?: boolean; refOnly?: boolean; base?: string; savedHref?: string; hideFinalize?: boolean; byDate?: boolean }) {
   const supabase = await createClient();
   let qb = supabase
     .from("designs")
@@ -28,7 +28,10 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
     .limit(240);
   if (cardId) qb = qb.eq("card_id", cardId);
   if (onlySaved) qb = qb.eq("saved", true);
-  if (refOnly) qb = qb.or("ref_id.not.is.null,studio.eq.true");
+  // Stüdyo: referanstan üretilen + stüdyoya aktarılan + nereden gelirse gelsin saklanan
+  if (refOnly) qb = qb.or("ref_id.not.is.null,studio.eq.true,saved.eq.true");
+  if (source === "ref") qb = qb.not("ref_id", "is", null);
+  if (source === "trend") qb = qb.is("ref_id", null);
   if (onlyQueued) qb = qb.not("queued_at", "is", null);
   const { data } = await qb;
   // Renk sürümleri (koyu/açık tişört) ayrı kart değil: ana tasarımın kartına bağlanır (aynı ilan)
@@ -112,7 +115,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
       saved: r.saved,
       queuedAt: (r.queued_at as string | null) ?? null,
       etsy: (r.etsy ?? null) as DesignItem["etsy"],
-      inStudio: !!r.ref_id || !!r.studio,
+      inStudio: !!r.ref_id || !!r.studio || !!r.saved,
       showStudioBtn: !refOnly && !onlyQueued,
       automation,
       autoPaused: !!r.auto_paused,
@@ -183,12 +186,35 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
     <div className="flex flex-col gap-4">
       {!hideFinalize && (waitingCount ?? 0) + (readyCount ?? 0) > 0 && <FinalizeButton waiting={waitingCount ?? 0} ready={readyCount ?? 0} />}
       {!onlyQueued && <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Link href={base} className={pill(!onlySaved && !cardId)}>
-          Tümü
-        </Link>
-        <Link href={savedHref ?? base + (base.includes("?") ? "&" : "?") + "saklanan=1"} className={pill(onlySaved)}>
-          ♥ Saklananlar
-        </Link>
+        {refOnly ? (
+          <>
+            {(
+              [
+                ["Tümü", "", ""],
+                ["♥ Saklananlar", "1", ""],
+                ["Referanstan", "", "ref"],
+                ["Trendden", "", "trend"],
+              ] as const
+            ).map(([label, sv, src]) => (
+              <Link
+                key={label}
+                href={base + (sv ? "&saklanan=1" : "") + (src ? `&kaynak=${src}` : "")}
+                className={pill((sv === "1") === onlySaved && (src || undefined) === source)}
+              >
+                {label}
+              </Link>
+            ))}
+          </>
+        ) : (
+          <>
+            <Link href={base} className={pill(!onlySaved && !cardId)}>
+              Tümü
+            </Link>
+            <Link href={savedHref ?? base + (base.includes("?") ? "&" : "?") + "saklanan=1"} className={pill(onlySaved)}>
+              ♥ Saklananlar
+            </Link>
+          </>
+        )}
         {cardId && <span className="text-muted">· tek trendin tasarımları gösteriliyor</span>}
         <span className="text-muted">
           · Beğendiğine ♡ Sakla de: temizlik, mockup ve SEO kendiliğinden yapılır.

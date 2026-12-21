@@ -9,7 +9,6 @@ const groups: { title: string | null; items: { href: string; label: string }[] }
     items: [
       { href: "/trendler", label: "📈 Trend Raporu" },
       { href: "/studyo", label: "🎨 Tasarım Stüdyosu" },
-      { href: "/tasarimlarim", label: "♥ Tasarımlarım" },
     ],
   },
   {
