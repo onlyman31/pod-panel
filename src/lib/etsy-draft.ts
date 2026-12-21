@@ -3,6 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { EtsyError, etsyCreds, etsyFetch } from "@/lib/etsy";
 import type { SeoResult } from "@/lib/seo";
 import { askJson } from "@/lib/openai";
+import { listCharts } from "@/lib/charts";
+import { getAuth } from "@/lib/supabase/server";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Etsy'yi yormamak için her istek arası */
@@ -42,6 +44,8 @@ export type EtsyTemplate = {
   };
   minPrice: number;
   savedAt: string;
+  /** panel kütüphanesindeki chartlar → Etsy görsel no (bir kez yüklenir, sonra yeniden kullanılır) */
+  chartLib?: { name: string; updated: string; img: number }[];
 };
 
 type L = {
@@ -312,9 +316,14 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   }
 
   // 2) mockuplar (kapak önce) + chartlar + video
-  const pushed = await pushMedia(shop, lid, ordered, tpl, d.video as { path?: string; at?: string } | null, setState);
+  const tcolor = new Map(((trows ?? []) as TplRow[]).map((t) => [t.name, t.color]));
+  const pushed = await pushMedia(shop, lid, ordered, tpl, d.video as { path?: string; at?: string } | null, setState, cleanTitle(seo.title), (nm) => tcolor.get(nm));
   notes.push(...pushed.notes);
   await setState({ media: pushed.media });
+
+  // 3c) özellikler (attributes)
+  await setState({ step: "Özellikler" });
+  await applyProperties(shop, lid, tpl.base.taxonomy_id, seo, (d.concept as string) ?? "", notes);
 
   // 4) varyantlar + fiyatlar (aktif ilandaki yapı aynen)
   await setState({ step: "Varyant ve fiyatlar" });
@@ -326,15 +335,38 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
 
 type Ordered = MockRow[];
 
-async function uploadMock(shop: number, lid: number, m: MockRow, rank?: number): Promise<number> {
+async function uploadMock(shop: number, lid: number, m: MockRow, rank?: number, alt?: string): Promise<number> {
   const supabase = await createClient();
   const { data: blob } = await supabase.storage.from("mockups").download(m.storage_path);
   if (!blob) throw new Error(`${m.template_name} indirilemedi`);
   const fd = new FormData();
   fd.append("image", new File([blob], m.storage_path.split("/").pop() || "mockup.jpg", { type: "image/jpeg" }));
   if (rank) fd.append("rank", String(rank));
+  if (alt) fd.append("alt_text", alt);
   const r = await etsyFetch<{ listing_image_id: number }>(`/shops/${shop}/listings/${lid}/images`, { method: "POST", body: fd });
   return r.listing_image_id;
+}
+
+/** Görselleri istenen sıraya koyar (silme/yükleme yok); eksik olan (ör. başka ilandaki chart) bu ilana takılır */
+async function rerank(shop: number, lid: number, want: number[], notes: string[], alts: Map<number, string> = new Map()) {
+  const { results } = await etsyFetch<{ results: { listing_image_id: number; rank: number; alt_text?: string | null }[] }>(`/listings/${lid}/images`);
+  const have = [...results].sort((x, y) => x.rank - y.rank);
+  const haveIds = have.map((i) => i.listing_image_id);
+  const needAlt = new Set(have.filter((i) => !i.alt_text && alts.has(i.listing_image_id)).map((i) => i.listing_image_id));
+  const target = want.slice(0, 20);
+  const same = target.filter((id) => haveIds.includes(id)).join() === haveIds.filter((id) => target.includes(id)).join() && target.every((id) => haveIds.includes(id));
+  if (same && !needAlt.size) return;
+  for (let k = 0; k < target.length; k++) {
+    const id = target[k];
+    if (same && !needAlt.has(id)) continue;
+    const fd = new FormData();
+    fd.append("listing_image_id", String(id));
+    fd.append("rank", String(k + 1));
+    const a = alts.get(id);
+    if (a) fd.append("alt_text", a);
+    await etsyFetch(`/shops/${shop}/listings/${lid}/images`, { method: "POST", body: fd }).catch((e) => notes.push(`Görsel sırası/açıklaması: ${e instanceof Error ? e.message : "hata"}`));
+    await sleep(GAP);
+  }
 }
 
 async function uploadVideo(shop: number, lid: number, path: string) {
@@ -347,37 +379,36 @@ async function uploadVideo(shop: number, lid: number, path: string) {
   await etsyFetch(`/shops/${shop}/listings/${lid}/videos`, { method: "POST", body: fd });
 }
 
-/** İlk gönderim: kapak + mockuplar, sonra chartlar, varsa video; neyin hangi numarayla yüklendiğini döndürür */
-async function pushMedia(shop: number, lid: number, ordered: Ordered, tpl: EtsyTemplate, video: { path?: string; at?: string } | null, setState: (s: Partial<EtsyState>) => Promise<void>) {
+/** İlk gönderim: kapak + mockuplar (açıklamalı), sonra kütüphane chartları, varsa video */
+async function pushMedia(
+  shop: number,
+  lid: number,
+  ordered: Ordered,
+  tpl: EtsyTemplate,
+  video: { path?: string; at?: string } | null,
+  setState: (s: Partial<EtsyState>) => Promise<void>,
+  title: string,
+  colorOf: (name: string) => string | undefined,
+) {
   const notes: string[] = [];
   const media: EtsyMedia = { mocks: {}, videoAt: null };
-  const total = ordered.length + tpl.chartImageIds.length;
-  let rank = 1;
+  const n = ordered.length;
+  let k = 1;
   for (const m of ordered) {
-    await setState({ step: `Görsel ${rank}/${total}` });
+    await setState({ step: `Görsel ${k}/${n}` });
     try {
-      const img = await uploadMock(shop, lid, m, rank);
+      const img = await uploadMock(shop, lid, m, k, mockAlt(title, colorOf(m.template_name), k, n));
       media.mocks[m.template_name] = { img, v: m.id ?? "" };
-      rank++;
+      k++;
     } catch (e) {
       notes.push(`${m.template_name}: ${e instanceof Error ? e.message : "yüklenemedi"}`);
     }
     await sleep(GAP);
   }
-  for (const imgId of tpl.chartImageIds) {
-    if (rank > 20) break;
-    await setState({ step: `Görsel ${rank}/${total}` });
-    try {
-      const fd = new FormData();
-      fd.append("listing_image_id", String(imgId));
-      fd.append("rank", String(rank));
-      await etsyFetch(`/shops/${shop}/listings/${lid}/images`, { method: "POST", body: fd });
-      rank++;
-    } catch (e) {
-      notes.push(`chart ${imgId}: ${e instanceof Error ? e.message : "eklenemedi"}`);
-    }
-    await sleep(GAP);
-  }
+  await setState({ step: "Chartlar" });
+  const charts = await libraryChartIds(shop, lid, tpl, notes);
+  const want = [...ordered.map((m) => media.mocks[m.template_name]?.img).filter((x): x is number => !!x), ...charts];
+  await rerank(shop, lid, want, notes);
   if (video?.path) {
     await setState({ step: "Video" });
     try {
@@ -427,7 +458,7 @@ export async function syncDraft(designId: string, setState: (s: Partial<EtsyStat
   // ── görseller: sadece değişen ──
   const { results: cur0 } = await etsyFetch<{ results: { listing_image_id: number; rank: number }[] }>(`/listings/${lid}/images`);
   const onEtsy = new Set(cur0.map((i) => i.listing_image_id));
-  const chartSet = new Set(tpl.chartImageIds);
+  const chartSet = new Set([...tpl.chartImageIds, ...(tpl.chartLib ?? []).map((c) => c.img)]);
   const { data: mrows } = await supabase.from("design_mockups").select("id, template_name, storage_path, sort").eq("design_id", designId).order("sort");
   const mocks = (mrows ?? []) as MockRow[];
   const { data: trows } = await supabase.from("mockup_templates").select("name, color, kind");
@@ -444,7 +475,6 @@ export async function syncDraft(designId: string, setState: (s: Partial<EtsyStat
 
   const toDelete: number[] = [];
   const next: EtsyMedia = { mocks: {}, videoAt: media.videoAt ?? null };
-  let changed = 0;
   for (const m of ordered) {
     const rec = media.mocks[m.template_name];
     if (rec && rec.v === (m.id ?? "") && onEtsy.has(rec.img)) {
@@ -456,7 +486,6 @@ export async function syncDraft(designId: string, setState: (s: Partial<EtsyStat
       const img = await uploadMock(shop, lid, m);
       next.mocks[m.template_name] = { img, v: m.id ?? "" };
       if (rec && onEtsy.has(rec.img)) toDelete.push(rec.img);
-      changed++;
     } catch (e) {
       notes.push(`${m.template_name}: ${e instanceof Error ? e.message : "yüklenemedi"}`);
       if (rec) next.mocks[m.template_name] = rec;
@@ -466,34 +495,28 @@ export async function syncDraft(designId: string, setState: (s: Partial<EtsyStat
   // panelde artık olmayan mockuplar + eşleşmeyen eski görseller (chart değil) kaldırılır
   const keepIds = new Set(Object.values(next.mocks).map((x) => x.img));
   for (const i of cur0) if (!chartSet.has(i.listing_image_id) && !keepIds.has(i.listing_image_id)) toDelete.push(i.listing_image_id);
-  // eksik chart varsa eklenir
-  for (const c of tpl.chartImageIds) {
-    if (onEtsy.has(c)) continue;
-    const fd = new FormData();
-    fd.append("listing_image_id", String(c));
-    await etsyFetch(`/shops/${shop}/listings/${lid}/images`, { method: "POST", body: fd }).catch(() => notes.push(`chart ${c} eklenemedi`));
-    await sleep(GAP);
-  }
+  // chartlar: kütüphanedekiler (gerekirse bir kez yüklenir); şablondaki eski chartlar ilandan çıkarılır
+  await setState({ step: "Chartlar" });
+  const libIds = await libraryChartIds(shop, lid, tpl, notes);
+  const keepAll = new Set([...Object.values(next.mocks).map((x) => x.img), ...libIds]);
+  const { results: curC } = await etsyFetch<{ results: { listing_image_id: number }[] }>(`/listings/${lid}/images`);
+  for (const i of curC) if (!keepAll.has(i.listing_image_id)) toDelete.push(i.listing_image_id);
+  // önce sıralama/eksik chart takma (ilan hiç boş kalmaz), sonra silme
+  const tcolor = new Map(((trows ?? []) as TplRow[]).map((t) => [t.name, t.color]));
+  const alts = new Map<number, string>();
+  const tClean = cleanTitle(seo.title);
+  ordered.forEach((m, k) => {
+    const img = next.mocks[m.template_name]?.img;
+    if (img) alts.set(img, mockAlt(tClean, tcolor.get(m.template_name), k + 1, ordered.length));
+  });
+  const want = [...ordered.map((m) => next.mocks[m.template_name]?.img).filter((x): x is number => !!x), ...libIds];
+  await setState({ step: "Görsel sırası" });
+  await rerank(shop, lid, [...want, ...[...new Set(toDelete)].filter((id) => !want.includes(id))], notes, alts);
   for (const id of [...new Set(toDelete)]) {
+    if (want.includes(id)) continue;
     await setState({ step: "Eski görsel kaldırılıyor" });
     await etsyFetch(`/shops/${shop}/listings/${lid}/images/${id}`, { method: "DELETE" }).catch((e) => notes.push(`Eski görsel kaldırılamadı (${e instanceof Error ? e.message : "hata"}).`));
     await sleep(GAP);
-  }
-
-  // sıra: kapak + mockuplar, sonra chartlar — sadece farklıysa yeniden sıralanır (silme/yükleme yok)
-  const want = [...ordered.map((m) => next.mocks[m.template_name]?.img).filter((x): x is number => !!x), ...tpl.chartImageIds];
-  const { results: cur1 } = await etsyFetch<{ results: { listing_image_id: number; rank: number }[] }>(`/listings/${lid}/images`);
-  const have = [...cur1].sort((x, y) => x.rank - y.rank).map((i) => i.listing_image_id);
-  const wantOnEtsy = want.filter((id) => have.includes(id));
-  if (wantOnEtsy.join() !== have.filter((id) => wantOnEtsy.includes(id)).join()) {
-    await setState({ step: "Görsel sırası" });
-    for (let k = 0; k < wantOnEtsy.length; k++) {
-      const fd = new FormData();
-      fd.append("listing_image_id", String(wantOnEtsy[k]));
-      fd.append("rank", String(k + 1));
-      await etsyFetch(`/shops/${shop}/listings/${lid}/images`, { method: "POST", body: fd }).catch((e) => notes.push(`Sıra ayarlanamadı (${e instanceof Error ? e.message : "hata"}).`));
-      await sleep(GAP);
-    }
   }
 
   // ── video: sadece değiştiyse ──
@@ -515,7 +538,10 @@ export async function syncDraft(designId: string, setState: (s: Partial<EtsyStat
     next.videoAt = vid?.at ?? null;
   }
   await setState({ media: next });
-  if (!changed && notes.length === 0) notes.length = 0;
+
+  // özellikler (attributes)
+  await setState({ step: "Özellikler" });
+  await applyProperties(shop, lid, tpl.base.taxonomy_id, seo, (d.concept as string) ?? "", notes);
 
   // varyant/fiyat + SKU
   await setState({ step: "Varyant ve fiyatlar" });
@@ -533,4 +559,120 @@ export async function deleteDraft(designId: string) {
   await assertDraft(st.listingId);
   await etsyFetch(`/listings/${st.listingId}`, { method: "DELETE" });
   await supabase.from("designs").update({ etsy: { sku: st.sku, cover: st.cover, at: new Date().toISOString() } }).eq("id", designId);
+}
+
+
+// ───────── chart kütüphanesi (Mockup şablonları → Sabit görseller) ─────────
+
+const chartAlt = (name: string) =>
+  name
+    .replace(/\.[a-z]+$/i, "")
+    .replace(/^\d+[-_]\d*[-_]?/, "")
+    .replace(/[_-]+/g, " ")
+    .trim() + " for Comfort Colors 1717 and 6014 shirts";
+
+/** Kütüphanedeki chartların Etsy görsel numaraları (sırayla). Yeni/değişen chart bu ilana yüklenir ve kaydedilir. */
+export async function libraryChartIds(shop: number, lid: number, tpl: EtsyTemplate, notes: string[]): Promise<number[]> {
+  const supabase = await createClient();
+  const me = await getAuth();
+  if (!me) return tpl.chartImageIds;
+  const lib = await listCharts(supabase, me.id);
+  if (!lib.length) return tpl.chartImageIds;
+  const cache = tpl.chartLib ?? [];
+  const out: { name: string; updated: string; img: number }[] = [];
+  let changed = false;
+  for (const c of lib.slice(0, 10)) {
+    const hit = cache.find((x) => x.name === c.name && x.updated === c.updated);
+    if (hit) {
+      out.push(hit);
+      continue;
+    }
+    const { data: blob } = await supabase.storage.from("mockups").download(c.path);
+    if (!blob) {
+      notes.push(`chart ${c.name} indirilemedi`);
+      continue;
+    }
+    const fd = new FormData();
+    fd.append("image", new File([blob], c.name, { type: c.name.toLowerCase().endsWith(".png") ? "image/png" : "image/jpeg" }));
+    fd.append("alt_text", chartAlt(c.name).slice(0, 250));
+    try {
+      const r = await etsyFetch<{ listing_image_id: number }>(`/shops/${shop}/listings/${lid}/images`, { method: "POST", body: fd });
+      out.push({ name: c.name, updated: c.updated, img: r.listing_image_id });
+      changed = true;
+    } catch (e) {
+      notes.push(`chart ${c.name}: ${e instanceof Error ? e.message : "yüklenemedi"}`);
+    }
+    await sleep(GAP);
+  }
+  if (changed || out.length !== cache.length) {
+    tpl.chartLib = out;
+    await supabase.from("etsy_template").update({ data: tpl, updated_at: new Date().toISOString() }).not("owner_id", "is", null);
+  }
+  return out.map((x) => x.img);
+}
+
+// ───────── özellikler (attributes) ─────────
+
+type TaxProp = { property_id: number; name: string; possible_values: { value_id: number; name: string }[]; is_multivalued?: boolean };
+let taxCache: { id: number; props: TaxProp[] } | null = null;
+async function taxProps(taxonomyId: number) {
+  if (taxCache?.id === taxonomyId) return taxCache.props;
+  const r = await etsyFetch<{ results: TaxProp[] }>(`/seller-taxonomy/nodes/${taxonomyId}/properties`);
+  taxCache = { id: taxonomyId, props: r.results };
+  return r.results;
+}
+
+/** Sabit: Material=Cotton, Neckline=Crew, Sleeve length=Short sleeve. Tasarıma göre (Etsy listesinden): Clothing style, Occasion, Holiday, Clothing graphic */
+export async function applyProperties(shop: number, lid: number, taxonomyId: number, seo: SeoResult, concept: string, notes: string[]) {
+  const props = await taxProps(taxonomyId);
+  const byName = (n: string) => props.find((p) => p.name.toLowerCase() === n.toLowerCase());
+  const pick: Record<string, string[]> = { "Material multi": ["Cotton"], Neckline: ["Crew"], "Sleeve length": ["Short sleeve"] };
+  const list = (n: string) => (byName(n)?.possible_values ?? []).map((v) => v.name);
+  try {
+    const ai = await askJson<{ clothing_style: string; occasion: string; holiday: string; clothing_graphic: string[] }>({
+      system:
+        "You fill Etsy listing attributes for a graphic t-shirt. Choose ONLY from the given lists, copying the value exactly. Use an empty string (or empty array) unless the value clearly fits this design. Never guess a holiday or occasion that the design and title do not clearly state.",
+      user: `Title: ${seo.title}\nTags: ${(seo.tags ?? []).map((t) => t.k).join(", ")}\nDesign: ${concept}\n\nClothing style options: ${list("Clothing style").join(" | ")}\nOccasion options: ${list("Occasion").join(" | ")}\nHoliday options: ${list("Holiday").join(" | ")}\nClothing graphic options (pick 1-2): ${list("Clothing graphic").join(" | ")}`,
+      schemaName: "listing_attributes",
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["clothing_style", "occasion", "holiday", "clothing_graphic"],
+        properties: {
+          clothing_style: { type: "string" },
+          occasion: { type: "string" },
+          holiday: { type: "string" },
+          clothing_graphic: { type: "array", items: { type: "string" }, maxItems: 2 },
+        },
+      },
+    });
+    if (ai.clothing_style) pick["Clothing style"] = [ai.clothing_style];
+    if (ai.occasion) pick.Occasion = [ai.occasion];
+    if (ai.holiday) pick.Holiday = [ai.holiday];
+    if (ai.clothing_graphic?.length) pick["Clothing graphic"] = ai.clothing_graphic.slice(0, 2);
+  } catch {
+    notes.push("Tasarıma özel özellikler seçilemedi; sabit olanlar eklendi.");
+  }
+  for (const [name, vals] of Object.entries(pick)) {
+    const p = byName(name);
+    if (!p) continue;
+    const hits = vals.map((v) => p.possible_values.find((x) => x.name.toLowerCase() === v.toLowerCase())).filter((x): x is { value_id: number; name: string } => !!x);
+    if (!hits.length) continue;
+    const use = p.is_multivalued === false ? hits.slice(0, 1) : hits;
+    try {
+      await etsyFetch(`/shops/${shop}/listings/${lid}/properties/${p.property_id}`, {
+        method: "PUT",
+        form: { value_ids: use.map((h) => h.value_id).join(","), values: use.map((h) => h.name).join(",") },
+      });
+    } catch (e) {
+      notes.push(`Özellik ${name}: ${e instanceof Error ? e.message : "eklenemedi"}`);
+    }
+    await sleep(GAP);
+  }
+}
+
+/** Mockup görsel açıklaması (alt text) */
+export function mockAlt(title: string, tplColor: string | undefined, k: number, n: number) {
+  const color = (tplColor ?? "").trim();
+  return `${title} on a ${color ? color + " " : ""}Comfort Colors t-shirt, photo ${k} of ${n}`.slice(0, 250);
 }
