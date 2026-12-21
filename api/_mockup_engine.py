@@ -707,8 +707,10 @@ def render(ctx, design, base=None):
                 # (fit_scale) ayrica kucultur.
                 # CERCEVE NE GOSTERIYORSA O: tasarim cerceve genisliginde, ustten basilir.
                 # Kucultme yok; tisortun disina tasan kisimlar (katlanma yeri, zemin) silüetle kesilir.
-                k = 1.0
-                k = max(0.5, min(1.0, k))
+                # CERCEVEYE SIGDIR (Mockup Studio gibi): tasarim cercevenin icine oran korunarak sigar,
+                # ustten ve ortadan hizalanir; hic kesilmez, hic sundurulmez. Cerceveyi daraltinca/kisaltinca
+                # tasarim kuculur, diger kenarlar yerinde kalir.
+                k = min(1.0, fh / float(nh_full))
                 nw = max(1, int(round(fw * k)))
                 nh = max(1, int(round(dh0 * nw / dw0)))
                 # CERCEVE = baski alaninin siniri: alt kenarindan asagi tasan kisim kesilir (asagi uzamaz)

@@ -295,8 +295,11 @@ export function AreaEditor(props: {
     const fw = (Math.hypot(tr[0] - tl[0], tr[1] - tl[1]) + Math.hypot(br[0] - bl[0], br[1] - bl[1])) / 2;
     const fh = (Math.hypot(bl[0] - tl[0], bl[1] - tl[1]) + Math.hypot(br[0] - tr[0], br[1] - tr[1])) / 2;
     // her tasarım aynı genişlikte: genişlik = çerçeve genişliği, boy tasarıma göre (aşağı uzayabilir)
-    const nh = (dimg.h * fw) / dimg.w;
-    return { u0: 0, u1: 1, v0: 0, v1: nh / fh };
+    // motorla aynı: çerçeveye sığdır (oran korunur, üstten ve ortadan)
+    const nhFull = (dimg.h * fw) / dimg.w;
+    const k = Math.min(1, fh / nhFull);
+    const u0 = (1 - k) / 2;
+    return { u0, u1: 1 - u0, v0: 0, v1: (nhFull * k) / fh };
   })();
   const liveQuad = live && corners ? innerQuad(corners, live) : null;
 
@@ -454,8 +457,8 @@ export function AreaEditor(props: {
           )}
         </div>
         <p className="text-xs text-muted">
-          <b>Turuncu çerçeve = baskı alanı.</b> Tasarım değişse de çerçeve sabit kalır: her tasarım çerçevenin <b>genişliği kadar</b>, üst kenardan başlayarak basılır;
-          boyu tasarımın şekline göre olur (alt kenar en fazla ne kadar ineceğini gösterir). Köşeden tutunca sadece o köşenin iki kenarı gider (en ve boy ayrı ayrı değişir), kenardan tutunca sadece o kenar
+          <b>Turuncu çerçeve = baskı alanı.</b> Tasarım çerçevenin <b>içine sığdırılır</b>: oranı korunur, üstten ve ortadan hizalanır, hiç kesilmez.
+          Çerçeveyi daraltır ya da kısaltırsan tasarım küçülür. Köşeden tutunca sadece o köşenin iki kenarı gider (en ve boy ayrı ayrı değişir), kenardan tutunca sadece o kenar
           gider, ortadan tutunca taşınır, üstteki <b>↻</b> ile çevrilir. Tasarım hiçbir zaman sündürülmez.
         </p>
         <div className="flex flex-wrap items-center gap-2">
