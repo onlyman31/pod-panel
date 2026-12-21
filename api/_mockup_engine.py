@@ -590,12 +590,26 @@ def render(ctx, design, base=None):
                 # HER TASARIM AYNI GENISLIKTE: genislik = cerceve genisligi, boy tasarimin oranina gore (asagi uzayabilir)
                 dw0, dh0 = design.size
                 nh_full = max(1, int(round(dh0 * fw / dw0)))
-                fh_eff = max(fh, nh_full)
-                flat = np.asarray(design.resize((fw, nh_full), Image.LANCZOS)).astype(np.float32)
+                # KESILMESIN: tasarim tisortun gorunen kismindan (katlanma yeri / fotograf alti) asagi tasiyorsa
+                # ust kenar ayni kalir, oran korunarak kucultulur ve ortalanir. Kalite kontrolu kesilme gorurse
+                # (fit_scale) ayrica kucultur.
+                k = float(ctx.get("fit_scale", 1.0))
+                if avail:
+                    # cerceve egik olabilir: dikey uzunluk -> cerceve boyu oranina cevir
+                    vert = max(1.0, float(np.linalg.norm(bl - tl)) / max(1.0, abs(float(bl[1] - tl[1]))))
+                    room = avail * 0.96 * vert
+                    if nh_full * k > room:
+                        k = room / nh_full
+                k = max(0.5, min(1.0, k))
+                nw = max(1, int(round(fw * k)))
+                nh = max(1, int(round(dh0 * nw / dw0)))
+                fh_eff = max(fh, nh)
+                flat = np.asarray(design.resize((nw, nh), Image.LANCZOS)).astype(np.float32)
                 canvas = np.zeros((fh_eff, fw, 4), np.float32)
-                canvas[:nh_full, :fw] = flat
+                ox = (fw - nw) // 2
+                canvas[:nh, ox:ox + nw] = flat
                 flat = canvas
-                ctx["fillinfo"] = {"u0": 0.0, "u1": 1.0, "v0": 0.0, "v1": round(nh_full / fh, 4)}
+                ctx["fillinfo"] = {"u0": round(ox / fw, 4), "u1": round((ox + nw) / fw, 4), "v0": 0.0, "v1": round(nh / fh, 4), "k": round(k, 3)}
                 # cerceve asagi dogru uzatilir (ayni egim/aci ile), tasarim ustten baslar
                 tl, tr, br, bl = q
                 k = fh_eff / fh

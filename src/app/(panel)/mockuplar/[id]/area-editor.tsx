@@ -70,7 +70,7 @@ export function AreaEditor(props: {
   // her zaman doğrudan tasarımla: çerçeve = tasarımın kendisi
   const [fill, setFill] = useState(true);
   const [corners, setCorners] = useState<number[][] | null>(props.init.corners ?? (props.init.rect ? rectCorners(props.init.rect, props.init.angle || 0) : null));
-  const [fillInfo, setFillInfo] = useState<{ f: FillInfo; at: string } | null>(null);
+  const [fillInfo, setFillInfo] = useState<{ f: FillInfo; at: string; d: string } | null>(null);
   const lock = true;
   const [design, setDesign] = useState(props.designs[0]?.id ?? "");
   // seçili tasarımın şeffaf kenarı kırpılmış hali (motor da böyle kırpıyor): editörde canlı gösterim için
@@ -250,6 +250,8 @@ export function AreaEditor(props: {
   // motorla aynı hesap: tasarım çerçeveye oranı korunarak en büyük boyda, ortada ve üstten
   const live: FillInfo | null = (() => {
     if (!fill || !corners || !dimg) return null;
+    // motor bu çerçeve ve bu tasarımla denendiyse onun yerleşimi (kesilmesin diye küçültme dahil) aynen gösterilir
+    if (fillInfo && fillInfo.d === design && fillInfo.at === JSON.stringify(corners)) return fillInfo.f;
     const [tl, tr, br, bl] = corners;
     const fw = (Math.hypot(tr[0] - tl[0], tr[1] - tl[1]) + Math.hypot(br[0] - bl[0], br[1] - bl[1])) / 2;
     const fh = (Math.hypot(bl[0] - tl[0], bl[1] - tl[1]) + Math.hypot(br[0] - tr[0], br[1] - tr[1])) / 2;
@@ -274,7 +276,7 @@ export function AreaEditor(props: {
       if ((res.headers.get("content-type") ?? "").startsWith("image/")) {
         const fh = res.headers.get("x-mockup-fill");
         try {
-          setFillInfo(fh && corners ? { f: JSON.parse(fh) as FillInfo, at: JSON.stringify(corners) } : null);
+          setFillInfo(fh && corners ? { f: JSON.parse(fh) as FillInfo, at: JSON.stringify(corners), d: design } : null);
         } catch {
           setFillInfo(null);
         }
