@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { RLink } from "./research-link";
-import { newConcepts, refreshDailyPicks, refreshTrendCards } from "../actions";
+import { newConcepts, refreshDailyPicks, refreshPodFeed, refreshTrendCards } from "../actions";
 import { PRODUCTS, isProduct, type ProductType } from "@/lib/products";
 
 export type CardRow = {
@@ -26,6 +26,10 @@ export type CardRow = {
   hot?: boolean;
   fast_tr?: string;
   lasting_tr?: string;
+  feed_at?: string | null;
+  source_label?: string;
+  source_url?: string;
+  urgency?: string;
   concepts: { en: string; tr: string }[];
   traffic: number | null;
   first_seen: string;
@@ -125,6 +129,7 @@ export function CardsView({
   shopName,
   shopProducts,
   hotCards,
+  feedCards,
 }: {
   cards: CardRow[];
   connected: boolean;
@@ -138,6 +143,7 @@ export function CardsView({
   shopName: string;
   shopProducts: ProductType[];
   hotCards: CardRow[];
+  feedCards: CardRow[];
 }) {
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -230,6 +236,7 @@ export function CardsView({
 
   return (
     <div className="flex flex-col gap-3">
+      <FeedSection cards={feedCards} onDetail={setDetail} onGen={(c) => setGen({ card: c })} />
       <section className="flex flex-col gap-3 rounded-xl border-2 border-[#f5b08f] bg-[#fff9f5] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -758,5 +765,155 @@ function GenerateModal({
         </div>
       )}
     </Modal>
+  );
+}
+
+const URG: Record<string, { label: string; cls: string }> = {
+  bugun: { label: "⏰ Bugün tasarla", cls: "border-[#f3b8a5] bg-[#fff1ec] text-[#b3361b]" },
+  bu_hafta: { label: "Bu hafta", cls: "border-[#f0d48a] bg-[#fffaeb] text-[#9a6700]" },
+  birkac_hafta: { label: "Birkaç hafta", cls: "border-line text-ink" },
+  sezonluk: { label: "Sezonluk", cls: "border-[#9fd9b4] bg-[#f1fbf4] text-[#1e7a46]" },
+};
+
+/** PodMate benzeri günlük akış: olay bazlı, en yeni üstte; siyaset ve yüksek isim riski varsayılan gizli */
+function FeedSection({ cards, onDetail, onGen }: { cards: CardRow[]; onDetail: (c: CardRow) => void; onGen: (c: CardRow) => void }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [msg, setMsg] = useState<string | null>(null);
+  const [cat, setCat] = useState("all");
+  const [src, setSrc] = useState("all");
+  const [urg, setUrg] = useState("all");
+  const [minScore, setMinScore] = useState(0);
+  const [showRisky, setShowRisky] = useState(false);
+  const autoRan = useRef(false);
+  const latest = cards[0]?.feed_at ?? null;
+
+  const run = () =>
+    start(async () => {
+      setMsg("Yapay zekâ ABD gündemini (listeler, gişe, aramalar, özel günler) internette araştırıyor… (2–4 dakika)");
+      const r = await refreshPodFeed();
+      setMsg(r.ok ? null : r.message);
+      router.refresh();
+    });
+
+  // Akış 8 saatten eskiyse sayfa açılınca kendiliğinden yenile (zamanlayıcı 6 saatte bir zaten yazar)
+  useEffect(() => {
+    if (autoRan.current) return;
+    autoRan.current = true;
+    if (!latest || Date.now() - new Date(latest).getTime() > 8 * 3600_000) run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latest]);
+
+  const sources = useMemo(() => [...new Set(cards.map((c) => c.source_label || "Diğer"))], [cards]);
+  const cats = useMemo(() => [...new Set(cards.map((c) => c.category))], [cards]);
+  const risky = (c: CardRow) => c.ip_risk === "yuksek" || c.category === "politika";
+  const list = cards
+    .filter(
+      (c) =>
+        (showRisky || !risky(c)) &&
+        (cat === "all" || c.category === cat) &&
+        (src === "all" || (c.source_label || "Diğer") === src) &&
+        (urg === "all" || c.urgency === urg) &&
+        c.pod_score >= minScore,
+    )
+    .sort((a, b) => b.pod_score * b.trend_score - a.pod_score * a.trend_score);
+  const hiddenRisky = cards.filter(risky).length;
+  const sel = "h-8 rounded-lg border border-line bg-white px-2 text-xs";
+
+  return (
+    <section className="flex flex-col gap-3 rounded-xl border-2 border-[#9fc3f5] bg-[#f6f9ff] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-display text-lg font-bold">📈 Güncel POD trendleri (ABD)</h2>
+          <p className="text-xs text-muted">
+            Her gün baştan: müzik listeleri, gişe, diziler, viral anlar, Google aramaları ve yaklaşan özel günler. Her kart bir
+            olay; telifsiz tişört açısıyla.{" "}
+            {latest ? `Son güncelleme: ${timeFmt.format(new Date(latest))} · 6 saatte bir kendiliğinden yenilenir.` : "Henüz yazılmadı."}
+          </p>
+        </div>
+        <button type="button" onClick={run} disabled={pending} className={orangeBtn}>
+          {pending ? "Araştırılıyor…" : "↻ Şimdi yenile"}
+        </button>
+      </div>
+      {msg && <p className="rounded-lg bg-white px-3 py-2 text-xs">{msg}</p>}
+      {cards.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <select value={cat} onChange={(e) => setCat(e.target.value)} className={sel}>
+            <option value="all">Tüm kategoriler</option>
+            {cats.map((c) => (
+              <option key={c} value={c}>{CAT[c]?.label ?? c}</option>
+            ))}
+          </select>
+          <select value={src} onChange={(e) => setSrc(e.target.value)} className={sel}>
+            <option value="all">Tüm kaynaklar</option>
+            {sources.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+          <select value={urg} onChange={(e) => setUrg(e.target.value)} className={sel}>
+            <option value="all">Her aciliyet</option>
+            {Object.entries(URG).map(([k, v]) => (
+              <option key={k} value={k}>{v.label}</option>
+            ))}
+          </select>
+          <select value={minScore} onChange={(e) => setMinScore(Number(e.target.value))} className={sel}>
+            <option value={0}>Her POD puanı</option>
+            <option value={5}>POD 5+</option>
+            <option value={7}>POD 7+</option>
+            <option value={8}>POD 8+</option>
+          </select>
+          <label className="flex items-center gap-1 text-xs">
+            <input type="checkbox" checked={showRisky} onChange={(e) => setShowRisky(e.target.checked)} />
+            Siyaset ve yüksek isim riskli olanları da göster ({hiddenRisky})
+          </label>
+          <span className="ml-auto text-xs text-muted">{list.length} / {cards.length} trend</span>
+        </div>
+      )}
+      {list.length === 0 ? (
+        <p className="text-sm text-muted">{pending ? "Hazırlanıyor…" : "Gösterilecek trend yok."}</p>
+      ) : (
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3">
+          {list.map((c) => {
+            const worthless = (c.fast_tr ?? "").toLocaleLowerCase("tr-TR").startsWith("değmez");
+            return (
+              <li key={c.id} className="flex flex-col gap-2 rounded-xl border border-[#c9dbf7] bg-white p-3">
+                <div className="flex items-center gap-1.5 text-[11px] text-muted">
+                  <span className="font-semibold text-ink">{c.source_label || "Araştırma"}</span>
+                  {c.peak_date && <span>· zirve {c.peak_date.slice(5).split("-").reverse().join(".")}</span>}
+                  {c.source_url && (
+                    <a href={c.source_url} target="_blank" rel="noreferrer" className="ml-auto text-accent underline">
+                      kaynak ↗
+                    </a>
+                  )}
+                </div>
+                <button type="button" onClick={() => onDetail(c)} className="cursor-pointer text-left">
+                  <h3 className="line-clamp-3 text-sm font-bold leading-snug hover:text-accent">{c.title_tr}</h3>
+                  <p className="line-clamp-2 text-[11px] text-muted">{c.title_en}</p>
+                </button>
+                <p className="line-clamp-3 text-xs">{c.summary_tr}</p>
+                <div className="flex flex-wrap gap-1.5">
+                  <span className={"rounded-md px-2 py-0.5 text-xs font-semibold " + (CAT[c.category]?.cls ?? CAT.gundem.cls)}>{CAT[c.category]?.label ?? c.category}</span>
+                  {c.urgency && URG[c.urgency] && <Chip cls={URG[c.urgency].cls}>{URG[c.urgency].label}</Chip>}
+                  <Chip cls="border-line text-ink">Trend {c.trend_score}</Chip>
+                  <Chip cls="border-line text-ink">POD {c.pod_score}/10</Chip>
+                  <Chip cls={RISK[c.ip_risk]?.cls ?? ""}>🛡 {RISK[c.ip_risk]?.label}</Chip>
+                </div>
+                {c.fast_tr && <p className="text-xs"><strong>⚡ Hızlı yol:</strong> {c.fast_tr}</p>}
+                {c.lasting_tr && <p className="text-xs"><strong>♾ Kalıcı açı:</strong> {c.lasting_tr}</p>}
+                <div className="mt-auto pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onGen(c)}
+                    className={worthless ? orangeBtn.replace("bg-[#f05a22]", "bg-[#9aa1ad]").replace("hover:bg-[#d84a15]", "hover:bg-[#7d8490]") : orangeBtn}
+                  >
+                    ✦ Tasarım üret
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }

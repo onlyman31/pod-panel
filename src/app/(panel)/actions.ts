@@ -640,3 +640,29 @@ export async function deleteDriveOAuth() {
   await supabase.rpc("drive_oauth_delete");
   revalidatePath("/ayarlar");
 }
+
+/** Güncel POD trend akışını şimdi baştan yazar (kullanıcının kendi OpenAI anahtarıyla) */
+export async function refreshPodFeed(): Promise<CardsResult> {
+  const { supabase } = await requireUser();
+  const { data: conn } = await supabase.from("openai_connections").select("owner_id").maybeSingle();
+  if (!conn) return { ok: false, message: "OpenAI bağlı değil. Ayarlar'dan API anahtarını gir." };
+  const { loadTrendRows, loadIpTerms } = await import("@/lib/trend-data");
+  const { gatherSignals, writePodFeed, feedRow } = await import("@/lib/pod-feed");
+  const [rows, custom] = await Promise.all([loadTrendRows(supabase, 36), loadIpTerms(supabase)]);
+  const sig = await gatherSignals(rows);
+  let cards;
+  try {
+    cards = await writePodFeed(sig, custom, new Date().toISOString().slice(0, 10));
+  } catch (e) {
+    return { ok: false, message: "Akış yazılamadı: " + (e instanceof Error ? e.message : String(e)).slice(0, 200) };
+  }
+  if (!cards.length) return { ok: false, message: "Yapay zekâ kart döndürmedi, biraz sonra tekrar dene." };
+  const now = new Date().toISOString();
+  const { error } = await supabase.from("trend_cards").upsert(
+    cards.map((c) => ({ ...feedRow(c), owner_id: conn.owner_id, feed_at: now, first_seen: now, updated_at: now })),
+    { onConflict: "owner_id,topic_key" },
+  );
+  if (error) return { ok: false, message: "Kaydedilemedi: " + error.message };
+  revalidatePath("/trendler");
+  return { ok: true, message: `${cards.length} güncel trend yazıldı.`, added: cards.length };
+}

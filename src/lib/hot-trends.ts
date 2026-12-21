@@ -61,3 +61,32 @@ export async function runHotCards(supabase: SupabaseClient, token: string) {
   }
   return { owners: owners?.length ?? 0, cards: total };
 }
+
+/** Günlük POD akışı: 6 saatte bir, OpenAI bağlı her şirket için baştan yazılır */
+export async function runPodFeed(supabase: SupabaseClient, token: string) {
+  const { data: owners } = await supabase.rpc("trends_ai_owners", { p_token: token });
+  const list = (owners ?? []) as { owner_id: string; api_key: string; terms: IpTerm[] }[];
+  if (list.length === 0) return 0;
+  const due: typeof list = [];
+  for (const o of list) {
+    const { data } = await supabase.rpc("trends_feed_due", { p_token: token, p_owner: o.owner_id });
+    if (data === true) due.push(o);
+  }
+  if (due.length === 0) return 0;
+  const { data: rows } = await supabase.rpc("trends_recent_rows", { p_token: token, p_hours: 36 });
+  const { gatherSignals, writePodFeed, feedRow } = await import("@/lib/pod-feed");
+  const sig = await gatherSignals((rows ?? []) as TrendRow[]);
+  const today = new Date().toISOString().slice(0, 10);
+  let total = 0;
+  for (const o of due) {
+    try {
+      const cards = await writePodFeed(sig, o.terms ?? [], today, o.api_key);
+      if (!cards.length) continue;
+      const { data: n } = await supabase.rpc("trends_save_feed", { p_token: token, p_owner: o.owner_id, p_cards: cards.map(feedRow) });
+      total += (n as number) ?? 0;
+    } catch {
+      // bir şirketin anahtarı çalışmazsa diğerlerine devam
+    }
+  }
+  return total;
+}
