@@ -408,7 +408,12 @@ async function pushMedia(
   await setState({ step: "Chartlar" });
   const charts = await libraryChartIds(shop, lid, tpl, notes);
   const want = [...ordered.map((m) => media.mocks[m.template_name]?.img).filter((x): x is number => !!x), ...charts];
-  await rerank(shop, lid, want, notes);
+  const alts = chartAlts(tpl);
+  ordered.forEach((m, k) => {
+    const img = media.mocks[m.template_name]?.img;
+    if (img) alts.set(img, mockAlt(title, colorOf(m.template_name), k + 1, n));
+  });
+  await rerank(shop, lid, want, notes, alts);
   if (video?.path) {
     await setState({ step: "Video" });
     try {
@@ -515,7 +520,7 @@ export async function syncDraft(designId: string, setState: (s: Partial<EtsyStat
   for (const i of curC) if (!keepAll.has(i.listing_image_id)) toDelete.push(i.listing_image_id);
   // önce sıralama/eksik chart takma (ilan hiç boş kalmaz), sonra silme
   const tcolor = new Map(((trows ?? []) as TplRow[]).map((t) => [t.name, t.color]));
-  const alts = new Map<number, string>();
+  const alts = chartAlts(tpl);
   const tClean = cleanTitle(seo.title);
   ordered.forEach((m, k) => {
     const img = next.mocks[m.template_name]?.img;
@@ -582,6 +587,8 @@ const chartAlt = (name: string) =>
     .replace(/^\d+[-_]\d*[-_]?/, "")
     .replace(/[_-]+/g, " ")
     .trim() + " for Comfort Colors 1717 and 6014 shirts";
+
+export const chartAlts = (tpl: EtsyTemplate) => new Map((tpl.chartLib ?? []).map((c) => [c.img, chartAlt(c.name).slice(0, 250)] as [number, string]));
 
 /** Kütüphanedeki chartların Etsy görsel numaraları (sırayla). Yeni/değişen chart bu ilana yüklenir ve kaydedilir. */
 export async function libraryChartIds(shop: number, lid: number, tpl: EtsyTemplate, notes: string[]): Promise<number[]> {
