@@ -427,33 +427,51 @@ def _avail_height(sil, q, img_rest):
         return None
 
 
-def _color_shirt_mask(reg, fabc, seed, tol=26.0):
-    """Kumas rengine (ton/doygunluk agirlikli) yakin, tohum noktasina bagli bolge = tisort.
-    Golge/kivrimlar kumas sayilir; ayni aydinlikta beyaz zemin, yaprak, sapka sayilmaz.
-    Tisortu zeminden ayiramiyorsa (beyaz tisort beyaz zemin) None doner."""
+def _color_shirt_mask(reg, fabc, seed, tol=32.0):
+    """Tisort maskesi (cerceve modu icin). Kumas rengine (ton/doygunluk agirlikli) yakin, tohuma
+    bagli bolge bulunur; sonra DIS BUKEY ORTUSU alinir: tisortun icinde asla delik/girinti olmaz
+    (tasarim icten bozulmaz), yalnizca tisortun disina tasan kisim kesilir.
+    Tisortu zeminden ayiramiyorsa None doner."""
     try:
-        f = np.asarray(fabc, np.float32)
+        import cv2
         r = reg.astype(np.float32)
         cl = r.mean(axis=2)
-        dc = np.sqrt((((r - cl[..., None]) - (f - f.mean())) ** 2).sum(axis=2))
-        d = dc * 3.0 + np.abs(cl - float(f.mean())) * 0.3
-        ok = d < tol
-        ok = ndimage.binary_opening(ok, iterations=2)
+        cc = r - cl[..., None]
+        # kumasin birkac tonu (isik gecisi, golge): tohum cevresinden ornek alip 4 kumeye ayir
+        h, w = cl.shape
+        sx0 = int(np.clip(seed[0], 0, w - 1)); sy0 = int(np.clip(seed[1], 0, h - 1))
+        rad = max(20, int(min(h, w) * 0.12))
+        patch = r[max(0, sy0 - rad):sy0 + rad, max(0, sx0 - rad):sx0 + rad].reshape(-1, 3)
+        refs = [np.asarray(fabc, np.float32)]
+        if len(patch) > 50:
+            _, _, cen = cv2.kmeans(patch[:: max(1, len(patch) // 4000)].astype(np.float32), 4, None,
+                                   (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 20, 1.0), 2, cv2.KMEANS_PP_CENTERS)
+            refs += list(cen)
+        d = None
+        for f in refs:
+            dd = np.sqrt(((cc - (f - f.mean())) ** 2).sum(axis=2)) * 3.0 + np.abs(cl - float(f.mean())) * 0.5
+            d = dd if d is None else np.minimum(d, dd)
+        ok = ndimage.binary_opening(d < tol, iterations=2)
         lab, n = ndimage.label(ok)
         if n == 0:
             return None
         sx = int(np.clip(seed[0], 0, reg.shape[1] - 1)); sy = int(np.clip(seed[1], 0, reg.shape[0] - 1))
         k = lab[sy, sx]
         if k == 0:
-            # tohum kolye/etiket ustune dustuyse: en buyuk bolge
             k = int(np.argmax(ndimage.sum(ok, lab, range(1, n + 1)))) + 1
-        sh = lab == k
+        sh = (lab == k).astype(np.uint8)
         frac = sh.mean()
         if frac > 0.97 or frac < 0.02:
             return None
-        sh = ndimage.binary_closing(sh, iterations=6)
-        sh = ndimage.binary_fill_holes(sh)
-        m = ndimage.gaussian_filter(sh.astype(np.float32), 1.5)
+        cnts, _ = cv2.findContours(sh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        if not cnts:
+            return None
+        hull = cv2.convexHull(np.vstack(cnts))
+        out = np.zeros_like(sh)
+        cv2.fillPoly(out, [hull], 1)
+        if out.mean() > 0.97:
+            return None
+        m = cv2.GaussianBlur(out.astype(np.float32), (0, 0), 1.5)
         return np.clip(m, 0, 1)
     except Exception:
         return None
