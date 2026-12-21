@@ -150,6 +150,7 @@ export function AreaEditor(props: {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ templateId: props.id, designId: design, cfg: cfgNow(), color: props.color }),
+        signal: AbortSignal.timeout(90_000),
       });
       if ((res.headers.get("content-type") ?? "").startsWith("image/")) {
         if (preview) URL.revokeObjectURL(preview);
@@ -159,8 +160,8 @@ export function AreaEditor(props: {
         const j = (await res.json().catch(() => null)) as { error?: string } | null;
         setMsg(j?.error ?? "Önizleme yapılamadı.");
       }
-    } catch {
-      setMsg("Bağlantı koptu, bir daha dene.");
+    } catch (e) {
+      setMsg(e instanceof DOMException && e.name === "TimeoutError" ? "Önizleme 90 sn'de gelmedi; 👁 Önizleme'ye bir daha bas." : "Bağlantı koptu, bir daha dene.");
     }
     setBusy(false);
   };
