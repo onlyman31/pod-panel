@@ -322,7 +322,16 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
 type Ordered = { template_name: string; storage_path: string }[];
 
 /** Görselleri (kapak önce, sonra mockuplar, sonra chartlar) ve varsa videoyu yükler; uyarıları döndürür */
-async function pushMedia(shop: number, lid: number, ordered: Ordered, tpl: EtsyTemplate, videoPath: string | null, setState: (s: Partial<EtsyState>) => Promise<void>) {
+async function pushMedia(
+  shop: number,
+  lid: number,
+  ordered: Ordered,
+  tpl: EtsyTemplate,
+  videoPath: string | null,
+  setState: (s: Partial<EtsyState>) => Promise<void>,
+  /** ilanda zaten duran (en sonda kalacak) chart; yeniden eklenmez */
+  alreadyLast: number | null = null,
+) {
   const supabase = await createClient();
   const notes: string[] = [];
   const total = ordered.length + tpl.chartImageIds.length;
@@ -347,6 +356,10 @@ async function pushMedia(shop: number, lid: number, ordered: Ordered, tpl: EtsyT
   }
   // chartlar: şablondaki görseller yeniden kullanılır (yeniden yüklenmez)
   for (const imgId of tpl.chartImageIds) {
+    if (imgId === alreadyLast) {
+      rank++;
+      continue;
+    }
     if (rank > 20) break;
     await setState({ step: `Görsel ${rank}/${total}` });
     try {
@@ -412,10 +425,18 @@ export async function syncDraft(designId: string, setState: (s: Partial<EtsyStat
   await etsyFetch(`/shops/${shop}/listings/${lid}`, { method: "PATCH", form });
   await sleep(GAP);
 
-  // görseller: eskileri kaldır (chartlar sadece ilandan ayrılır, mağazada kalır), sırayla yeniden ekle
+  // görseller: Etsy ilanı görselsiz bırakmaz → bir görsel tutulur, gerisi kaldırılır, yeniler eklenir, tutulan en sonda kaldırılır
   await setState({ step: "Eski görseller kaldırılıyor" });
-  const { results: imgs } = await etsyFetch<{ results: { listing_image_id: number }[] }>(`/listings/${lid}/images`);
+  const { results: imgs } = await etsyFetch<{ results: { listing_image_id: number; rank: number }[] }>(`/listings/${lid}/images`);
+  const chartSet = new Set(tpl.chartImageIds);
+  const lastChart = tpl.chartImageIds[tpl.chartImageIds.length - 1];
+  const keeper =
+    imgs.find((i) => !chartSet.has(i.listing_image_id))?.listing_image_id ??
+    imgs.find((i) => i.listing_image_id === lastChart)?.listing_image_id ??
+    imgs[imgs.length - 1]?.listing_image_id ??
+    null;
   for (const im of imgs) {
+    if (im.listing_image_id === keeper) continue;
     await etsyFetch(`/shops/${shop}/listings/${lid}/images/${im.listing_image_id}`, { method: "DELETE" });
     await sleep(GAP);
   }
@@ -431,7 +452,12 @@ export async function syncDraft(designId: string, setState: (s: Partial<EtsyStat
   const { data: trows } = await supabase.from("mockup_templates").select("name, color, kind");
   const cover = pickCover(mocks, (trows ?? []) as TplRow[], 0, st.cover) ;
   const ordered = cover ? [cover, ...mocks.filter((m) => m !== cover)] : mocks;
-  notes.push(...(await pushMedia(shop, lid, ordered, tpl, (d.video as { path?: string } | null)?.path ?? null, setState)));
+  const keepIsChart = keeper !== null && chartSet.has(keeper);
+  notes.push(...(await pushMedia(shop, lid, ordered, tpl, (d.video as { path?: string } | null)?.path ?? null, setState, keepIsChart && keeper === lastChart ? keeper : null)));
+  // tutulan eski görsel chart değilse artık kaldırılır
+  if (keeper !== null && !(keepIsChart && keeper === lastChart)) {
+    await etsyFetch(`/shops/${shop}/listings/${lid}/images/${keeper}`, { method: "DELETE" }).catch((e) => notes.push(`Eski bir görsel kaldırılamadı (${e instanceof Error ? e.message : "hata"}).`));
+  }
 
   // varyant/fiyat + SKU
   await setState({ step: "Varyant ve fiyatlar" });
