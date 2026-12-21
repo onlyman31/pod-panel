@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
 
-export const ETSY_SCOPES = ["listings_r", "listings_w", "shops_r", "shops_w", "profile_r"];
+export const ETSY_SCOPES = ["listings_r", "listings_w", "listings_d", "shops_r", "shops_w", "profile_r"];
 export const ETSY_REDIRECT_PATH = "/api/etsy/callback";
 const API = "https://api.etsy.com/v3";
 
@@ -103,7 +103,8 @@ export async function etsyFetch<T = unknown>(path: string, init: { method?: stri
     j = null;
   }
   if (!res.ok) {
-    const why = j?.error ?? j?.error_description ?? text.slice(0, 300);
+    const raw = j?.error ?? j?.error_description ?? text.slice(0, 300);
+    const why = /lacks scope/i.test(String(raw)) ? "İzin eksik — Ayarlar → Etsy bağlantısı → 'Yeniden bağlan' ile izni yenile." : raw;
     throw new EtsyError(`Etsy ${res.status}: ${why || "bilinmeyen hata"}`, res.status === 401 ? "auth" : "api", res.status);
   }
   return j as T;

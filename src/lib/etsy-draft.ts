@@ -379,6 +379,7 @@ async function pushMedia(shop: number, lid: number, ordered: Ordered, tpl: EtsyT
 }
 
 /** Sadece TASLAK ilana dokunulur; yayındaysa (ya da satıştaysa) reddedilir */
+export const SCOPE_HINT = "Etsy silme izni eksik: Ayarlar → Etsy bağlantısı → 'Yeniden bağlan' ile izni yenile.";
 async function assertDraft(lid: number) {
   const l = await etsyFetch<{ state: string }>(`/listings/${lid}`);
   if (l.state !== "draft") throw new EtsyError(`Bu ilan artık taslak değil (${l.state}); panelden değiştirilmez/silinmez.`, "api");
@@ -415,14 +416,14 @@ export async function syncDraft(designId: string, setState: (s: Partial<EtsyStat
   await setState({ step: "Eski görseller kaldırılıyor" });
   const { results: imgs } = await etsyFetch<{ results: { listing_image_id: number }[] }>(`/listings/${lid}/images`);
   for (const im of imgs) {
-    await etsyFetch(`/shops/${shop}/listings/${lid}/images/${im.listing_image_id}`, { method: "DELETE" }).catch(() => null);
+    await etsyFetch(`/shops/${shop}/listings/${lid}/images/${im.listing_image_id}`, { method: "DELETE" });
     await sleep(GAP);
   }
   const { data: vids } = await etsyFetch<{ results: { video_id: number }[] }>(`/listings/${lid}/videos`)
     .then((r) => ({ data: r.results }))
     .catch(() => ({ data: [] as { video_id: number }[] }));
   for (const v of vids) {
-    await etsyFetch(`/shops/${shop}/listings/${lid}/videos/${v.video_id}`, { method: "DELETE" }).catch(() => null);
+    await etsyFetch(`/shops/${shop}/listings/${lid}/videos/${v.video_id}`, { method: "DELETE" });
     await sleep(GAP);
   }
   const { data: mrows } = await supabase.from("design_mockups").select("template_name, storage_path, sort").eq("design_id", designId).order("sort");
