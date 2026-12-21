@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { saveTemplateArea } from "../actions";
 
 type Area = { rect: number[] | null; angle: number; folded: boolean; print_scale: number; fill?: boolean; corners?: number[][] | null };
-type Drag = { mode: "new" | "move" | "tl" | "tr" | "bl" | "br" | "c0" | "c1" | "c2" | "c3" | "e0" | "e1" | "e2" | "e3" | "cmove"; x: number; y: number; r: number[]; c?: number[][] };
+type Drag = { mode: "new" | "move" | "tl" | "tr" | "bl" | "br" | "c0" | "c1" | "c2" | "c3" | "e0" | "e1" | "e2" | "e3" | "cmove" | "rot"; x: number; y: number; r: number[]; c?: number[][] };
 
 /** dikdörtgen + açı → 4 köşe (sol-üst, sağ-üst, sağ-alt, sol-alt) */
 function rectCorners(r: number[], angle: number): number[][] {
@@ -30,6 +30,14 @@ function lerpQuad(c: number[][], u: number, v: number) {
 type FillInfo = { u0: number; u1: number; v0: number; v1: number };
 function innerQuad(c: number[][], f: FillInfo) {
   return [lerpQuad(c, f.u0, f.v0), lerpQuad(c, f.u1, f.v0), lerpQuad(c, f.u1, f.v1), lerpQuad(c, f.u0, f.v1)];
+}
+/** döndürme tutamacı: üst kenarın ortasından dışarı doğru */
+function rotHandle(c: number[][], hs: number) {
+  const [tl, tr, , bl] = c;
+  const m = [(tl[0] + tr[0]) / 2, (tl[1] + tr[1]) / 2];
+  const up = [tl[0] - bl[0], tl[1] - bl[1]];
+  const L = Math.hypot(up[0], up[1]) || 1;
+  return { m, h: [m[0] + (up[0] / L) * hs * 3, m[1] + (up[1] / L) * hs * 3] };
 }
 function bbox(c: number[][]) {
   const xs = c.map((q) => q[0]);
@@ -64,7 +72,7 @@ export function AreaEditor(props: {
   const [corners, setCorners] = useState<number[][] | null>(props.init.corners ?? (props.init.rect ? rectCorners(props.init.rect, props.init.angle || 0) : null));
   const fitted = useRef(false);
   const [fillInfo, setFillInfo] = useState<{ f: FillInfo; at: string } | null>(null);
-  const [lock, setLock] = useState(true);
+  const lock = true;
   const [design, setDesign] = useState(props.designs[0]?.id ?? "");
   // seçili tasarımın şeffaf kenarı kırpılmış hali (motor da böyle kırpıyor): editörde canlı gösterim için
   const [dimg, setDimg] = useState<{ url: string; w: number; h: number } | null>(null);
@@ -134,6 +142,8 @@ export function AreaEditor(props: {
     const p = pt(e);
     svg.current?.setPointerCapture(e.pointerId);
     if (fill && corners) {
+      const rh = rotHandle(corners, hs);
+      if (Math.hypot(p.x - rh.h[0], p.y - rh.h[1]) < hs * 1.2) return void (drag.current = { mode: "rot", x: p.x, y: p.y, r: [], c: corners.map((q) => [...q]) });
       const k = corners.findIndex(([x, y]) => Math.abs(p.x - x) < hs * 1.4 && Math.abs(p.y - y) < hs * 1.4);
       if (k >= 0) return void (drag.current = { mode: (`c${k}` as Drag["mode"]), x: p.x, y: p.y, r: [], c: corners.map((q) => [...q]) });
       const mids = corners.map((q, i) => [(q[0] + corners[(i + 1) % 4][0]) / 2, (q[1] + corners[(i + 1) % 4][1]) / 2]);
@@ -160,6 +170,17 @@ export function AreaEditor(props: {
     const [x0, y0, x1, y1] = d.r;
     const dx = p.x - d.x;
     const dy = p.y - d.y;
+    if (d.c && d.mode === "rot") {
+      // Canva gibi: üstteki tutamaçtan çevir, tasarım merkezinden döner
+      const c0 = [d.c.reduce((a, q) => a + q[0], 0) / 4, d.c.reduce((a, q) => a + q[1], 0) / 4];
+      let ang = Math.atan2(p.y - c0[1], p.x - c0[0]) - Math.atan2(d.y - c0[1], d.x - c0[0]);
+      const deg = (ang * 180) / Math.PI;
+      const snap = Math.round(deg);
+      if (Math.abs(deg - Math.round(deg / 90) * 90) < 1.5) ang = (Math.round(deg / 90) * 90 * Math.PI) / 180;
+      else ang = (snap * Math.PI) / 180;
+      const ca = Math.cos(ang), sa = Math.sin(ang);
+      return setCorners(d.c.map(([x, y]) => [c0[0] + (x - c0[0]) * ca - (y - c0[1]) * sa, c0[1] + (x - c0[0]) * sa + (y - c0[1]) * ca]));
+    }
     if (d.c && d.mode === "cmove") return setCorners(d.c.map(([x, y]) => [cx(x + dx), cy(y + dy)]));
     if (d.c && d.mode.startsWith("e")) {
       // kenar: o kenarın iki köşesi birlikte hareket eder (üst/alt dikey, sağ/sol yatay)
@@ -207,7 +228,7 @@ export function AreaEditor(props: {
     else setRect([x0, y0, cx(x1 + dx), cy(y1 + dy)]);
   };
   const up = () => {
-    const wasFill = drag.current?.mode?.startsWith("c") || drag.current?.mode?.startsWith("e") || (fill && drag.current?.mode === "new");
+    const wasFill = drag.current?.mode === "rot" || drag.current?.mode?.startsWith("c") || drag.current?.mode?.startsWith("e") || (fill && drag.current?.mode === "new");
     drag.current = null;
     if (fill && corners) {
       const xs = corners.map((q) => q[0]);
@@ -354,6 +375,18 @@ export function AreaEditor(props: {
                       pointerEvents="none"
                     />
                   )}
+                  {(() => {
+                    const r = rotHandle(corners, hs);
+                    return (
+                      <g>
+                        <line x1={r.m[0]} y1={r.m[1]} x2={r.h[0]} y2={r.h[1]} stroke="#ff5a1e" strokeWidth={hs * 0.15} />
+                        <circle cx={r.h[0]} cy={r.h[1]} r={hs * 0.75} fill="#ff5a1e" stroke="#fff" strokeWidth={hs * 0.15} className="cursor-grab" />
+                        <text x={r.h[0]} y={r.h[1]} textAnchor="middle" dominantBaseline="central" fontSize={hs * 1.0} fill="#fff" pointerEvents="none">
+                          ↻
+                        </text>
+                      </g>
+                    );
+                  })()}
                   {corners.map(([x, y], i) => (
                     <circle key={i} cx={x} cy={y} r={hs * 0.6} fill="#fff" stroke="#ff5a1e" strokeWidth={hs * 0.2} className="cursor-pointer" />
                   ))}
@@ -385,17 +418,9 @@ export function AreaEditor(props: {
             </svg>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-[#fafbfc] p-2 text-sm">
-          <label className="flex cursor-pointer items-center gap-2 font-semibold">
-            <input type="checkbox" checked={!lock} onChange={(e) => setLock(!e.target.checked)} />
-            📐 Açı modu
-          </label>
-          <span className="text-xs text-muted">
-            {lock
-              ? "Tasarımı köşesinden (yuvarlak) ya da kenarından (kare) tutup büyüt/küçült, ortasından tutup taşı. Şekli bozulmaz. Tişörte eğik duruyorsa Açı modunu aç."
-              : "Açı modu açık: her köşe tek başına hareket eder, tasarım tişörtün açısına göre eğilir. Bitince kapat."}
-          </span>
-        </div>
+        <p className="text-xs text-muted">
+          Tasarımı köşesinden ya da kenarından tutup büyüt/küçült (şekli bozulmaz), ortasından tutup taşı, üstteki <b>↻</b> tutamacından tutup sağa sola çevir.
+        </p>
         <div className="flex flex-wrap items-center gap-2">
           <select value={design} onChange={(e) => setDesign(e.target.value)} className="h-10 max-w-[260px] rounded-lg border border-line-strong bg-white px-2 text-sm">
             {props.designs.length === 0 && <option value="">Baskıya hazır tasarım yok</option>}
