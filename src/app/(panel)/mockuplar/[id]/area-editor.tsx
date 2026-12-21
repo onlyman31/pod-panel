@@ -253,10 +253,9 @@ export function AreaEditor(props: {
     const [tl, tr, br, bl] = corners;
     const fw = (Math.hypot(tr[0] - tl[0], tr[1] - tl[1]) + Math.hypot(br[0] - bl[0], br[1] - bl[1])) / 2;
     const fh = (Math.hypot(bl[0] - tl[0], bl[1] - tl[1]) + Math.hypot(br[0] - tr[0], br[1] - tr[1])) / 2;
-    const sc = Math.min(fw / dimg.w, fh / dimg.h);
-    const nw = dimg.w * sc;
-    const nh = dimg.h * sc;
-    return { u0: (fw - nw) / 2 / fw, u1: (fw + nw) / 2 / fw, v0: 0, v1: nh / fh };
+    // her tasarım aynı genişlikte: genişlik = çerçeve genişliği, boy tasarıma göre (aşağı uzayabilir)
+    const nh = (dimg.h * fw) / dimg.w;
+    return { u0: 0, u1: 1, v0: 0, v1: nh / fh };
   })();
   const liveQuad = live && corners ? innerQuad(corners, live) : null;
 

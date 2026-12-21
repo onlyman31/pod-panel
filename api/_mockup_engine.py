@@ -132,7 +132,9 @@ def prepare(mockup, cfg):
         # dondurulmus (ve katlanmis modda asagi uzayan) baski alaninin kapsami
         ext = quad.copy()
         if c.get("fill") and c.get("corners"):
-            pass
+            # tasarim cerceveden uzunsa asagi uzar: kapsami ayni egimle asagi genislet
+            ext[2] = ext[1] + (ext[2] - ext[1]) * 2.2
+            ext[3] = ext[0] + (ext[3] - ext[0]) * 2.2
         elif c.get("folded"):
             ext[2:, 1] = ext[2:, 1] + 3 * H
         elif c.get("align", "top") == "top":
@@ -585,10 +587,22 @@ def render(ctx, design, base=None):
                 tl, tr, br, bl = q
                 fw = max(10, int(round((np.linalg.norm(tr - tl) + np.linalg.norm(br - bl)) / 2)))
                 fh = max(10, int(round((np.linalg.norm(bl - tl) + np.linalg.norm(br - tr)) / 2)))
-                flat = _place_flat(design, fw, fh, "top")
-                _nw, _nh = _fit(design.size[0], design.size[1], fw, fh, "contain")
-                # tasarimin cerceve icinde kapladigi yer (0-1): editorde mavi cizgi + "cerceveyi uydur"
-                ctx["fillinfo"] = {"u0": round((fw - _nw) / 2 / fw, 4), "u1": round((fw + _nw) / 2 / fw, 4), "v0": 0.0, "v1": round(_nh / fh, 4)}
+                # HER TASARIM AYNI GENISLIKTE: genislik = cerceve genisligi, boy tasarimin oranina gore (asagi uzayabilir)
+                dw0, dh0 = design.size
+                nh_full = max(1, int(round(dh0 * fw / dw0)))
+                fh_eff = max(fh, nh_full)
+                flat = np.asarray(design.resize((fw, nh_full), Image.LANCZOS)).astype(np.float32)
+                canvas = np.zeros((fh_eff, fw, 4), np.float32)
+                canvas[:nh_full, :fw] = flat
+                flat = canvas
+                ctx["fillinfo"] = {"u0": 0.0, "u1": 1.0, "v0": 0.0, "v1": round(nh_full / fh, 4)}
+                # cerceve asagi dogru uzatilir (ayni egim/aci ile), tasarim ustten baslar
+                tl, tr, br, bl = q
+                k = fh_eff / fh
+                bl2 = tl + (bl - tl) * k
+                br2 = tr + (br - tr) * k
+                q = np.array([tl, tr, br2, bl2])
+                fh = fh_eff
                 fimg = Image.fromarray(np.clip(flat, 0, 255).astype(np.uint8), "RGBA")
                 coeffs = _persp_coeffs([tuple(p) for p in q], [(0, 0), (fw, 0), (fw, fh), (0, fh)])
                 layer = np.asarray(fimg.transform((rw, rh), Image.PERSPECTIVE, coeffs, Image.BICUBIC)).astype(np.float32)
