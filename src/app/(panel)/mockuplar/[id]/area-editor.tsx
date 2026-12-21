@@ -244,7 +244,7 @@ export function AreaEditor(props: {
           const nw = Math.max(MIN, k === 3 ? W - ds : W + ds);
           const nh = nw * r;
           if (k === 3) s0 = W - nw; else s1 = nw;
-          t0 = H / 2 - nh / 2; t1 = H / 2 + nh / 2;
+          t0 = 0; t1 = nh; // üst kenar (yakaya uzaklık) yerinde kalır
         }
       } else {
         const k = Number(d.mode.slice(1)); // 0 sol-üst, 1 sağ-üst, 2 sağ-alt, 3 sol-alt
