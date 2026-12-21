@@ -187,6 +187,10 @@ def prepare(mockup, cfg):
         ctx["fabric"] = fabric
         core = reg[q[0, 1]:max(q[2, 1], q[0, 1] + 2), q[0, 0]:max(q[2, 0], q[0, 0] + 2)]
         ctx["fabc"] = np.median(core.reshape(-1, 3), axis=0) if core.size else np.array([fabL] * 3)
+        # silüet bazen benzer tondaki zemine (yaprak, hasir) tasar: alt siniri kumasin RENGIYLE de olc
+        ah2 = _avail_by_color(reg, q, ctx["fabc"])
+        if ah2 and ctx.get("avail_h"):
+            ctx["avail_h"] = int(min(ctx["avail_h"], ah2))
         # Haritalar sadece KUMASTAN uretilir: kolye/sac bolgesi cevresindeki
         # kumasla doldurulur, boylece takinin kenarlari baskiyi carpitmaz.
         mm = np.clip(fabric, 0, 1)
@@ -416,6 +420,43 @@ def _avail_height(sil, q, img_rest):
         return None
 
 
+def _avail_by_color(reg, q, fabc, tol=None):
+    """Kutunun ustunden asagi, piksellerin tisort kumasi rengine yakin kaldigi kesintisiz yukseklik.
+    Kisa kesintiler (kivrim golgesi, kolye) atlanir; sutunlarin 30. yuzdeligi alinir."""
+    try:
+        x0, y0, x1 = int(q[0, 0]), int(q[0, 1]), int(q[2, 0])
+        h = reg.shape[0]
+        y0 = max(0, min(h - 1, y0))
+        f = np.asarray(fabc, np.float32)
+        fc, fl = f - f.mean(), float(f.mean())
+        if tol is None:
+            tol = 26.0
+        gap_max = max(6, h // 60)
+        runs = []
+        for x in range(max(0, x0 + (x1 - x0) // 5), min(reg.shape[1], x1 - (x1 - x0) // 5), 6):
+            col = reg[y0:, x].astype(np.float32)
+            cl = col.mean(axis=1)
+            # renk tonu (doygunluk/ton) farki agir, aydinlik farki hafif: golgeler kumas sayilir,
+            # ayni aydinlikta beyaz zemin / yaprak sayilmaz
+            dc = np.sqrt((((col - cl[:, None]) - fc) ** 2).sum(axis=1))
+            d = dc * 3.0 + np.abs(cl - fl) * 0.3
+            ok = d < tol
+            last, miss = 0, 0
+            for i, v in enumerate(ok):
+                if v:
+                    last, miss = i, 0
+                else:
+                    miss += 1
+                    if miss > gap_max and i > h // 20:
+                        break
+            runs.append(last + 1)
+        if not runs:
+            return None
+        return int(np.percentile(runs, 30))
+    except Exception:
+        return None
+
+
 def _shirt_width(sil, q):
     """Baski kutusunun ust kismi hizasinda tisortun (silüet) genisligi.
     Kutunun ortasindan saga/sola kesintisiz kumas kosusu; birkac satirin medyani."""
@@ -594,12 +635,15 @@ def render(ctx, design, base=None):
                 # ust kenar ayni kalir, oran korunarak kucultulur ve ortalanir. Kalite kontrolu kesilme gorurse
                 # (fit_scale) ayrica kucultur.
                 k = float(ctx.get("fit_scale", 1.0))
+                # KURAL 1: standart DTG baski orani - boy, genisligin 16/12'sini gecemez
+                room = fw * PRINT_RATIO
                 if avail:
-                    # cerceve egik olabilir: dikey uzunluk -> cerceve boyu oranina cevir
+                    # KURAL 2: tisortun gorunen kismina (katlanma yeri / fotograf alti) degmez,
+                    # altta genisligin ~%7'si kadar bos kumas kalir (bestseller gorunumu)
                     vert = max(1.0, float(np.linalg.norm(bl - tl)) / max(1.0, abs(float(bl[1] - tl[1]))))
-                    room = avail * 0.96 * vert
-                    if nh_full * k > room:
-                        k = room / nh_full
+                    room = min(room, avail * vert - fw * 0.07)
+                if nh_full * k > room:
+                    k = room / nh_full
                 k = max(0.5, min(1.0, k))
                 nw = max(1, int(round(fw * k)))
                 nh = max(1, int(round(dh0 * nw / dw0)))
