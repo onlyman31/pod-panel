@@ -365,7 +365,15 @@ export function AreaEditor(props: {
               onPointerUp={up}
               onPointerCancel={up}
             >
+              {fill && corners && (
+                <defs>
+                  <clipPath id="frameClip" clipPathUnits="userSpaceOnUse">
+                    <polygon points={corners.map((q) => q.join(",")).join(" ")} />
+                  </clipPath>
+                </defs>
+              )}
               {fill && liveQuad && dimg && (
+                <g clipPath="url(#frameClip)">
                 <image
                   href={dimg.url}
                   x={0}
@@ -377,6 +385,7 @@ export function AreaEditor(props: {
                   pointerEvents="none"
                   transform={`matrix(${(liveQuad[1][0] - liveQuad[0][0]) / dimg.w} ${(liveQuad[1][1] - liveQuad[0][1]) / dimg.w} ${(liveQuad[3][0] - liveQuad[0][0]) / dimg.h} ${(liveQuad[3][1] - liveQuad[0][1]) / dimg.h} ${liveQuad[0][0]} ${liveQuad[0][1]})`}
                 />
+                </g>
               )}
               {fill && corners && (
                 <g>

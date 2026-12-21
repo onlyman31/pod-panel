@@ -711,11 +711,12 @@ def render(ctx, design, base=None):
                 k = max(0.5, min(1.0, k))
                 nw = max(1, int(round(fw * k)))
                 nh = max(1, int(round(dh0 * nw / dw0)))
-                fh_eff = max(fh, nh)
+                # CERCEVE = baski alaninin siniri: alt kenarindan asagi tasan kisim kesilir (asagi uzamaz)
+                fh_eff = fh
                 flat = np.asarray(design.resize((nw, nh), Image.LANCZOS)).astype(np.float32)
                 canvas = np.zeros((fh_eff, fw, 4), np.float32)
                 ox = (fw - nw) // 2
-                canvas[:nh, ox:ox + nw] = flat
+                canvas[:min(nh, fh_eff), ox:ox + nw] = flat[:fh_eff]
                 flat = canvas
                 ctx["fillinfo"] = {"u0": round(ox / fw, 4), "u1": round((ox + nw) / fw, 4), "v0": 0.0, "v1": round(nh / fh, 4), "k": round(k, 3)}
                 # cerceve asagi dogru uzatilir (ayni egim/aci ile), tasarim ustten baslar
