@@ -21,11 +21,11 @@ export async function POST(req: NextRequest) {
   const jwt = sess.session?.access_token;
   if (!jwt) return NextResponse.json({ ok: false, error: "Oturum bulunamadı, sayfayı yenile." }, { status: 401 });
 
-  const body = (await req.json().catch(() => null)) as { id?: string; start?: number; count?: number; retry?: boolean } | null;
+  const body = (await req.json().catch(() => null)) as { id?: string; start?: number; count?: number; retry?: boolean; tpls?: string[] } | null;
   const id = String(body?.id ?? "");
   const { data: d } = await supabase
     .from("designs")
-    .select("id, product_type, shop_id, print_path, print_status, prep_report")
+    .select("id, product_type, shop_id, print_path, print_status, prep_report, mock_tpls")
     .eq("id", id)
     .maybeSingle();
   // Mockup için Upscayl beklenmez: temizlenmiş (geçici büyütülmüş) dosya mockupta zaten küçültülüyor
@@ -50,6 +50,19 @@ export async function POST(req: NextRequest) {
       .order("sort", { ascending: true })
       .order("name", { ascending: true });
     allTpls = (tee ?? []) as Tpl[];
+  }
+  // "Mockup seç" ile seçilen şablonlar: gelirse kaydedilir; kayıtlı seçim varsa sadece onlar üretilir
+  let sel = (d.mock_tpls as string[] | null) ?? null;
+  if (Array.isArray(body?.tpls)) {
+    const want = new Set(body.tpls.map(String));
+    sel = allTpls.filter((t) => want.has(t.id)).map((t) => t.id);
+    if (!sel.length) return NextResponse.json({ ok: false, error: "En az bir mockup seç." });
+    await supabase.from("designs").update({ mock_tpls: sel }).eq("id", d.id);
+  }
+  if (sel) {
+    const keep = new Set(sel);
+    const picked = allTpls.filter((t) => keep.has(t.id));
+    if (picked.length) allTpls = picked;
   }
   if (!allTpls.length) return NextResponse.json({ ok: false, noTemplates: true, error: "Bu ürün için mockup şablonu yok. Mockup şablonları sayfasından ekle." });
   // Parça parça çalışır (bağlantı zaman aşımına düşmesin): start..start+count

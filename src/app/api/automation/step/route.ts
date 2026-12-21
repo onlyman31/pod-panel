@@ -23,14 +23,15 @@ export async function POST(req: NextRequest) {
 
   const { data: rows } = await supabase
     .from("designs")
-    .select("id, saved, print_status, seo, video, queued_at, auto, product_type, variant, dark_of, parent_id, status")
+    .select("id, saved, print_status, seo, video, queued_at, auto, product_type, variant, dark_of, parent_id, status, mock_tpls")
     .or(STUDIO_OR)
     .eq("status", "ok")
     .eq("auto_paused", false)
     .order("created_at", { ascending: true })
     .limit(300);
-  const { data: tpls } = await supabase.from("mockup_templates").select("product").eq("enabled", true);
-  const tplCount = (p: string) => (tpls ?? []).filter((t) => t.product === p).length || (tpls ?? []).filter((t) => t.product === "tshirt").length;
+  const { data: tpls } = await supabase.from("mockup_templates").select("id, product").eq("enabled", true);
+  const tplCount = (p: string, sel?: string[] | null) =>
+    sel ? sel.filter((x) => (tpls ?? []).some((t) => t.id === x)).length : (tpls ?? []).filter((t) => t.product === p).length || (tpls ?? []).filter((t) => t.product === "tshirt").length;
   const ids = (rows ?? []).map((r) => r.id as string);
   const { data: mc } = ids.length ? await supabase.from("design_mockups").select("design_id").in("design_id", ids) : { data: [] };
   const mockCount = new Map<string, number>();
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest) {
         const r = await call("/api/designs/prepare", { id });
         if (!r?.ok) throw new Error(r?.error ?? "Temizlenemedi.");
       }
-      if ((mockCount.get(id) ?? 0) < tplCount(next.product_type as string)) {
+      if ((mockCount.get(id) ?? 0) < tplCount(next.product_type as string, next.mock_tpls as string[] | null)) {
         await setAuto(id, { step: "Mockup" });
         const r = await call("/api/designs/mockups", { id });
         if (!r?.ok && !r?.noTemplates) throw new Error(r?.error ?? "Mockup yapılamadı.");

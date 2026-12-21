@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
   const supabase = await createClient();
   const { data: u } = await supabase.auth.getUser();
   if (!u.user) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
-  const body = (await req.json().catch(() => null)) as { id?: string; prep?: boolean; mock?: boolean; seo?: boolean } | null;
+  const body = (await req.json().catch(() => null)) as { id?: string; prep?: boolean; mock?: boolean; seo?: boolean; tpls?: string[] } | null;
   const id = String(body?.id ?? "");
   const { data: d } = await supabase.from("designs").select("id, prep_report").eq("id", id).maybeSingle();
   if (!d) return NextResponse.json({ ok: false, error: "Tasarım bulunamadı." });
@@ -45,7 +45,7 @@ export async function POST(req: NextRequest) {
       }
       if (body?.mock) {
         await setFlow({ step: "mock" });
-        const r = await call("/api/designs/mockups", { id });
+        const r = await call("/api/designs/mockups", Array.isArray(body?.tpls) ? { id, tpls: body.tpls } : { id });
         if (!r?.ok && !r?.noTemplates) throw new Error(r?.error ?? "Mockup yapılamadı.");
       }
       if (body?.seo) {

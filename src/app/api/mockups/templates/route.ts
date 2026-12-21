@@ -1,0 +1,37 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+
+/** "Mockup seç" penceresi için: ürünün etkin şablonları, görsel adresi ve baskı alanı (önizleme tarayıcıda çizilir) */
+export async function GET(req: NextRequest) {
+  const supabase = await createClient();
+  const { data: u } = await supabase.auth.getUser();
+  if (!u.user) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
+  const product = req.nextUrl.searchParams.get("product") ?? "tshirt";
+  const q = (p: string) =>
+    supabase.from("mockup_templates").select("id, name, color, kind, storage_path, cfg, product").eq("product", p).eq("enabled", true).order("sort", { ascending: true }).order("name", { ascending: true });
+  let { data: rows } = await q(product);
+  if (!rows?.length && ["longsleeve", "sweatshirt"].includes(product)) rows = (await q("tshirt")).data;
+  const list = rows ?? [];
+  const { data: sig } = list.length ? await supabase.storage.from("mockups").createSignedUrls(list.map((t) => t.storage_path as string), 3600) : { data: [] };
+  const url = new Map((sig ?? []).map((s) => [s.path, s.signedUrl]));
+  return NextResponse.json({
+    ok: true,
+    templates: list.map((t) => {
+      const a = ((t.cfg as { areas?: Record<string, unknown>[] } | null)?.areas?.[0] ?? {}) as Record<string, unknown>;
+      return {
+        id: t.id as string,
+        name: t.name as string,
+        color: (t.color as string) ?? "",
+        kind: (t.kind as string) ?? "",
+        url: url.get(t.storage_path as string) ?? null,
+        area: {
+          fill: !!a.fill,
+          corners: Array.isArray(a.corners) && (a.corners as unknown[]).length === 4 ? (a.corners as number[][]) : null,
+          rect: Array.isArray(a.rect) ? (a.rect as number[]) : null,
+          angle: Number(a.angle ?? 0),
+          print_scale: Number(a.print_scale ?? 1),
+        },
+      };
+    }),
+  });
+}

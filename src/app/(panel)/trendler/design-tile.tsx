@@ -7,6 +7,7 @@ import { deleteDesign, setDesignQueued, setDesignSaved } from "../actions";
 import type { SeoResult } from "@/lib/seo";
 import { SeoButton } from "./seo-button";
 import { StudioActions } from "./studio-actions";
+import { MockupPicker } from "./mockup-picker";
 import { EtsyBox } from "./etsy-box";
 import { AutoBox, StudioButton, VideoBox } from "./video-auto";
 
@@ -39,6 +40,7 @@ export type DesignItem = {
   refTitle?: string | null;
   /** bu ürün için açık şablon sayısı (eksik mockup tespiti) */
   tplCount: number;
+  mockTpls: string[] | null;
   size: string;
   quality: string;
   model: string;
@@ -101,6 +103,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
   const [open, setOpen] = useState(false);
   const [coverBusy, setCoverBusy] = useState(false);
   const [coverLocal, setCoverLocal] = useState<string | null>(null);
+  const [picker, setPicker] = useState(false);
   const coverName = coverLocal ?? d.etsy?.cover ?? d.mockups[0]?.name ?? "";
   const makeCover = async (name: string) => {
     setCoverBusy(true);
@@ -288,6 +291,22 @@ export function DesignTile({ d }: { d: DesignItem }) {
           🗑 Sil
         </button>
       )}
+      {picker && (
+        <MockupPicker
+          id={d.id}
+          view={d.view}
+          productType={d.productType}
+          selected={d.mockTpls}
+          made={d.mockups.map((m) => m.name)}
+          onClose={() => setPicker(false)}
+          onStarted={() => {
+            setPicker(false);
+            setFlow("mock");
+            router.refresh();
+            setTimeout(() => setFlow(""), 4000);
+          }}
+        />
+      )}
       {open && (
         <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-black/50 p-4 pt-10" onMouseDown={(e) => e.target === e.currentTarget && setOpen(false)}>
           <div className="flex w-full max-w-3xl gap-4 rounded-2xl bg-white p-5 shadow-xl">
@@ -433,6 +452,11 @@ export function DesignTile({ d }: { d: DesignItem }) {
                 </button>
               )}
             </div>
+          )}
+          {!missing.prep && d.hasTemplates && !step && (
+            <button type="button" onClick={() => setPicker(true)} className="h-8 cursor-pointer rounded-md border border-accent text-xs font-semibold text-accent hover:bg-[#fff6f1]">
+              🎯 Mockup seç{d.mockTpls ? ` (${d.tplCount} seçili)` : ""}
+            </button>
           )}
           {d.mockups.length >= 3 && <VideoBox d={d} onChange={() => router.refresh()} />}
           {!missing.seo && <SeoButton key={seoNow?.title ?? "seo"} designId={d.id} initial={seoNow} images={d.mockups.length + d.charts} />}

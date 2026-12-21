@@ -23,7 +23,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
   const supabase = await createClient();
   let qb = supabase
     .from("designs")
-    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report, seo, variant, dark_of, ref_id, parent_id, queued_at, etsy, studio, auto_paused, auto, video")
+    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report, seo, variant, dark_of, ref_id, parent_id, queued_at, etsy, studio, auto_paused, auto, video, mock_tpls")
     .order(onlyQueued ? "queued_at" : "created_at", { ascending: false })
     .limit(240);
   if (cardId) qb = qb.eq("card_id", cardId);
@@ -127,6 +127,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
       hasTemplates: true,
       charts: 0,
       tplCount: 0,
+      mockTpls: (r.mock_tpls as string[] | null) ?? null,
       size: r.width && r.height ? `${r.width}×${r.height}` : "",
       quality: r.quality,
       model: r.model,
@@ -166,7 +167,8 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
     supabase.from("designs").select("id", { count: "exact", head: true }).eq("print_status", "ready"),
   ]);
 
-  const { data: tplProducts } = await supabase.from("mockup_templates").select("product").eq("enabled", true);
+  const { data: tplProducts } = await supabase.from("mockup_templates").select("id, product").eq("enabled", true);
+  const enabledIds = new Set((tplProducts ?? []).map((t) => t.id as string));
   const me = await getAuth();
   const chartCount = me ? (await listCharts(supabase, me.id)).length : 0;
   const withTpl = new Set((tplProducts ?? []).map((t) => t.product as string));
@@ -175,7 +177,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
   for (const g of groups.values())
     for (const it of g.items) {
       it.charts = chartCount;
-      it.tplCount = tplCount.get(it.productType) || tplCount.get("tshirt") || 0;
+      it.tplCount = it.mockTpls ? it.mockTpls.filter((x) => enabledIds.has(x)).length : tplCount.get(it.productType) || tplCount.get("tshirt") || 0;
     }
   for (const g of groups.values()) for (const it of g.items) it.hasTemplates = withTpl.has(it.productType) || (withTpl.has("tshirt") && ["longsleeve", "sweatshirt"].includes(it.productType));
 
