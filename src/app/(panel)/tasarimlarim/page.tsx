@@ -14,7 +14,7 @@ export default async function MyDesignsPage({ searchParams }: { searchParams: Pr
         </p>
       </header>
       <Suspense key={String(all)} fallback={<div className="h-40 animate-pulse rounded-xl bg-white" />}>
-        <DesignsTab cardId={null} onlySaved={!all} base="/tasarimlarim?saklanan=0" savedHref="/tasarimlarim" />
+        <DesignsTab cardId={null} onlySaved={!all} byDate base="/tasarimlarim?saklanan=0" savedHref="/tasarimlarim" />
       </Suspense>
     </>
   );
