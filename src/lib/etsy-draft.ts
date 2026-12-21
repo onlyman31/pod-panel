@@ -233,7 +233,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   const { shop_id: shop } = await etsyCreds();
   if (!shop) throw new EtsyError("Etsy mağazası bulunamadı. Ayarlar'dan yeniden bağlan.", "not_connected");
 
-  const { data: d } = await supabase.from("designs").select("id, seo, etsy, product_type, concept").eq("id", designId).maybeSingle();
+  const { data: d } = await supabase.from("designs").select("id, seo, etsy, product_type, concept, video").eq("id", designId).maybeSingle();
   if (!d) throw new EtsyError("Tasarım bulunamadı.", "api");
   const seo = d.seo as SeoResult | null;
   const prev = (d.etsy as EtsyState | null) ?? null;
@@ -342,6 +342,24 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
       notes.push(`chart ${imgId}: ${e instanceof Error ? e.message : "eklenemedi"}`);
     }
     await sleep(GAP);
+  }
+
+  // 3b) video (varsa; sen beğenip ürettiysen)
+  const vpath = (d.video as { path?: string } | null)?.path;
+  if (vpath) {
+    await setState({ step: "Video" });
+    const { data: vb } = await supabase.storage.from("mockups").download(vpath);
+    if (vb) {
+      const fd = new FormData();
+      fd.append("video", new File([vb], "video.mp4", { type: "video/mp4" }));
+      fd.append("name", "video.mp4");
+      try {
+        await etsyFetch(`/shops/${shop}/listings/${lid}/videos`, { method: "POST", body: fd });
+      } catch (e) {
+        notes.push(`Video eklenemedi (${e instanceof Error ? e.message : "hata"}).`);
+      }
+      await sleep(GAP);
+    }
   }
 
   // 4) varyantlar + fiyatlar (aktif ilandaki yapı aynen)

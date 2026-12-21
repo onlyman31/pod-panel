@@ -486,6 +486,21 @@ export async function setDesignSaved(id: string, saved: boolean) {
   revalidatePath("/studyo");
 }
 
+/** Trendden üretilen tasarımı Tasarım Stüdyosu'na aktar */
+export async function setDesignStudio(id: string, on: boolean) {
+  const { supabase } = await requireUser();
+  await supabase.from("designs").update({ studio: on }).eq("id", id);
+  revalidatePath("/trendler");
+  revalidatePath("/studyo");
+}
+
+/** Otomasyon: pasif tasarıma dokunulmaz */
+export async function setAutoPaused(id: string, paused: boolean) {
+  const { supabase } = await requireUser();
+  await supabase.from("designs").update({ auto_paused: paused }).eq("id", id);
+  revalidatePath("/studyo");
+}
+
 /** Listeleme kuyruğu: hazır tasarımı kuyruğa ekle / çıkar */
 export async function setDesignQueued(id: string, queued: boolean) {
   const { supabase } = await requireUser();

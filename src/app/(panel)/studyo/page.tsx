@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/supabase/server";
+import { AutomationBar } from "./automation-bar";
 import { DesignsTab } from "../trendler/designs-tab";
 import { RefAdd } from "./ref-add";
 import { RefCard, type RefItem } from "./ref-card";
@@ -10,6 +11,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   const tab = sp.sekme === "tasarim" ? "tasarim" : "ref";
   const me = await getAuth();
   const supabase = await createClient();
+  const { data: auto } = await supabase.from("automation").select("status, note, done").maybeSingle();
   const [{ data: refs }, { data: shops }] = await Promise.all([
     supabase.from("design_refs").select("id, storage_path, product_type, title, analysis, ip_status, created_at").eq("archived", false).order("created_at", { ascending: false }).limit(60),
     supabase.from("shops").select("id, name").order("created_at", { ascending: true }),
@@ -65,7 +67,10 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
           <p className="text-sm text-muted">Henüz referans yok. Yukarıdan ekle.</p>
         )
       ) : (
-        <DesignsTab cardId={null} onlySaved={sp.saklanan === "1"} refOnly hideFinalize byDate base="/studyo?sekme=tasarim" savedHref="/studyo?sekme=tasarim&saklanan=1" />
+        <>
+          <AutomationBar status={(auto?.status as string) ?? "idle"} note={(auto?.note as string) ?? ""} done={(auto?.done as number) ?? 0} />
+          <DesignsTab cardId={null} onlySaved={sp.saklanan === "1"} refOnly automation hideFinalize byDate base="/studyo?sekme=tasarim" savedHref="/studyo?sekme=tasarim&saklanan=1" />
+        </>
       )}
     </>
   );

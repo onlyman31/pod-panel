@@ -19,16 +19,16 @@ function isStale(status: string, createdAt: string) {
 
 const dayFmt = new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", year: "numeric", weekday: "long" });
 
-export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref, hideFinalize = false, byDate = false, onlyQueued = false }: { cardId: string | null; onlySaved: boolean; onlyQueued?: boolean; refOnly?: boolean; base?: string; savedHref?: string; hideFinalize?: boolean; byDate?: boolean }) {
+export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref, hideFinalize = false, byDate = false, onlyQueued = false, automation = false }: { cardId: string | null; onlySaved: boolean; onlyQueued?: boolean; automation?: boolean; refOnly?: boolean; base?: string; savedHref?: string; hideFinalize?: boolean; byDate?: boolean }) {
   const supabase = await createClient();
   let qb = supabase
     .from("designs")
-    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report, seo, variant, dark_of, ref_id, parent_id, queued_at, etsy")
+    .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report, seo, variant, dark_of, ref_id, parent_id, queued_at, etsy, studio, auto_paused, auto, video")
     .order(onlyQueued ? "queued_at" : "created_at", { ascending: false })
     .limit(240);
   if (cardId) qb = qb.eq("card_id", cardId);
   if (onlySaved) qb = qb.eq("saved", true);
-  if (refOnly) qb = qb.not("ref_id", "is", null);
+  if (refOnly) qb = qb.or("ref_id.not.is.null,studio.eq.true");
   if (onlyQueued) qb = qb.not("queued_at", "is", null);
   const { data } = await qb;
   // Renk sürümleri (koyu/açık tişört) ayrı kart değil: ana tasarımın kartına bağlanır (aynı ilan)
@@ -86,6 +86,9 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
       ])
     : [{ data: [] }, { data: [] }];
   const mvMap = new Map((mv.data ?? []).map((v) => [v.path, v.signedUrl]));
+  const vpaths = rows.map((r) => (r.video as { path?: string } | null)?.path).filter((x): x is string => !!x);
+  const { data: vs } = vpaths.length ? await supabase.storage.from("mockups").createSignedUrls(vpaths, 3600) : { data: [] };
+  const videoView = new Map((vs ?? []).map((v) => [v.path, v.signedUrl]));
   const mdMap = new Map((md.data ?? []).map((v) => [v.path, v.signedUrl]));
   const mockMap = new Map<string, DesignItem["mockups"]>();
   for (const m of mrows ?? []) {
@@ -109,6 +112,12 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
       saved: r.saved,
       queuedAt: (r.queued_at as string | null) ?? null,
       etsy: (r.etsy ?? null) as DesignItem["etsy"],
+      inStudio: !!r.ref_id || !!r.studio,
+      showStudioBtn: !refOnly && !onlyQueued,
+      automation,
+      autoPaused: !!r.auto_paused,
+      auto: (r.auto ?? null) as DesignItem["auto"],
+      video: r.video ? { ...(r.video as { path: string; seconds: number; at: string }), view: videoView.get((r.video as { path: string }).path) ?? null } : null,
       concept: r.concept,
       product: PRODUCT_LABEL[r.product_type] ?? r.product_type,
       productType: r.product_type as string,

@@ -8,6 +8,7 @@ import type { SeoResult } from "@/lib/seo";
 import { SeoButton } from "./seo-button";
 import { StudioActions } from "./studio-actions";
 import { EtsyBox } from "./etsy-box";
+import { AutoBox, StudioButton, VideoBox } from "./video-auto";
 
 export type DesignItem = {
   id: string;
@@ -16,6 +17,12 @@ export type DesignItem = {
   saved: boolean;
   /** listeleme kuyruğuna eklendiği an (yoksa null) */
   queuedAt?: string | null;
+  inStudio?: boolean;
+  showStudioBtn?: boolean;
+  automation?: boolean;
+  autoPaused?: boolean;
+  auto?: { run?: string; status?: "running" | "done" | "waiting" | "error"; step?: string; at?: string; error?: string; note?: string } | null;
+  video?: { path: string; seconds: number; at: string; view: string | null } | null;
   /** Etsy taslak durumu */
   etsy?: { status?: "running" | "done" | "error"; at?: string; step?: string; listingId?: number; error?: string; notes?: string[]; cover?: string; sku?: string; section?: string } | null;
   concept: string;
@@ -259,6 +266,8 @@ export function DesignTile({ d }: { d: DesignItem }) {
         )}
       </div>
       {d.status === "ok" && <StudioActions id={d.id} isDarkVersion={!!d.darkOf || d.variant === "light"} hasDark={d.hasDark} onDarkMade={darkMade} />}
+      {d.status === "ok" && !d.darkOf && d.variant !== "light" && d.showStudioBtn && !d.inStudio && <StudioButton id={d.id} />}
+      {d.status === "ok" && !d.darkOf && d.variant !== "light" && d.automation && <AutoBox d={d} onChange={() => router.refresh()} />}
       {d.status === "ok" && d.saved && (d.darkOf || d.variant === "light") && (
         <p className="rounded-md bg-[#eef0f3] px-2 py-1.5 text-[10px] text-muted">Ana tasarımın koyu tişört mockup&apos;larında ve KOYU baskı dosyasında kullanılır. Ayrıca saklamana gerek yok.</p>
       )}
@@ -326,6 +335,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
               )}
             </div>
           )}
+          {d.mockups.length >= 3 && <VideoBox d={d} onChange={() => router.refresh()} />}
           {!missing.seo && <SeoButton key={seoNow?.title ?? "seo"} designId={d.id} initial={seoNow} images={d.mockups.length + d.charts} />}
           {!missing.prep && (
             <button type="button" onClick={() => setCompare(true)} className="text-left text-[10px] text-muted hover:text-ink">

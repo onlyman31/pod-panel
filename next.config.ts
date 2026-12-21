@@ -1,7 +1,11 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  serverExternalPackages: ["ffmpeg-static"],
+  outputFileTracingIncludes: {
+    "/api/designs/video": ["./node_modules/ffmpeg-static/ffmpeg"],
+    "/api/automation/step": ["./node_modules/ffmpeg-static/ffmpeg"],
+  },
   turbopack: {
     rules: {
       "*.css": {
