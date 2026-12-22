@@ -68,6 +68,20 @@ class handler(BaseHTTPRequestHandler):
             cfg = req.get("cfg") or {}
             design = Image.open(io.BytesIO(_fetch(str(req.get("design_url", ""))))).convert("RGBA")
             mock = Image.open(io.BytesIO(_fetch(str(req.get("template_url", "")))))
+            # HIZLI ONIZLEME: kucuk boyutta calis (kare kare ayni yerlesim, ~4-6 kat hizli)
+            ms = int(req.get("max_side") or 0)
+            if ms and not req.get("occluder") and max(mock.size) > ms:
+                sc = ms / float(max(mock.size))
+                mock = mock.resize((max(1, round(mock.width * sc)), max(1, round(mock.height * sc))), Image.LANCZOS)
+                cfg = json.loads(json.dumps(cfg))
+                for a in cfg.get("areas") or []:
+                    if isinstance(a.get("corners"), list):
+                        a["corners"] = [[p[0] * sc, p[1] * sc] for p in a["corners"]]
+                    if isinstance(a.get("rect"), list):
+                        a["rect"] = [v * sc for v in a["rect"]]
+                if design.width > ms * 1.2:
+                    dsc = ms * 1.2 / float(design.width)
+                    design = design.resize((round(design.width * dsc), round(design.height * dsc)), Image.LANCZOS)
             if req.get("occluder"):
                 # editör için: baskının ÜSTÜNDE kalan şeyler (kolye, saç, takı, tişört dışı) şeffaf PNG
                 ctxs = engine.prepare_all(mock, cfg)

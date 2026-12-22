@@ -88,8 +88,8 @@ def rotate_points(pts, angle_deg, pivot):
 # (u0, u1, v0, v1) cercevenin icinde, cerceve genisligi/yuksekligi oraninda
 # minimalist: gogus ortasi, yakadan biraz asagi; cep: giyenin sol gogsu (fotografta sag ust)
 PLACEMENTS = {
-    "orta": (0.20, 0.80, 0.06, 0.66),
-    "cep": (0.60, 0.84, 0.05, 0.29),
+    "orta": (0.18, 0.82, 0.045, 0.685),
+    "cep": (0.73, 0.95, 0.045, 0.265),
 }
 
 

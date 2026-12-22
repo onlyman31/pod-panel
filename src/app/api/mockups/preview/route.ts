@@ -32,7 +32,7 @@ export async function POST(req: NextRequest) {
   const placement = ["buyuk", "orta", "cep"].includes(String(body?.placement)) ? String(body?.placement) : ((d.prep_report as { placement?: string } | null)?.placement ?? "buyuk");
   const cfg = baseCfg ? structuredClone(baseCfg) : baseCfg;
   for (const a of cfg?.areas ?? []) a.placement = placement;
-  const cachePath = body?.cache ? `${uid}/prev/${d.id}/${t.id}-${createHash("sha1").update(JSON.stringify(cfg ?? {})).digest("hex").slice(0, 10)}.jpg` : null;
+  const cachePath = body?.cache ? `${uid}/prev/${d.id}/${t.id}-${createHash("sha1").update("v3" + JSON.stringify(cfg ?? {})).digest("hex").slice(0, 10)}.jpg` : null;
   if (cachePath) {
     const { data: hit } = await supabase.storage.from("mockups").download(cachePath);
     if (hit) return new NextResponse(Buffer.from(await hit.arrayBuffer()), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" } });
@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
   const res = await fetch(`${req.nextUrl.origin}/api/mockup`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-    body: JSON.stringify({ design_url: ds, template_url: ts, cfg, quality: 85, occluder: !!body?.occluder }),
+    body: JSON.stringify({ design_url: ds, template_url: ts, cfg, quality: 85, occluder: !!body?.occluder, max_side: body?.cache ? 1100 : 1600 }),
     signal: AbortSignal.timeout(110000),
   }).catch(() => null);
   if (body?.occluder && res && res.ok && (res.headers.get("content-type") ?? "").startsWith("image/png")) {

@@ -132,7 +132,7 @@ export function MockupPicker(props: {
         } else setPrev((p) => ({ ...p, [t.id]: { src: null, state: "err" } }));
       }
     };
-    void Promise.all([worker(), worker(), worker()]);
+    void Promise.all([worker(), worker(), worker(), worker(), worker()]);
     return () => {
       dead = true;
     };
