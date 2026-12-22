@@ -296,7 +296,16 @@ export function ApproveGrid({ items, designs }: { items: ApproveItem[]; designs:
   useEffect(() => {
     let dead = false;
     if (!design) return;
-    const t = setTimeout(() => quickDesignUrls(design).then((r) => !dead && setDs(r)), 1500);
+    // küçük tasarım kopyası ilk önizlemeyle oluşur: bulunana kadar birkaç kez tekrar dene
+    let n = 0;
+    let t: ReturnType<typeof setTimeout>;
+    const tryLoad = () =>
+      quickDesignUrls(design).then((r) => {
+        if (dead) return;
+        setDs(r);
+        if (!r.light && !r.dark && ++n < 12) t = setTimeout(tryLoad, 4000);
+      });
+    t = setTimeout(tryLoad, 1500);
     return () => {
       dead = true;
       clearTimeout(t);
