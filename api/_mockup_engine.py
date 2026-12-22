@@ -192,6 +192,7 @@ def prepare(mockup, cfg):
         # 0) One gecen nesneler (kolye, sac, el...) maskesi - once bu hesaplanir
         if c.get("occlusion", True):
             fabric = _fabric_mask(reg, gray, q, fabL, ctx["light"])
+            fabric = _clean_occluders(fabric)
         else:
             fabric = np.ones_like(gray)
         # tisortun silueti: baski tisortun disina (zemin, kol, sapka...) tasmaz
@@ -331,6 +332,31 @@ def prepare(mockup, cfg):
     except Exception:
         pass
     return ctx
+
+
+def _clean_occluders(fabric):
+    """Kolye/takı/saç: üstte kalan nesneler TAM ve keskin kalsın.
+    - kumaştaki küçük koyu benekler nesne sayılmaz (baskıda delik açmasın)
+    - nesnenin içindeki boşluklar doldurulur (kolye ucunun parlak/kumaş tonlu yeri)
+    - nesne kenarı 2-3 px genişletilir (kolye ucunun alt kenarı tasarımın altında kalmasın)"""
+    try:
+        occ = fabric < 0.5
+        if not occ.any():
+            return fabric
+        lab, n = ndimage.label(occ)
+        if n:
+            sizes = ndimage.sum(occ, lab, range(1, n + 1))
+            minA = max(80, int(occ.size * 0.00003))
+            keep = np.zeros(n + 1, bool)
+            keep[1:] = sizes >= minA
+            occ = keep[lab]
+        occ = ndimage.binary_fill_holes(occ)
+        r = max(1, int(round(min(occ.shape) * 0.0008)))
+        occ = ndimage.binary_dilation(occ, iterations=r)
+        soft = ndimage.gaussian_filter(occ.astype(np.float32), 1.0)
+        return np.clip(1.0 - soft, 0.0, 1.0).astype(np.float32)
+    except Exception:
+        return fabric
 
 
 def _fabric_mask(reg, gray, q, fabL, light=False):
