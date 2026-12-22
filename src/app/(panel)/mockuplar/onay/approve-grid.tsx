@@ -568,7 +568,14 @@ function Card({
             <Quick it={it} quads={quads} ds={ds} place={place} active={ai} occ={occ} stretch={amap.map((_, i) => !!smap[i]?.[place])} />
           </div>
         )}
-        {(busy || err) && !showQuick && (
+        {/* HIZ: gerçek önizleme gelene kadar kayıtlı alanla anında görünüm (gerçeği gelince yerini alır) */}
+        {busy && !showQuick && quads.length > 0 && it.thumb && it.size && (ds.light || ds.dark) && (
+          <div className="absolute inset-0">
+            <Quick it={it} quads={quads} ds={ds} place={place} active={ai} stretch={amap.map((_, i) => !!smap[i]?.[place])} />
+            <span className="absolute bottom-1.5 left-1.5 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold">⚡ hızlı görünüm · gerçeği hazırlanıyor…</span>
+          </div>
+        )}
+        {(busy || err) && !showQuick && !(busy && quads.length > 0 && it.thumb && it.size && (ds.light || ds.dark)) && (
           <span className="absolute inset-x-3 top-1/2 -translate-y-1/2 rounded bg-white/90 py-1 text-center text-xs font-semibold">
             {busy ? "⏳ Hazırlanıyor…" : "Olmadı"}
           </span>

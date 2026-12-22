@@ -146,6 +146,61 @@ def _text_layer(design: Image.Image, rgb):
     return lay, mask
 
 
+# HIZ: sicak sunucuda ayni sablon fotografi ve ayni ayarla hazirlanan kumas/kirisik haritalari bellekte tutulur.
+# Ayni sablona ikinci tasarim (onay ekrani, mockup sec, toplu uretim) dosya indirmeden ve hazirlik yapmadan cizilir.
+# Sonuc birebir ayni: sadece tekrar hesaplanmaz. Bellek siniri asilinca en eskisi atilir.
+from collections import OrderedDict  # noqa: E402
+
+_IMG = OrderedDict()
+_CTX = OrderedDict()
+_IMG_BUDGET = 150_000_000
+_CTX_BUDGET = 350_000_000
+
+
+def _key_path(url: str) -> str:
+    return urllib.parse.urlparse(url).path
+
+
+def _trim_cache(cache, budget):
+    tot = sum(v[1] for v in cache.values())
+    while cache and tot > budget:
+        _, v = cache.popitem(last=False)
+        tot -= v[1]
+
+
+def _template(url: str):
+    k = _key_path(url)
+    hit = _IMG.get(k)
+    if hit is not None:
+        _IMG.move_to_end(k)
+        return hit[0].copy()
+    im = Image.open(io.BytesIO(_fetch(url)))
+    im.load()
+    _IMG[k] = (im, im.width * im.height * len(im.getbands()))
+    _trim_cache(_IMG, _IMG_BUDGET)
+    return im.copy()
+
+
+def _prepared(url: str, mock, cfg):
+    try:
+        k = (_key_path(url), mock.size, mock.mode, json.dumps(cfg, sort_keys=True, default=str))
+    except Exception:
+        return engine.prepare_all(mock, cfg)
+    hit = _CTX.get(k)
+    if hit is not None:
+        _CTX.move_to_end(k)
+        return hit[0]
+    ctxs = engine.prepare_all(mock, cfg)
+    size = 0
+    for c in ctxs or []:
+        if isinstance(c, dict):
+            size += sum(v.nbytes for v in c.values() if isinstance(v, np.ndarray))
+    if size < _CTX_BUDGET:
+        _CTX[k] = (ctxs, size)
+        _trim_cache(_CTX, _CTX_BUDGET)
+    return ctxs
+
+
 class handler(BaseHTTPRequestHandler):
     def _send(self, code, body: bytes, ctype="application/json", extra=None):
         self.send_response(code)
@@ -185,7 +240,7 @@ class handler(BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(out).encode("utf-8"))
             cfg = req.get("cfg") or {}
             design = Image.open(io.BytesIO(_fetch(str(req.get("design_url", ""))))).convert("RGBA")
-            mock = Image.open(io.BytesIO(_fetch(str(req.get("template_url", "")))))
+            mock = _template(str(req.get("template_url", "")))
             # HIZLI ONIZLEME: kucuk boyutta calis (kare kare ayni yerlesim, ~4-6 kat hizli)
             # kucuk sablon kopyasi verildiyse: kayitli koordinatlar bu oranla kuculur
             cs = float(req.get("cfg_scale") or 0)
@@ -244,7 +299,7 @@ class handler(BaseHTTPRequestHandler):
                 for a in (cfg.get("areas") or []):
                     a["light_text"] = False
                     a["knockout"] = "off"
-                ctxs = engine.prepare_all(mock, cfg)
+                ctxs = _prepared(str(req.get("template_url", "")), mock, cfg)
                 img = engine.render_all(ctxs, design)
                 rep = {"fixes": [], "warnings": [], "tries": 1}
             else:
