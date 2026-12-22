@@ -174,6 +174,13 @@ def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
             med = max(1, hs[len(hs) // 2])
             # yazi satiri: harfler ayni boyda (yildiz/suslerin boyu farkli) ve yatayda yayilir
             keep = [i for i in g if 0.6 <= (boxes[i][1] - boxes[i][0]) / med <= 1.7]
+            # harfler ayni cizgide durur: ust ya da alt kenarlari hizali (yildiz, kivrim, damla daginiktir)
+            if keep:
+                tops = sorted(boxes[i][0] for i in keep)
+                bots = sorted(boxes[i][1] for i in keep)
+                mt, mb = tops[len(tops) // 2], bots[len(bots) // 2]
+                aligned = [i for i in keep if abs(boxes[i][0] - mt) <= 0.2 * med or abs(boxes[i][1] - mb) <= 0.2 * med]
+                keep = aligned if len(aligned) >= 0.7 * len(keep) else []
             ok = len(keep) >= 4
             if ok:
                 xs0 = min(boxes[i][2] for i in keep)
