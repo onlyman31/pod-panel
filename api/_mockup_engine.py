@@ -711,6 +711,10 @@ def render(ctx, design, base=None):
                 # ustten ve ortadan hizalanir; hic kesilmez, hic sundurulmez. Cerceveyi daraltinca/kisaltinca
                 # tasarim kuculur, diger kenarlar yerinde kalir.
                 k = min(1.0, fh / float(nh_full))
+                # TISORTTEN TASMASIN: katlanma yeri / tisortun alti cercevenin icindeyse tasarim kesilmez,
+                # ust kenar ayni kalir, oran korunarak kucultulur ve ortalanir (en az %35 boy)
+                if avail and avail > 20:
+                    k = min(k, max(0.35, (avail * 0.94) / float(nh_full)))
                 nw = max(1, int(round(fw * k)))
                 nh = max(1, int(round(dh0 * nw / dw0)))
                 # CERCEVE = baski alaninin siniri: alt kenarindan asagi tasan kisim kesilir (asagi uzamaz)
