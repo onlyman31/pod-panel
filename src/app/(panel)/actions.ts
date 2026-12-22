@@ -679,3 +679,28 @@ export async function setDesignPlacement(id: string, placement: string): Promise
     .eq("id", id);
   return { ok: !error };
 }
+
+/** Toplu sil (Tasarım Stüdyosu toplu seçim): kayıt + depodaki dosyaları */
+export async function deleteDesigns(ids: string[]): Promise<{ ok: boolean; n: number }> {
+  const { supabase } = await requireUser();
+  const list = [...new Set(ids.map(String))].slice(0, 500);
+  if (!list.length) return { ok: true, n: 0 };
+  const { data } = await supabase.from("designs").select("id, storage_path, clean_path, print_path").in("id", list);
+  const files = (data ?? []).flatMap((r) => [r.storage_path, r.clean_path, r.print_path]).filter((x): x is string => !!x);
+  for (let i = 0; i < files.length; i += 100) await supabase.storage.from("designs").remove(files.slice(i, i + 100));
+  const { error } = await supabase.from("designs").delete().in("id", (data ?? []).map((r) => r.id as string));
+  revalidatePath("/trendler");
+  revalidatePath("/tasarimlarim");
+  revalidatePath("/studyo");
+  return { ok: !error, n: error ? 0 : (data ?? []).length };
+}
+
+/** Toplu sakla / saklamadan çıkar */
+export async function setDesignsSaved(ids: string[], saved: boolean): Promise<{ ok: boolean }> {
+  const { supabase } = await requireUser();
+  const list = [...new Set(ids.map(String))].slice(0, 500);
+  const { error } = list.length ? await supabase.from("designs").update({ saved }).in("id", list) : { error: null };
+  revalidatePath("/trendler");
+  revalidatePath("/studyo");
+  return { ok: !error };
+}

@@ -1,3 +1,4 @@
+import { BulkProvider, GroupSelect, TileSelect } from "./bulk";
 import { signedUrls } from "@/lib/signed-cache";
 import Link from "next/link";
 import { listCharts } from "@/lib/charts";
@@ -167,14 +168,13 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
     groups.set(key, g);
   }
 
-  const [{ count: waitingCount }, { count: readyCount }] = await Promise.all([
+  const [{ count: waitingCount }, { count: readyCount }, { data: tplProducts }, me] = await Promise.all([
     supabase.from("designs").select("id", { count: "exact", head: true }).eq("print_status", "clean"),
     supabase.from("designs").select("id", { count: "exact", head: true }).eq("print_status", "ready"),
+    supabase.from("mockup_templates").select("id, product").eq("enabled", true),
+    getAuth(),
   ]);
-
-  const { data: tplProducts } = await supabase.from("mockup_templates").select("id, product").eq("enabled", true);
   const enabledIds = new Set((tplProducts ?? []).map((t) => t.id as string));
-  const me = await getAuth();
   const chartCount = me ? (await listCharts(supabase, me.id)).length : 0;
   const withTpl = new Set((tplProducts ?? []).map((t) => t.product as string));
   const tplCount = new Map<string, number>();
@@ -237,21 +237,28 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
           )}
         </div>
       ) : (
-        [...groups.values()].map((g) => (
+        <BulkProvider allIds={[...groups.values()].flatMap((g) => g.items.map((d) => d.id as string))}>
+        {[...groups.values()].map((g) => (
           <section key={(g.cardId ?? "") + g.title} className="flex flex-col gap-3 rounded-xl border border-line bg-white p-4">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h3 className="font-display text-base font-bold">{g.title}</h3>
+              <div className="flex flex-wrap items-center gap-3">
+                <h3 className="font-display text-base font-bold">{g.title}</h3>
+                <GroupSelect ids={g.items.map((d) => d.id as string)} />
+              </div>
               <span className="text-xs text-muted">
                 {g.items.length} tasarım{byDate ? "" : ` · ${timeFmt.format(new Date(g.at))}`}
               </span>
             </div>
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
               {g.items.map((d) => (
-                <DesignTile key={d.id} d={d} />
+                <TileSelect key={d.id} id={d.id as string}>
+                  <DesignTile d={d} />
+                </TileSelect>
               ))}
             </ul>
           </section>
-        ))
+        ))}
+        </BulkProvider>
       )}
     </div>
   );
