@@ -30,6 +30,7 @@ function Card({ it, design, place, onApproved }: { it: ApproveItem; design: stri
   const [busy, setBusy] = useState(true);
   const [ver, setVer] = useState(0);
   const [err, setErr] = useState(false);
+  const [zoom, setZoom] = useState(false);
   const old = useRef<string | null>(null);
 
   useEffect(() => {
@@ -67,22 +68,15 @@ function Card({ it, design, place, onApproved }: { it: ApproveItem; design: stri
       setVer((v) => v + 1);
     } else setBusy(false);
   };
+  useEffect(() => {
+    if (!zoom) return;
+    const k = (e: KeyboardEvent) => e.key === "Escape" && setZoom(false);
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [zoom]);
   const btn = "h-8 min-w-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs font-semibold hover:border-ink disabled:opacity-40";
-  return (
-    <div className={"flex flex-col gap-2 rounded-xl border-2 bg-white p-2 " + (it.approved ? "border-[#3fb27f]" : "border-line")}>
-      <div className="relative aspect-square overflow-hidden rounded-lg bg-[#f2f3f5]">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {src && <img src={src} alt={it.name} className={"h-full w-full object-cover " + (busy ? "opacity-50" : "")} />}
-        {(busy || err) && (
-          <span className="absolute inset-x-3 top-1/2 -translate-y-1/2 rounded bg-white/90 py-1 text-center text-xs font-semibold">
-            {busy ? "⏳ Hazırlanıyor…" : "Olmadı"}
-          </span>
-        )}
-        {it.approved && <span className="absolute right-1.5 top-1.5 rounded bg-[#3fb27f] px-1.5 py-0.5 text-[11px] font-bold text-white">✓ Onaylı</span>}
-      </div>
-      <div className="text-xs font-semibold">
-        {it.color || it.name} <span className="font-normal text-muted">· {KIND[it.kind] ?? it.kind}</span>
-      </div>
+  const controls = (
+    <>
       <div className="flex flex-wrap gap-1">
         <button type="button" disabled={busy} className={btn} onClick={() => nudge("buyut")}>
           Büyüt
@@ -115,6 +109,49 @@ function Card({ it, design, place, onApproved }: { it: ApproveItem; design: stri
       >
         {it.approved ? "Onayı kaldır" : "✓ Onayla"}
       </button>
+    </>
+  );
+  return (
+    <div className={"flex flex-col gap-2 rounded-xl border-2 bg-white p-2 " + (it.approved ? "border-[#3fb27f]" : "border-line")}>
+      <div className="relative aspect-square overflow-hidden rounded-lg bg-[#f2f3f5]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {src && (
+          <img
+            src={src}
+            alt={it.name}
+            title="Büyütmek için tıkla"
+            onClick={() => setZoom(true)}
+            className={"h-full w-full cursor-zoom-in object-cover " + (busy ? "opacity-50" : "")}
+          />
+        )}
+        {(busy || err) && (
+          <span className="absolute inset-x-3 top-1/2 -translate-y-1/2 rounded bg-white/90 py-1 text-center text-xs font-semibold">
+            {busy ? "⏳ Hazırlanıyor…" : "Olmadı"}
+          </span>
+        )}
+        {it.approved && <span className="absolute right-1.5 top-1.5 rounded bg-[#3fb27f] px-1.5 py-0.5 text-[11px] font-bold text-white">✓ Onaylı</span>}
+      </div>
+      <div className="text-xs font-semibold">
+        {it.color || it.name} <span className="font-normal text-muted">· {KIND[it.kind] ?? it.kind}</span>
+      </div>
+      {controls}
+      {zoom && src && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setZoom(false)}>
+          <div className="flex max-h-full flex-col gap-2 rounded-xl bg-white p-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-3 text-sm font-semibold">
+              <span>
+                {it.color || it.name} · {KIND[it.kind] ?? it.kind} {busy && <span className="font-normal text-muted">· ⏳ yenileniyor…</span>}
+              </span>
+              <button type="button" onClick={() => setZoom(false)} className="cursor-pointer rounded-md border border-line-strong px-2 py-0.5">
+                ✕ Kapat
+              </button>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={src} alt={it.name} className={"max-h-[calc(100vh-210px)] w-auto rounded-lg object-contain " + (busy ? "opacity-60" : "")} />
+            <div className="flex flex-col gap-2">{controls}</div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
