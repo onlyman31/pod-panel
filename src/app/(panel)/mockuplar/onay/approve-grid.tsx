@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { approveTemplate, quickDesignUrls, saveApproveTemplate } from "../actions";
+import { addTemplateArea, approveTemplate, quickDesignUrls, removeTemplateArea, saveApproveTemplate } from "../actions";
 
 export type ApproveItem = {
   id: string;
@@ -13,6 +13,8 @@ export type ApproveItem = {
   size: number[] | null;
   corners: number[][] | null;
   placeCorners: Record<string, number[][]>;
+  /** tüm baskı alanları (ikili / önlü-arkalı mockuplarda birden fazla) */
+  areas: { corners: number[][] | null; placeCorners: Record<string, number[][]> }[];
   approvedPlaces: Record<string, boolean>;
 };
 // motorla aynı: minimalist / cep alanı, ayrı çizilmemişse büyük çerçeveden türetilir
@@ -21,20 +23,34 @@ function subQuad(q: number[][], [u0, u1, v0, v1]: [number, number, number, numbe
   const at = (u: number, v: number) => [0, 1].map((k) => (1 - u) * (1 - v) * q[0][k] + u * (1 - v) * q[1][k] + u * v * q[2][k] + (1 - u) * v * q[3][k]);
   return [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
 }
-function cornersFor(it: ApproveItem, place: string): number[][] | null {
-  if (place === "buyuk" || !SUB[place]) return it.corners;
-  return it.placeCorners?.[place] ?? (it.corners ? subQuad(it.corners, SUB[place]) : null);
+function cornersOf(a: { corners: number[][] | null; placeCorners: Record<string, number[][]> }, place: string): number[][] | null {
+  if (place === "buyuk" || !SUB[place]) return a.corners;
+  return a.placeCorners?.[place] ?? (a.corners ? subQuad(a.corners, SUB[place]) : null);
 }
+type AreaMap = Record<string, number[][] | null>;
+const mapOf = (a: { corners: number[][] | null; placeCorners: Record<string, number[][]> }): AreaMap => ({ buyuk: a.corners, orta: cornersOf(a, "orta"), cep: cornersOf(a, "cep") });
 const DARK = ["Black", "Pepper", "Graphite", "Navy", "Espresso", "Blue Spruce", "Moss", "Midnight", "Hemp", "Grey", "Brown", "Crimson"];
 
 /** Anında görünüm: şablon fotoğrafı + tasarım çerçevenin içine düz yerleştirilmiş (gerçek önizleme gelene kadar) */
-function Quick({ it, corners, ds, place }: { it: ApproveItem; corners: number[][]; ds: { light: string | null; dark: string | null }; place?: string }) {
+function Quick({ it, quads, ds, place, active }: { it: ApproveItem; quads: number[][][]; ds: { light: string | null; dark: string | null }; place?: string; active?: number }) {
   if (!it.thumb || !it.size) return null;
   const [W, H] = it.size;
   const k = Math.min(1, 1100 / Math.max(W, H));
   const w = W * k,
     h = H * k;
-  const c = corners.map(([x, y]) => [x * k, y * k]);
+  const src = (DARK.some((d) => it.color.includes(d)) && ds.dark) || ds.light;
+  if (!src) return null;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
+      <image href={it.thumb} x={0} y={0} width={w} height={h} />
+      {quads.map((q, i) => (
+        <QuickOne key={i} q={q} k={k} src={src} place={place} mark={quads.length > 1 && i === active} />
+      ))}
+    </svg>
+  );
+}
+function QuickOne({ q, k, src, place, mark }: { q: number[][]; k: number; src: string; place?: string; mark?: boolean }) {
+  const c = q.map(([x, y]) => [x * k, y * k]);
   const ux = c[1][0] - c[0][0], uy = c[1][1] - c[0][1];
   const vx = c[3][0] - c[0][0], vy = c[3][1] - c[0][1];
   const fw = Math.hypot(ux, uy), fh = Math.hypot(vx, vy);
@@ -44,16 +60,12 @@ function Quick({ it, corners, ds, place }: { it: ApproveItem; corners: number[][
   let dw = fw, dh = fw / da;
   if (dh > fh) (dh = fh), (dw = fh * da);
   const ox = (fw - dw) / 2;
-  const src = (DARK.some((d) => it.color.includes(d)) && ds.dark) || ds.light;
-  if (!src) return null;
   const m = `matrix(${ux / fw},${uy / fw},${vx / fh},${vy / fh},${c[0][0]},${c[0][1]})`;
   return (
-    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
-      <image href={it.thumb} x={0} y={0} width={w} height={h} />
-      <g transform={m}>
-        <image href={src} x={ox} y={0} width={dw} height={dh} />
-      </g>
-    </svg>
+    <g transform={m}>
+      <image href={src} x={ox} y={0} width={dw} height={dh} />
+      {mark && <rect x={0} y={0} width={fw} height={fh} fill="none" stroke="#3fb27f" strokeWidth={3} strokeDasharray="10 6" />}
+    </g>
   );
 }
 const KIND: Record<string, string> = { katli: "Katlı", model: "Modelli", duz: "Düz" };
@@ -91,12 +103,15 @@ function Card({
   onApproved: (id: string, v: boolean) => void;
 }) {
   // her yerleşimin kendi alanı: büyük, minimalist, cep (birini ayarlamak diğerini değiştirmez)
-  const [cmap, setCmap] = useState<Record<string, number[][] | null>>(() => ({ buyuk: it.corners, orta: cornersFor(it, "orta"), cep: cornersFor(it, "cep") }));
-  const corners = cmap[place] ?? null;
-  const setCorners = (n: number[][]) => setCmap((m) => ({ ...m, [place]: n }));
+  // her baskı alanı (Alan 1, 2…) ve her yerleşimin kendi çerçevesi
+  const [amap, setAmap] = useState<AreaMap[]>(() => (it.areas.length ? it.areas : [{ corners: it.corners, placeCorners: it.placeCorners }]).map(mapOf));
+  const [ai, setAi] = useState(0);
+  const corners = amap[ai]?.[place] ?? null;
+  const setCorners = (n: number[][]) => setAmap((l) => l.map((m, i) => (i === ai ? { ...m, [place]: n } : m)));
+  const quads = amap.map((m) => m[place]).filter((q): q is number[][] => !!q && q.length === 4);
   const [quickAt, setQuickAt] = useState("");
-  const quick = quickAt === place;
-  const setQuick = (on: boolean) => setQuickAt(on ? place : "");
+  const quick = quickAt === place + ":" + ai;
+  const setQuick = (on: boolean) => setQuickAt(on ? place + ":" + ai : "");
   const [src, setSrc] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [ver, setVer] = useState(0);
@@ -159,7 +174,7 @@ function Card({
   const view = (cls: string) =>
     showQuick ? (
       <div className={"relative " + cls}>
-        <Quick it={it} corners={corners!} ds={ds} place={place} />
+        <Quick it={it} quads={quads} ds={ds} place={place} active={ai} />
       </div>
     ) : null;
   useEffect(() => {
@@ -169,8 +184,60 @@ function Card({
     return () => window.removeEventListener("keydown", k);
   }, [zoom]);
   const btn = "h-8 min-w-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs font-semibold hover:border-ink disabled:opacity-40";
+  const [areaBusy, setAreaBusy] = useState(false);
   const controls = (
     <>
+      <div className="flex flex-wrap items-center gap-1 text-[11px]">
+        {amap.map((_, i) => (
+          <button
+            key={i}
+            type="button"
+            onClick={() => setAi(i)}
+            className={"h-7 cursor-pointer rounded-md border px-2 font-semibold " + (i === ai ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
+          >
+            Alan {i + 1}
+          </button>
+        ))}
+        <button
+          type="button"
+          disabled={areaBusy || amap.length >= 6}
+          onClick={async () => {
+            setAreaBusy(true);
+            const r = await addTemplateArea(it.id);
+            setAreaBusy(false);
+            if (r.ok && r.corners) {
+              setAmap((l) => [...l, mapOf({ corners: r.corners!, placeCorners: {} })]);
+              setAi(amap.length);
+              setBusy(true);
+              setVer((v) => v + 1);
+            }
+          }}
+          className="h-7 cursor-pointer rounded-md border border-dashed border-accent px-2 font-semibold text-accent hover:bg-[#eef4ff] disabled:opacity-40"
+          title="İkili / önlü-arkalı mockuplar için ikinci baskı alanı"
+        >
+          ＋ Baskı alanı ekle
+        </button>
+        {ai > 0 && (
+          <button
+            type="button"
+            disabled={areaBusy}
+            onClick={async () => {
+              setAreaBusy(true);
+              const r = await removeTemplateArea(it.id, ai);
+              setAreaBusy(false);
+              if (r.ok) {
+                setAmap((l) => l.filter((_, i) => i !== ai));
+                setAi(0);
+                setBusy(true);
+                setVer((v) => v + 1);
+              }
+            }}
+            className="h-7 cursor-pointer rounded-md border border-line-strong px-2 text-warn hover:border-warn"
+          >
+            🗑 Alan {ai + 1}&apos;i sil
+          </button>
+        )}
+      </div>
       <div className="flex flex-wrap gap-1">
         <button type="button" className={btn} onClick={() => nudge("buyut")}>
           Büyüt
@@ -206,7 +273,7 @@ function Card({
             const r = await approveTemplate(it.id, false);
             if (r.ok) onApproved(it.id, false);
           } else {
-            const r = corners ? await saveApproveTemplate(it.id, corners, place) : { ok: false };
+            const r = corners ? await saveApproveTemplate(it.id, corners, place, ai) : { ok: false };
             if (r.ok) {
               if (place === "buyuk") onApproved(it.id, true);
               if (quick) {
@@ -248,7 +315,7 @@ function Card({
         )}
         {showQuick && (
           <div className="absolute inset-0 cursor-zoom-in" onClick={() => setZoom(true)}>
-            <Quick it={it} corners={corners!} ds={ds} place={place} />
+            <Quick it={it} quads={quads} ds={ds} place={place} active={ai} />
           </div>
         )}
         {(busy || err) && !showQuick && (

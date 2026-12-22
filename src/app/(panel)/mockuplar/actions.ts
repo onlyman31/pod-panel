@@ -265,26 +265,61 @@ export async function quickDesignUrls(designId: string): Promise<{ light: string
 }
 
 /** Onay ekranı: ekranda ayarlanan çerçeveyi kaydet ve onayla (tek seferde) */
-export async function saveApproveTemplate(id: string, corners: number[][], place: string = "buyuk"): Promise<{ ok: boolean }> {
+export async function saveApproveTemplate(id: string, corners: number[][], place: string = "buyuk", areaIdx: number = 0): Promise<{ ok: boolean }> {
   if (!Array.isArray(corners) || corners.length !== 4 || corners.some((p) => !Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite)))
     return { ok: false };
   const { supabase } = await sb();
   const { data: t } = await supabase.from("mockup_templates").select("cfg").eq("id", id).maybeSingle();
   const cfg = (t?.cfg ?? null) as { areas?: Record<string, unknown>[] } & Record<string, unknown>;
-  if (!cfg?.areas?.[0]) return { ok: false };
+  const ai = Math.max(0, Math.floor(areaIdx));
+  if (!cfg?.areas?.[ai]) return { ok: false };
   const n = corners.map(([x, y]) => [Math.round(x), Math.round(y)]);
   const areas = [...cfg.areas];
   // Büyük: ana çerçeve. Minimalist / cep: kendi ayrı alanı (büyüğü değiştirmez)
   if (place === "orta" || place === "cep") {
-    const pc = { ...((areas[0].place_corners as Record<string, number[][]> | undefined) ?? {}), [place]: n };
-    areas[0] = { ...areas[0], place_corners: pc };
+    const pc = { ...((areas[ai].place_corners as Record<string, number[][]> | undefined) ?? {}), [place]: n };
+    areas[ai] = { ...areas[ai], place_corners: pc };
     const ap = { ...((cfg.approved_places as Record<string, boolean> | undefined) ?? {}), [place]: true };
     const { error } = await supabase.from("mockup_templates").update({ cfg: { ...cfg, areas, approved_places: ap } }).eq("id", id);
     revalidatePath("/mockuplar");
     return { ok: !error };
   }
-  areas[0] = { ...areas[0], corners: n, rect: rectOf(n) };
+  areas[ai] = { ...areas[ai], corners: n, rect: rectOf(n) };
   const { error } = await supabase.from("mockup_templates").update({ cfg: { ...cfg, areas, approved: true } }).eq("id", id);
+  revalidatePath("/mockuplar");
+  return { ok: !error };
+}
+
+
+/** Şablona ikinci/üçüncü baskı alanı ekle (ikili, önlü-arkalı mockuplar): ilk alanın kopyası, sağa kaydırılmış */
+export async function addTemplateArea(id: string): Promise<{ ok: boolean; corners?: number[][] }> {
+  const { supabase } = await sb();
+  const { data: t } = await supabase.from("mockup_templates").select("cfg").eq("id", id).maybeSingle();
+  const cfg = (t?.cfg ?? null) as { areas?: Record<string, unknown>[]; size?: number[] } & Record<string, unknown>;
+  const a0 = cfg?.areas?.[0];
+  const c = a0?.corners as number[][] | undefined;
+  if (!cfg || !a0 || !Array.isArray(c) || c.length !== 4 || (cfg.areas?.length ?? 0) >= 6) return { ok: false };
+  const W = cfg.size?.[0] ?? Math.max(...c.map((p) => p[0])) * 2;
+  const w = Math.max(...c.map((p) => p[0])) - Math.min(...c.map((p) => p[0]));
+  let dx = w * 1.15;
+  if (Math.max(...c.map((p) => p[0])) + dx > W) dx = -dx;
+  const n = c.map(([x, y]) => [Math.round(x + dx), Math.round(y)]);
+  const { place_corners: _pc, ...rest } = a0;
+  void _pc;
+  const areas = [...(cfg.areas ?? []), { ...rest, corners: n, rect: rectOf(n) }];
+  const { error } = await supabase.from("mockup_templates").update({ cfg: { ...cfg, areas } }).eq("id", id);
+  revalidatePath("/mockuplar");
+  return error ? { ok: false } : { ok: true, corners: n };
+}
+
+/** Eklenmiş baskı alanını sil (ilk alan silinmez) */
+export async function removeTemplateArea(id: string, idx: number): Promise<{ ok: boolean }> {
+  const { supabase } = await sb();
+  const { data: t } = await supabase.from("mockup_templates").select("cfg").eq("id", id).maybeSingle();
+  const cfg = (t?.cfg ?? null) as { areas?: Record<string, unknown>[] } & Record<string, unknown>;
+  if (!cfg?.areas || idx < 1 || idx >= cfg.areas.length) return { ok: false };
+  const areas = cfg.areas.filter((_, i) => i !== idx);
+  const { error } = await supabase.from("mockup_templates").update({ cfg: { ...cfg, areas } }).eq("id", id);
   revalidatePath("/mockuplar");
   return { ok: !error };
 }
