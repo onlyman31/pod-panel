@@ -113,14 +113,16 @@ export function RefCard({ r }: { r: RefItem }) {
                 disabled={!!busy}
                 onClick={() => make(v.key)}
                 title={r.analysis!.concepts.find((x) => x.variant === v.key)?.concept_tr ?? v.label}
-                className="h-8 cursor-pointer rounded-md border border-line-strong px-1 text-[11px] font-semibold hover:border-ink disabled:opacity-50"
+                className="min-h-8 cursor-pointer rounded-md border border-line-strong px-1 py-0.5 text-[11px] font-semibold leading-tight hover:border-ink disabled:opacity-50"
               >
                 {v.short}
+                <span className="block text-[9px] font-normal text-muted">{expandCounts(counts).length} adet</span>
               </button>
             ))}
           </div>
-          <button type="button" disabled={!!busy} onClick={() => make()} className="h-9 cursor-pointer rounded-lg bg-accent text-sm font-semibold text-white disabled:opacity-60">
+          <button type="button" disabled={!!busy} onClick={() => make()} className="min-h-9 cursor-pointer rounded-lg bg-accent py-1 text-sm font-semibold leading-tight text-white disabled:opacity-60">
             {r.ip === "red" ? "🛡" : "✨"} {3 * expandCounts(counts).length} {r.ip === "red" ? "telifsiz sürüm üret" : "benzer üret"}
+            <span className="block text-[10px] font-normal opacity-90">3 fikir (stil · ruh · yeni) × {expandCounts(counts).length} yerleşim</span>
           </button>
         </>
       ) : (
@@ -180,6 +182,7 @@ export function RefCard({ r }: { r: RefItem }) {
             {canMake && (
               <button type="button" disabled={!!busy} onClick={() => (setOpen(false), make())} className="h-10 cursor-pointer rounded-lg bg-accent text-sm font-semibold text-white disabled:opacity-60">
                 {r.ip === "red" ? "🛡" : "✨"} {3 * expandCounts(counts).length} {r.ip === "red" ? "telifsiz sürüm üret" : "benzer üret"}
+            <span className="block text-[10px] font-normal opacity-90">3 fikir (stil · ruh · yeni) × {expandCounts(counts).length} yerleşim</span>
               </button>
             )}
           </div>
