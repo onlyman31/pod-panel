@@ -43,7 +43,12 @@ export async function POST(req: NextRequest) {
   }
   const custom = await loadIpTerms(supabase);
   const placement = isPlacement(body?.placement) ? body.placement : "buyuk";
-  const prompt = (safe ? freePrompt(product, c.concept_en, a, custom) : variant === "style" ? stylePrompt(product, c.concept_en, a, custom) : freePrompt(product, c.concept_en, variant === "free" ? a : null, custom)) + placementPrompt(placement);
+  // Minimalist / cep: yerleşim kuralı referansın düzenini ve ayrıntı seviyesini ezer (yoksa "aynı stil" referansın büyük sahnesini kopyalıyor)
+  const override =
+    placement === "orta" || placement === "cep"
+      ? "\nIMPORTANT: The PLACEMENT rules below OVERRIDE the reference's layout, size and level of detail. Keep only the reference's color mood and drawing feel; simplify the subject heavily so it fits the placement. Do NOT make a full scene."
+      : "";
+  const prompt = override + "\n" + (safe ? freePrompt(product, c.concept_en, a, custom) : variant === "style" ? stylePrompt(product, c.concept_en, a, custom) : freePrompt(product, c.concept_en, variant === "free" ? a : null, custom)) + placementPrompt(placement);
 
   const { data: row, error } = await supabase
     .from("designs")
