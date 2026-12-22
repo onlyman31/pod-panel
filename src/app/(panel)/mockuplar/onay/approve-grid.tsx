@@ -29,10 +29,84 @@ function cornersOf(a: { corners: number[][] | null; placeCorners: Record<string,
 }
 type AreaMap = Record<string, number[][] | null>;
 const mapOf = (a: { corners: number[][] | null; placeCorners: Record<string, number[][]> }): AreaMap => ({ buyuk: a.corners, orta: cornersOf(a, "orta"), cep: cornersOf(a, "cep") });
+// Kırışık haritası: tişört fotoğrafındaki gölge ve ışık (yerel parlaklığa göre) ayrı iki görsele çıkarılır.
+// Gölge "multiply", ışık "screen" ile tasarıma işlenir: tasarım kırışığın içine basılmış gibi görünür.
+const shadeCache = new Map<string, Promise<{ dark: string; light: string } | null>>();
+function shadeMaps(url: string): Promise<{ dark: string; light: string } | null> {
+  if (!shadeCache.has(url))
+    shadeCache.set(
+      url,
+      new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+          try {
+            const W = img.naturalWidth, H = img.naturalHeight;
+            const cv = document.createElement("canvas");
+            cv.width = W;
+            cv.height = H;
+            const cx = cv.getContext("2d")!;
+            cx.drawImage(img, 0, 0);
+            const px = cx.getImageData(0, 0, W, H);
+            const g = new Float32Array(W * H);
+            for (let i = 0; i < W * H; i++) g[i] = 0.299 * px.data[i * 4] + 0.587 * px.data[i * 4 + 1] + 0.114 * px.data[i * 4 + 2];
+            // yerel ortalama: küçültüp yumuşatarak (hızlı bulanıklaştırma)
+            const sm = document.createElement("canvas");
+            const sw = Math.max(8, Math.round(W / 24)), sh = Math.max(8, Math.round(H / 24));
+            sm.width = sw;
+            sm.height = sh;
+            const sx = sm.getContext("2d")!;
+            sx.filter = "blur(1.5px)";
+            sx.drawImage(img, 0, 0, sw, sh);
+            const big = document.createElement("canvas");
+            big.width = W;
+            big.height = H;
+            const bx = big.getContext("2d")!;
+            bx.imageSmoothingQuality = "high";
+            bx.drawImage(sm, 0, 0, W, H);
+            const mp = bx.getImageData(0, 0, W, H).data;
+            const dk = cx.createImageData(W, H), lt = cx.createImageData(W, H);
+            for (let i = 0; i < W * H; i++) {
+              const m = 0.299 * mp[i * 4] + 0.587 * mp[i * 4 + 1] + 0.114 * mp[i * 4 + 2] + 1;
+              const r = g[i] / m;
+              const d = Math.max(0, Math.min(1, 1 - (1 - r) * 1.6)) * 255; // gölge (1 = etkisiz)
+              const l = Math.max(0, Math.min(1, (r - 1) * 1.4)) * 255; // ışık (0 = etkisiz)
+              dk.data[i * 4] = dk.data[i * 4 + 1] = dk.data[i * 4 + 2] = d;
+              dk.data[i * 4 + 3] = 255;
+              lt.data[i * 4] = lt.data[i * 4 + 1] = lt.data[i * 4 + 2] = l;
+              lt.data[i * 4 + 3] = 255;
+            }
+            cx.putImageData(dk, 0, 0);
+            const dark = cv.toDataURL("image/jpeg", 0.85);
+            cx.putImageData(lt, 0, 0);
+            const light = cv.toDataURL("image/jpeg", 0.85);
+            resolve({ dark, light });
+          } catch {
+            resolve(null);
+          }
+        };
+        img.onerror = () => resolve(null);
+        img.src = url;
+      }),
+    );
+  return shadeCache.get(url)!;
+}
+function useShade(url: string | null) {
+  const [m, setM] = useState<{ dark: string; light: string } | null>(null);
+  useEffect(() => {
+    let dead = false;
+    if (url) shadeMaps(url).then((r) => !dead && setM(r));
+    return () => {
+      dead = true;
+    };
+  }, [url]);
+  return m;
+}
 const DARK = ["Black", "Pepper", "Graphite", "Navy", "Espresso", "Blue Spruce", "Moss", "Midnight", "Hemp", "Grey", "Brown", "Crimson"];
 
 /** Anında görünüm: şablon fotoğrafı + tasarım çerçevenin içine düz yerleştirilmiş (gerçek önizleme gelene kadar) */
 function Quick({ it, quads, ds, place, active, occ, stretch }: { it: ApproveItem; quads: number[][][]; ds: { light: string | null; dark: string | null }; place?: string; active?: number; occ?: string | null; stretch?: boolean[] }) {
+  const shade = useShade(it.thumb);
   if (!it.thumb || !it.size) return null;
   const [W, H] = it.size;
   const k = Math.min(1, 1100 / Math.max(W, H));
@@ -44,14 +118,14 @@ function Quick({ it, quads, ds, place, active, occ, stretch }: { it: ApproveItem
     <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
       <image href={it.thumb} x={0} y={0} width={w} height={h} />
       {quads.map((q, i) => (
-        <QuickOne key={i} q={q} k={k} src={src} place={place} mark={quads.length > 1 && i === active} stretch={!!stretch?.[i]} thumb={it.thumb!} w={w} h={h} />
+        <QuickOne key={i} q={q} k={k} src={src} place={place} mark={quads.length > 1 && i === active} stretch={!!stretch?.[i]} thumb={it.thumb!} w={w} h={h} shade={shade} />
       ))}
       {/* kolye, saç, takı: tasarımın ÜSTÜNDE kalır (gerçek önizlemedeki gibi) */}
       {occ && <image href={occ} x={0} y={0} width={w} height={h} preserveAspectRatio="none" />}
     </svg>
   );
 }
-function QuickOne({ q, k, src, place, mark, stretch, thumb, w, h }: { q: number[][]; k: number; src: string; place?: string; mark?: boolean; stretch?: boolean; thumb: string; w: number; h: number }) {
+function QuickOne({ q, k, src, place, mark, stretch, thumb, w, h, shade }: { q: number[][]; k: number; src: string; place?: string; mark?: boolean; stretch?: boolean; thumb: string; w: number; h: number; shade?: { dark: string; light: string } | null }) {
   const mid = useId().replace(/:/g, "");
   const c = q.map(([x, y]) => [x * k, y * k]);
   const ux = c[1][0] - c[0][0], uy = c[1][1] - c[0][1];
@@ -82,8 +156,19 @@ function QuickOne({ q, k, src, place, mark, stretch, thumb, w, h }: { q: number[
       <g mask={`url(#${mid})`} style={{ isolation: "isolate" }}>
         <image href={src} x={ox} y={0} width={dw} height={dh} preserveAspectRatio={par} />
         <g transform={inv}>
-          <image href={thumb} x={0} y={0} width={w} height={h} style={{ mixBlendMode: "soft-light" }} opacity={0.85} />
-          <image href={thumb} x={0} y={0} width={w} height={h} style={{ mixBlendMode: "multiply" }} opacity={0.25} />
+          {shade ? (
+            <>
+              {/* kırışık gölgesi + ışığı (gerçek baskı gibi) ve hafif kumaş dokusu */}
+              <image href={shade.dark} x={0} y={0} width={w} height={h} preserveAspectRatio="none" style={{ mixBlendMode: "multiply" }} />
+              <image href={shade.light} x={0} y={0} width={w} height={h} preserveAspectRatio="none" style={{ mixBlendMode: "screen" }} opacity={0.7} />
+              <image href={thumb} x={0} y={0} width={w} height={h} style={{ mixBlendMode: "soft-light" }} opacity={0.35} />
+            </>
+          ) : (
+            <>
+              <image href={thumb} x={0} y={0} width={w} height={h} style={{ mixBlendMode: "soft-light" }} opacity={0.85} />
+              <image href={thumb} x={0} y={0} width={w} height={h} style={{ mixBlendMode: "multiply" }} opacity={0.25} />
+            </>
+          )}
         </g>
       </g>
       {mark && <rect x={0} y={0} width={fw} height={fh} fill="none" stroke="#3fb27f" strokeWidth={3} strokeDasharray="10 6" />}
