@@ -98,6 +98,7 @@ export function RefCard({ r }: { r: RefItem }) {
         </div>
       </div>
       <span className={"w-fit rounded px-2 py-0.5 text-[11px] font-semibold " + ip.c}>{ip.t}</span>
+      {r.ip === "warn" && r.analysis?.ip_reason_tr && <p className="text-xs font-semibold text-[#8a5a00]">⚠ Neden dikkat: {r.analysis.ip_reason_tr}</p>}
       {r.ip === "red" && <p className="text-xs font-semibold text-warn">Telifli öğe var: {r.analysis?.ip_reason_tr ?? "benzeri olduğu gibi üretilmez."}</p>}
       {r.ip === "red" && r.analysis && (
         <p className="text-[11px] text-muted">🛡 Aşağıdaki düğmeler aynı temayı markasız/telifsiz öğelerle üretir (ör. markalı konsol yerine logosuz retro konsol, kaset, disket).</p>
