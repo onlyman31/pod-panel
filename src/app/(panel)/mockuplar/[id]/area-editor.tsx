@@ -164,25 +164,6 @@ export function AreaEditor(props: {
   };
   const hs = nat ? Math.max(nat.w, nat.h) * 0.018 : 20; // köşe tutamacı boyu
 
-  // fare tekerleği çerçevenin üstündeyken: tasarım üst-orta noktasından büyür/küçülür (oran korunur)
-  useEffect(() => {
-    const el = svg.current;
-    if (!el || !fill || !corners || !nat) return;
-    const onWheel = (e: WheelEvent) => {
-      const b = el.getBoundingClientRect();
-      const p = { x: ((e.clientX - b.left) / b.width) * nat.w, y: ((e.clientY - b.top) / b.height) * nat.h };
-      if (!inPoly(p, corners)) return;
-      e.preventDefault();
-      const f = Math.exp(-Math.max(-300, Math.min(300, e.deltaY)) * (e.shiftKey ? 0.00025 : 0.001));
-      setCorners((c) => {
-        if (!c) return c;
-        const a = [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2];
-        return c.map(([x, y]) => [a[0] + (x - a[0]) * f, a[1] + (y - a[1]) * f]);
-      });
-    };
-    el.addEventListener("wheel", onWheel, { passive: false });
-    return () => el.removeEventListener("wheel", onWheel);
-  }, [fill, corners, nat]);
 
   const down = (e: React.PointerEvent) => {
     if (!nat) return;
@@ -245,7 +226,7 @@ export function AreaEditor(props: {
       const c0 = [d.c.reduce((a, q) => a + q[0], 0) / 4, d.c.reduce((a, q) => a + q[1], 0) / 4];
       const mx = Math.max(-c0[0], Math.min(nat.w - c0[0], dx));
       const my = Math.max(-c0[1], Math.min(nat.h - c0[1], dy));
-      return setCorners(d.c.map(([x, y]) => [x + mx, y + my]));
+      return setCorners(fitShift(d.c.map(([x, y]) => [x + mx, y + my])));
     }
     if (d.c && dimg && (d.mode.startsWith("e") || /^c\d$/.test(d.mode))) {
       // TASARIM GİBİ (Mockup Studio / Canva): oran kilitli, tasarım hiç bozulmaz.
@@ -282,7 +263,7 @@ export function AreaEditor(props: {
         if (sy < 0) t0 = H - nh; else t1 = nh;
       }
       const at = (ss: number, tt: number) => [lx(c[0][0] + ss * u[0] + tt * v[0]), ly(c[0][1] + ss * u[1] + tt * v[1])];
-      return setCorners([at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)]);
+      return setCorners(fitBetween(c, [at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)]));
     }
     if (d.c && d.mode.startsWith("e")) {
       // kenar: sadece o kenar, kendi dik yönünde (çerçeve dönük olsa da) içeri/dışarı gider
@@ -408,6 +389,108 @@ export function AreaEditor(props: {
       occBusy.current = false;
     }
   };
+  // tişörtün alt sınırı (her sütunda): kolye katmanında alttan yukarı ilk tişört pikseli
+  const bottomRef = useRef<{ w: number; h: number; b: Int32Array } | null>(null);
+  /** tasarımın alt kenarı tişörtün altını geçiyorsa ne kadar geçtiği (0 = sığıyor) */
+  const overBottom = (c: number[][]) => {
+    const bm = bottomRef.current;
+    if (!bm || !nat) return 0;
+    let worst = 0;
+    for (let i = 0; i <= 8; i++) {
+      const t = i / 8;
+      const x = c[3][0] + (c[2][0] - c[3][0]) * t, y = c[3][1] + (c[2][1] - c[3][1]) * t;
+      const cx = Math.round((x / nat.w) * bm.w);
+      if (cx < 0 || cx >= bm.w) continue;
+      const lim = ((bm.b[cx] + 1) / bm.h) * nat.h - nat.h * 0.006;
+      worst = Math.max(worst, y - lim);
+    }
+    return worst;
+  };
+  const [limitHit, setLimitHit] = useState(false);
+  /** büyütmede: tişörtün altına sığacak kadar üst-ortadan küçült */
+  const fitScale = (c: number[][]) => {
+    if (overBottom(c) <= 0) return c;
+    const a = [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2];
+    let lo = 0.2, hi = 1;
+    for (let i = 0; i < 18; i++) {
+      const m = (lo + hi) / 2;
+      const t = c.map(([x, y]) => [a[0] + (x - a[0]) * m, a[1] + (y - a[1]) * m]);
+      if (overBottom(t) > 0) hi = m;
+      else lo = m;
+    }
+    setLimitHit(true);
+    return c.map(([x, y]) => [a[0] + (x - a[0]) * lo, a[1] + (y - a[1]) * lo]);
+  };
+  /** kenardan/köşeden büyütmede: tişörtün altına değdiği yerde durur (oran bozulmaz) */
+  const fitBetween = (from: number[][], to: number[][]) => {
+    if (overBottom(to) <= 0) return to;
+    if (overBottom(from) > 0) return to.length ? fitScale(to) : to;
+    let lo = 0, hi = 1;
+    const mix = (m: number) => from.map((q, i) => [q[0] + (to[i][0] - q[0]) * m, q[1] + (to[i][1] - q[1]) * m]);
+    for (let i = 0; i < 18; i++) {
+      const m = (lo + hi) / 2;
+      if (overBottom(mix(m)) > 0) hi = m;
+      else lo = m;
+    }
+    setLimitHit(true);
+    return mix(lo);
+  };
+  /** taşımada: tişörtün altını geçmeyecek kadar yukarıda tut */
+  const fitShift = (c: number[][]) => {
+    const o = overBottom(c);
+    if (o <= 0) return c;
+    setLimitHit(true);
+    return c.map(([x, y]) => [x, y - o]);
+  };
+  // fare tekerleği çerçevenin üstündeyken: tasarım üst-orta noktasından büyür/küçülür (oran korunur)
+  useEffect(() => {
+    const el = svg.current;
+    if (!el || !fill || !corners || !nat) return;
+    const onWheel = (e: WheelEvent) => {
+      const b = el.getBoundingClientRect();
+      const p = { x: ((e.clientX - b.left) / b.width) * nat.w, y: ((e.clientY - b.top) / b.height) * nat.h };
+      if (!inPoly(p, corners)) return;
+      e.preventDefault();
+      const f = Math.exp(-Math.max(-300, Math.min(300, e.deltaY)) * (e.shiftKey ? 0.00025 : 0.001));
+      setCorners((c) => {
+        if (!c) return c;
+        const a = [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2];
+        const n = c.map(([x, y]) => [a[0] + (x - a[0]) * f, a[1] + (y - a[1]) * f]);
+        return f > 1 ? fitScale(n) : n;
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fill, corners, nat]);
+  const fitScaleRef = useRef(fitScale);
+  useEffect(() => {
+    fitScaleRef.current = fitScale;
+  });
+  useEffect(() => {
+    if (!occ || !nat) return;
+    const im = new Image();
+    im.onload = () => {
+      const w = Math.min(600, im.width), h = Math.round((im.height * w) / im.width);
+      const cv = document.createElement("canvas");
+      cv.width = w;
+      cv.height = h;
+      const g = cv.getContext("2d");
+      if (!g) return;
+      g.drawImage(im, 0, 0, w, h);
+      const a = g.getImageData(0, 0, w, h).data;
+      const b = new Int32Array(w);
+      for (let x = 0; x < w; x++) {
+        let y = h - 1;
+        while (y > 0 && a[(y * w + x) * 4 + 3] > 128) y--;
+        b[x] = y;
+      }
+      bottomRef.current = { w, h, b };
+      // kayıtlı çerçeve tişörtün altını geçiyorsa açılışta sığdır (ayarda gördüğün = baskı)
+      setCorners((c) => (c && fill ? fitScaleRef.current(c) : c));
+    };
+    im.src = occ;
+  }, [occ, nat, fill]);
   const occFirst = useRef(false);
   useEffect(() => {
     if (occFirst.current || !nat || !design || !corners) return;
@@ -594,6 +677,11 @@ export function AreaEditor(props: {
           )}
         </div>
         </div>
+        {limitHit && (
+          <p className="rounded-lg bg-[#fff6d6] px-3 py-1.5 text-xs text-[#9a6700]">
+            Tasarım tişörtün alt kenarına (katlanma yeri) geldi: daha aşağı büyümez ki kesilmesin. Daha büyük istersen yukarı taşı.
+          </p>
+        )}
         <p className="text-xs text-muted">
           <b>Turuncu çerçeve = baskı alanı.</b> Tasarım çerçevenin <b>içine sığdırılır</b>: oranı korunur, üstten ve ortadan hizalanır, hiç kesilmez.
           Tutunca çerçeve tasarımın kendisine oturur ve tasarım gibi davranır: hangi kenarı ya da köşeyi çekersen tasarım o yöne büyür/küçülür, karşı taraf yerinde kalır.
