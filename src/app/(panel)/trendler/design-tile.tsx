@@ -94,6 +94,8 @@ export function DesignTile({ d }: { d: DesignItem }) {
   const [pending, start] = useTransition();
   const [confirm, setConfirm] = useState(false);
   const [dark, setDark] = useState(false);
+  // büyük görünümde zemin: koyu tişört tasarımı gerçek hâliyle görünsün
+  const [bigBg, setBigBg] = useState<"koyu" | "siyah" | "acik" | "dama">("koyu");
   const [big, setBig] = useState(false);
   const [compare, setCompare] = useState(false);
   const [shirt, setShirt] = useState(SHIRTS[0].hex);
@@ -634,7 +636,26 @@ export function DesignTile({ d }: { d: DesignItem }) {
           <figure className={"flex h-full flex-col items-center justify-center gap-2 " + (d.refView ? "max-w-[48%]" : "max-w-full")}>
             {d.refView && <figcaption className="rounded bg-white/90 px-2 py-0.5 text-xs font-semibold">Oluşturulan tasarım</figcaption>}
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={d.view} alt={d.concept} className={"max-w-full rounded-lg " + (d.refView ? "max-h-[calc(100%-2rem)]" : "max-h-full")} style={checker} />
+            <img
+              src={d.view}
+              alt={d.concept}
+              className={"max-w-full rounded-lg " + (d.refView ? "max-h-[calc(100%-5rem)]" : "max-h-[calc(100%-3rem)]")}
+              style={bigBg === "dama" ? checker : { background: bigBg === "koyu" ? "#3a3b3d" : bigBg === "siyah" ? "#141518" : "#f4f1ea" }}
+            />
+            <div className="flex gap-1 rounded-lg bg-white/90 p-1 text-xs font-semibold" onClick={(e) => e.stopPropagation()}>
+              {(
+                [
+                  ["koyu", "Koyu gri"],
+                  ["siyah", "Siyah"],
+                  ["acik", "Krem"],
+                  ["dama", "Şeffaf"],
+                ] as const
+              ).map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setBigBg(k)} className={"cursor-pointer rounded px-2 py-1 " + (bigBg === k ? "bg-ink text-white" : "hover:bg-[#eef0f3]")}>
+                  {l}
+                </button>
+              ))}
+            </div>
           </figure>
         </div>
       )}
