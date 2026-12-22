@@ -204,7 +204,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
       <div className="relative aspect-[4/5] overflow-hidden rounded-md" style={dark ? { background: "#1b1e24" } : checker}>
         {d.status === "ok" && d.view ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={d.view} alt={d.concept} loading="lazy" onClick={() => (d.status === "ok" ? setOpen(true) : setBig(true))} className="h-full w-full cursor-pointer object-contain" />
+          <img src={d.view} alt={d.concept} loading="lazy" onClick={() => setBig(true)} title="Büyüt (referansla yan yana)" className="h-full w-full cursor-zoom-in object-contain" />
         ) : d.status === "pending" ? (
           <div className="flex h-full items-center justify-center text-sm text-muted">⏳ Üretiliyor…</div>
         ) : (
