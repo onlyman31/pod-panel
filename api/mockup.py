@@ -7,6 +7,7 @@ POST /api/mockup
 Cevap: image/jpeg (mockup), başlık X-Mockup-Report: json (düzeltmeler/uyarılar)
 """
 import io
+import numpy as np
 import json
 import os
 import sys
@@ -67,6 +68,25 @@ class handler(BaseHTTPRequestHandler):
             cfg = req.get("cfg") or {}
             design = Image.open(io.BytesIO(_fetch(str(req.get("design_url", ""))))).convert("RGBA")
             mock = Image.open(io.BytesIO(_fetch(str(req.get("template_url", "")))))
+            if req.get("occluder"):
+                # editör için: baskının ÜSTÜNDE kalan şeyler (kolye, saç, takı, tişört dışı) şeffaf PNG
+                ctxs = engine.prepare_all(mock, cfg)
+                W, H = mock.size
+                alpha = np.zeros((H, W), np.uint8)
+                for c in ctxs or []:
+                    if not isinstance(c, dict) or "fabric" not in c:
+                        continue
+                    bx0, by0, bx1, by1 = c["bbox"]
+                    a = np.clip((1.0 - c["fabric"]) * 255.0, 0, 255).astype(np.uint8)
+                    alpha[by0:by1, bx0:bx1] = np.maximum(alpha[by0:by1, bx0:bx1], a[: by1 - by0, : bx1 - bx0])
+                out = mock.convert("RGBA")
+                out.putalpha(Image.fromarray(alpha))
+                s = 1400.0 / max(W, H)
+                if s < 1:
+                    out = out.resize((int(W * s), int(H * s)), Image.LANCZOS)
+                buf = io.BytesIO()
+                out.save(buf, "PNG", compress_level=6)
+                return self._send(200, buf.getvalue(), "image/png")
             # Gerçek baskı renkleri: koyu tişörtte koyuyu çıkarma / kreme çevirme kuralları kapalı.
             # Baskı makinesi tasarımı kendi renkleriyle basar; mockup da öyle göstermeli.
             if req.get("true_color", True):

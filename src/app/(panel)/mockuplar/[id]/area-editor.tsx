@@ -382,7 +382,43 @@ export function AreaEditor(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [live?.u0, live?.v1, dimg?.url]);
 
+  // kolye, saç, takı gibi tasarımın ÜSTÜNDE kalan şeyler: motorun maskesiyle şeffaf katman
+  const [occ, setOcc] = useState<string | null>(null);
+  const occBusy = useRef(false);
+  const loadOcc = async () => {
+    if (occBusy.current || !design || !(fill && corners)) return;
+    occBusy.current = true;
+    try {
+      const res = await fetch("/api/mockups/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ templateId: props.id, designId: design, cfg: cfgNow(), color: props.color, occluder: true }),
+        signal: AbortSignal.timeout(90_000),
+      });
+      if ((res.headers.get("content-type") ?? "").startsWith("image/png")) {
+        const u = URL.createObjectURL(await res.blob());
+        setOcc((old) => {
+          if (old) URL.revokeObjectURL(old);
+          return u;
+        });
+      }
+    } catch {
+      // katman gelmezse editör yine çalışır
+    } finally {
+      occBusy.current = false;
+    }
+  };
+  const occFirst = useRef(false);
+  useEffect(() => {
+    if (occFirst.current || !nat || !design || !corners) return;
+    occFirst.current = true;
+    const id = setTimeout(() => void loadOcc(), 300);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nat, design, corners]);
+
   const runPreview = async () => {
+    void loadOcc();
     if (!ok) return setMsg("Önce baskı alanını çiz.");
     if (!design) return setMsg("Denemek için baskıya hazır bir tasarım lazım.");
     setBusy(true);
@@ -493,6 +529,9 @@ export function AreaEditor(props: {
                 />
                 </g>
                 </g>
+              )}
+              {fill && liveQuad && occ && nat && (
+                <image href={occ} x={0} y={0} width={nat.w} height={nat.h} preserveAspectRatio="none" pointerEvents="none" />
               )}
               {fill && corners && (
                 <g>

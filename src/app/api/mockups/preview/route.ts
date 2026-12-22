@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   const jwt = sess.session?.access_token;
   if (!jwt) return NextResponse.json({ ok: false, error: "Oturum bulunamadı, sayfayı yenile." }, { status: 401 });
 
-  const body = (await req.json().catch(() => null)) as { templateId?: string; designId?: string; cfg?: unknown; color?: string; cache?: boolean } | null;
+  const body = (await req.json().catch(() => null)) as { templateId?: string; designId?: string; cfg?: unknown; color?: string; cache?: boolean; occluder?: boolean } | null;
   const { data: t } = await supabase.from("mockup_templates").select("id, storage_path, color, cfg").eq("id", String(body?.templateId ?? "")).maybeSingle();
   if (!t) return NextResponse.json({ ok: false, error: "Şablon bulunamadı." });
   const { data: d } = await supabase
@@ -55,9 +55,12 @@ export async function POST(req: NextRequest) {
   const res = await fetch(`${req.nextUrl.origin}/api/mockup`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-    body: JSON.stringify({ design_url: ds, template_url: ts, cfg, quality: 85 }),
+    body: JSON.stringify({ design_url: ds, template_url: ts, cfg, quality: 85, occluder: !!body?.occluder }),
     signal: AbortSignal.timeout(110000),
   }).catch(() => null);
+  if (body?.occluder && res && res.ok && (res.headers.get("content-type") ?? "").startsWith("image/png")) {
+    return new NextResponse(Buffer.from(await res.arrayBuffer()), { headers: { "Content-Type": "image/png", "Cache-Control": "no-store" } });
+  }
   if (!res || !res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/jpeg")) {
     const e = res ? ((await res.json().catch(() => null)) as { error?: string } | null) : null;
     return NextResponse.json({ ok: false, error: e?.error ?? "Motor cevap vermedi, bir daha dene." });
