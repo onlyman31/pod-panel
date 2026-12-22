@@ -21,10 +21,12 @@ export async function POST(req: NextRequest) {
   if (!t) return NextResponse.json({ ok: false, error: "Şablon bulunamadı." });
   const { data: d } = await supabase
     .from("designs")
-    .select("id, print_path, print_status, prep_report")
+    .select("id, print_path, print_status, prep_report, storage_path, status")
     .eq("id", String(body?.designId ?? ""))
     .maybeSingle();
-  if (!d?.print_path || d.print_status === "none") return NextResponse.json({ ok: false, error: "Denemek için hazırlanmış bir tasarım seç." });
+  // saklanmamış (temizlenmemiş) tasarım: üretilen ham PNG ile önizleme
+  const raw = !d?.print_path || d.print_status === "none";
+  if (!d || (raw && !(d.status === "ok" && d.storage_path))) return NextResponse.json({ ok: false, error: "Denemek için hazırlanmış bir tasarım seç." });
 
   // "Mockup seç" penceresi: kayıtlı ayarla gerçek motor çıktısı; şablon ayarı değişmedikçe saklanan kopya kullanılır
   const baseCfg = (body?.cfg ?? t.cfg) as { areas?: Record<string, unknown>[] } | null;
@@ -32,7 +34,7 @@ export async function POST(req: NextRequest) {
   const placement = ["buyuk", "orta", "cep"].includes(String(body?.placement)) ? String(body?.placement) : ((d.prep_report as { placement?: string } | null)?.placement ?? "buyuk");
   const cfg = baseCfg ? structuredClone(baseCfg) : baseCfg;
   for (const a of cfg?.areas ?? []) a.placement = placement;
-  const cachePath = body?.cache ? `${uid}/prev/${d.id}/${t.id}-${createHash("sha1").update("v5" + JSON.stringify(cfg ?? {})).digest("hex").slice(0, 10)}.jpg` : null;
+  const cachePath = body?.cache ? `${uid}/prev/${d.id}/${t.id}-${raw ? "raw-" : ""}${createHash("sha1").update("v5" + JSON.stringify(cfg ?? {})).digest("hex").slice(0, 10)}.jpg` : null;
   if (cachePath) {
     const { data: hit } = await supabase.storage.from("mockups").download(cachePath);
     if (hit) return new NextResponse(Buffer.from(await hit.arrayBuffer()), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" } });
@@ -41,12 +43,12 @@ export async function POST(req: NextRequest) {
   // Koyu tişörtte krem yazılı sürüm, açıkta normal sürüm (mockup üretimindeki kuralın aynısı)
   const color = typeof body?.color === "string" ? body.color : (t.color as string);
   const darkSrc = (d.prep_report as { dark?: { path?: string } | null } | null)?.dark?.path;
-  const useDark = !!darkSrc && DARK_SHIRTS.includes(color);
-  const mockPath = `${uid}/${d.id}-mock${useDark ? "-dark" : ""}.png`;
+  const useDark = !raw && !!darkSrc && DARK_SHIRTS.includes(color);
+  const mockPath = `${uid}/${d.id}-mock${raw ? "raw" : useDark ? "-dark" : ""}.png`;
   let ds = (await supabase.storage.from("designs").createSignedUrl(mockPath, 600)).data?.signedUrl ?? null;
   if (ds && !(await fetch(ds, { method: "HEAD" }).then((r) => r.ok).catch(() => false))) ds = null;
   if (!ds) {
-    const { data: f } = await supabase.storage.from("designs").download(useDark ? darkSrc! : (d.print_path as string));
+    const { data: f } = await supabase.storage.from("designs").download(raw ? (d.storage_path as string) : useDark ? darkSrc! : (d.print_path as string));
     if (!f) return NextResponse.json({ ok: false, error: "Baskı dosyası okunamadı." });
     const small = await sharp(Buffer.from(await f.arrayBuffer())).resize(2100, 2400, { kernel: "lanczos3" }).png({ compressionLevel: 6 }).toBuffer();
     const up = await supabase.storage.from("designs").upload(mockPath, small, { contentType: "image/png", upsert: true });

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { setDesignPlacement } from "../actions";
+import { setDesignPlacement, setDesignSaved } from "../actions";
 
 const PLACES: { id: string; label: string; hint: string }[] = [
   { id: "buyuk", label: "Büyük", hint: "Ön yüzün tamamı" },
@@ -92,6 +92,8 @@ export function MockupPicker(props: {
   selected: string[] | null;
   placement?: string | null;
   made: { name: string; view: string | null }[];
+  /** saklanmamış tasarım: önce önizleme, beğenirse "Sakla ve üret" */
+  unsaved?: boolean;
   onClose: () => void;
   onStarted: () => void;
 }) {
@@ -188,7 +190,12 @@ export function MockupPicker(props: {
     setBusy(true);
     setErr("");
     const ordered = (tpls ?? []).filter((t) => sel.has(t.id)).map((t) => t.id);
-    const r = (await fetch("/api/designs/flow", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: props.id, mock: true, tpls: ordered }) })
+    if (props.unsaved) await setDesignSaved(props.id, true);
+    const r = (await fetch("/api/designs/flow", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(props.unsaved ? { id: props.id, prep: true, mock: true, seo: true, tpls: ordered } : { id: props.id, mock: true, tpls: ordered }),
+    })
       .then((x) => x.json())
       .catch(() => null)) as { ok?: boolean; error?: string } | null;
     setBusy(false);
@@ -271,7 +278,7 @@ export function MockupPicker(props: {
             Vazgeç
           </button>
           <button type="button" onClick={run} disabled={busy || !sel.size} className="h-9 cursor-pointer rounded-md bg-accent px-4 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50">
-            {busy ? "Başlatılıyor…" : `${sel.size} mockup üret`}
+            {busy ? "Başlatılıyor…" : props.unsaved ? `♡ Sakla ve ${sel.size} mockup üret` : `${sel.size} mockup üret`}
           </button>
         </div>
       </div>

@@ -270,9 +270,16 @@ export function DesignTile({ d }: { d: DesignItem }) {
       {d.status === "ok" && (
         <div className="flex items-center gap-1">
           {!d.saved ? (
-            <button type="button" disabled={pending} onClick={toggleSave} className="h-8 flex-1 cursor-pointer rounded-md bg-[#e8366b] text-xs font-semibold text-white hover:bg-[#cf2558]">
-              ♡ Sakla
-            </button>
+            <>
+              <button type="button" disabled={pending} onClick={toggleSave} className="h-8 flex-1 cursor-pointer rounded-md bg-[#e8366b] text-xs font-semibold text-white hover:bg-[#cf2558]">
+                ♡ Sakla
+              </button>
+              {d.hasTemplates && !d.darkOf && d.variant !== "light" && (
+                <button type="button" onClick={() => setPicker(true)} title="Saklamadan önce mockupta gör" className="h-8 cursor-pointer rounded-md border border-accent px-2 text-xs font-semibold text-accent hover:bg-[#fff6f1]">
+                  👁 Mockup
+                </button>
+              )}
+            </>
           ) : d.darkOf || d.variant === "light" ? (
             <span className="flex-1 text-[10px] text-muted">Ana tasarımın renk sürümü</span>
           ) : step ? (
@@ -312,6 +319,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
           selected={d.mockTpls}
           placement={d.placement}
           made={d.mockups}
+          unsaved={!d.saved}
           onClose={() => setPicker(false)}
           onStarted={() => {
             setPicker(false);
