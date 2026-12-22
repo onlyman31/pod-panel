@@ -534,6 +534,21 @@ export function AreaEditor(props: {
                 </defs>
               )}
               {fill && liveQuad && dimg && (
+                <g>
+                {/* tasarımın fotoğraf dışında kalan (katlanıp görünmeyecek) kısmı: soluk, boyu görülsün diye */}
+                <g clipPath="url(#frameClip)" opacity={0.28}>
+                <image
+                  href={dimg.url}
+                  x={0}
+                  y={0}
+                  width={dimg.w}
+                  height={dimg.h}
+                  preserveAspectRatio="none"
+                  opacity={1}
+                  pointerEvents="none"
+                  transform={`matrix(${(liveQuad[1][0] - liveQuad[0][0]) / dimg.w} ${(liveQuad[1][1] - liveQuad[0][1]) / dimg.w} ${(liveQuad[3][0] - liveQuad[0][0]) / dimg.h} ${(liveQuad[3][1] - liveQuad[0][1]) / dimg.h} ${liveQuad[0][0]} ${liveQuad[0][1]})`}
+                />
+                </g>
                 <g clipPath="url(#photoClip)">
                 <g clipPath="url(#frameClip)">
                 <image
@@ -547,6 +562,7 @@ export function AreaEditor(props: {
                   pointerEvents="none"
                   transform={`matrix(${(liveQuad[1][0] - liveQuad[0][0]) / dimg.w} ${(liveQuad[1][1] - liveQuad[0][1]) / dimg.w} ${(liveQuad[3][0] - liveQuad[0][0]) / dimg.h} ${(liveQuad[3][1] - liveQuad[0][1]) / dimg.h} ${liveQuad[0][0]} ${liveQuad[0][1]})`}
                 />
+                </g>
                 </g>
                 </g>
               )}
