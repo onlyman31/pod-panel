@@ -12,7 +12,8 @@ export function OutlineBox({ id, view }: { id: string; view: string | null }) {
   const [applied, setApplied] = useState(false);
   const [prev, setPrev] = useState<string | null>(null);
   const [cur, setCur] = useState<string | null>(null);
-  const [thick, setThick] = useState("orta");
+  const [thick, setThick] = useState("yok");
+  const [text, setText] = useState("yok");
 
   const call = async (action: string, extra: Record<string, unknown> = {}) => {
     setErr("");
@@ -35,9 +36,12 @@ export function OutlineBox({ id, view }: { id: string; view: string | null }) {
     }
   };
 
-  const make = async (t: string) => {
+  const make = async (t: string, x: string) => {
     setThick(t);
-    const r = await call("make", { thick: t });
+    setText(x);
+    setPrev(null);
+    if (t === "yok" && x === "yok") return;
+    const r = await call("make", { thick: t, text: x });
     if (r) setPrev(r.view);
   };
 
@@ -64,31 +68,34 @@ export function OutlineBox({ id, view }: { id: string; view: string | null }) {
   return (
     <div className="flex flex-col gap-1.5 rounded-md border border-line bg-[#fafbfc] p-1.5">
       <button type="button" onClick={toggle} className="flex cursor-pointer items-center justify-between text-left text-[11px] font-semibold">
-        <span>🖊 Koyu tişört kontürü {applied && <span className="ml-1 rounded bg-[#e6f4ea] px-1 text-[10px] text-[#1e7a3c]">✓ Uygulandı</span>}</span>
+        <span>🖊 Koyu tişört: kontür ve yazı rengi {applied && <span className="ml-1 rounded bg-[#e6f4ea] px-1 text-[10px] text-[#1e7a3c]">✓ Uygulandı</span>}</span>
         <span className="text-muted">{open ? "▴" : "▾"}</span>
       </button>
       {open && (
         <>
           <p className="text-[10px] leading-snug text-muted">
-            Koyu parçaların etrafına ince krem çizgi ekler; renkler değişmez. Sadece Pepper, Espresso, Black gibi koyu tişört mockuplarında kullanılır, açık tişört aynı kalır.
+            Sadece Pepper, Espresso, Black gibi koyu tişört mockuplarında kullanılır; açık tişört aynı kalır. Kontür koyu parçaların etrafına ince krem çizgi ekler, yazı rengi koyu yazıları açık renge çevirir. Figürlerin renkleri değişmez.
           </p>
-          <div className="flex items-center gap-1">
-            {[
-              ["ince", "İnce"],
-              ["orta", "Orta"],
-              ["kalin", "Kalın"],
-            ].map(([k, t]) => (
-              <button
-                key={k}
-                type="button"
-                disabled={!!busy}
-                onClick={() => make(k)}
-                className={"h-7 flex-1 cursor-pointer rounded-md border text-[11px] font-semibold disabled:opacity-50 " + (prev && thick === k ? "border-ink bg-ink text-white" : "border-line-strong hover:border-ink")}
-              >
-                {busy === "make" && thick === k ? "Çiziliyor…" : t}
-              </button>
-            ))}
-          </div>
+          {[
+            { label: "Kontür", val: thick, opts: [["yok", "Yok"], ["ince", "İnce"], ["orta", "Orta"], ["kalin", "Kalın"]], pick: (k: string) => make(k, text) },
+            { label: "Yazı", val: text, opts: [["yok", "Aynı"], ["krem", "Krem"], ["beyaz", "Beyaz"]], pick: (k: string) => make(thick, k) },
+          ].map((row) => (
+            <div key={row.label} className="flex items-center gap-1">
+              <span className="w-12 shrink-0 text-[10px] font-semibold text-muted">{row.label}</span>
+              {row.opts.map(([k, t]) => (
+                <button
+                  key={k}
+                  type="button"
+                  disabled={!!busy}
+                  onClick={() => row.pick(k)}
+                  className={"h-7 flex-1 cursor-pointer rounded-md border text-[11px] font-semibold disabled:opacity-50 " + (row.val === k ? "border-ink bg-ink text-white" : "border-line-strong hover:border-ink")}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          ))}
+          {busy === "make" && <p className="text-[10px] text-muted">Çiziliyor…</p>}
           {(prev || cur) && (
             <div className="grid grid-cols-2 gap-1">
               <figure className="flex flex-col gap-0.5">
@@ -103,7 +110,7 @@ export function OutlineBox({ id, view }: { id: string; view: string | null }) {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={(prev ?? cur)!} alt="" className="h-full w-full object-contain" />
                 </a>
-                <figcaption className="text-center text-[10px] text-muted">{prev ? "Kontürlü (önizleme)" : "Kontürlü (uygulanan)"}</figcaption>
+                <figcaption className="text-center text-[10px] text-muted">{prev ? "Koyu tişört sürümü (önizleme)" : "Koyu tişört sürümü (uygulanan)"}</figcaption>
               </figure>
             </div>
           )}
@@ -114,7 +121,7 @@ export function OutlineBox({ id, view }: { id: string; view: string | null }) {
           )}
           {applied && !prev && (
             <button type="button" disabled={!!busy} onClick={remove} className="h-7 cursor-pointer rounded-md border border-line-strong text-[11px] hover:border-warn disabled:opacity-50">
-              {busy === "remove" ? "Kaldırılıyor…" : "Kontürü kaldır"}
+              {busy === "remove" ? "Kaldırılıyor…" : "Kaldır (eski haline dön)"}
             </button>
           )}
           {applied && <p className="text-[10px] text-muted">Mevcut koyu tişört mockupları için &quot;Mockupları yeniden üret&quot;e bas.</p>}

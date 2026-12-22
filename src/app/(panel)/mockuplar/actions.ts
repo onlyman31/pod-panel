@@ -258,7 +258,7 @@ export async function approveTemplate(id: string, approved: boolean): Promise<{ 
 /** Onay ekranı hızlı görünümü için tasarımın küçük kopyaları (açık + koyu) */
 export async function quickDesignUrls(designId: string): Promise<{ light: string | null; dark: string | null }> {
   const { supabase, uid } = await sb();
-  const paths = [`${uid}/${designId}-mock-s.png`, `${uid}/${designId}-mock-dark-s.png`, `${uid}/${designId}-mockraw-s.png`];
+  const paths = [`${uid}/${designId}-mock-s.png`, `${uid}/${designId}-mock-dark-s.png`, `${uid}/${designId}-mockraw2-s.png`];
   const { data } = await supabase.storage.from("designs").createSignedUrls(paths, 3600);
   const ok = async (u?: string | null) => (u && (await fetch(u, { method: "HEAD" }).then((r) => r.ok).catch(() => false)) ? u : null);
   // saklanmamış tasarım: ham kopya

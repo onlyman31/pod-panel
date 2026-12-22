@@ -48,7 +48,7 @@ def _fetch(url: str) -> bytes:
 OUTLINE_RGB = (238, 230, 214)   # krem: saf beyaz degil, baskida yumusak durur
 
 
-def _outline_layer(design: Image.Image, width_frac: float) -> Image.Image:
+def _outline_layer(design: Image.Image, width_frac: float, skip=None) -> Image.Image:
     """Tasarimin KOYU parcalarinin disina ince, yumusak kenarli krem kontur katmani.
     Agir isler yarim cozunurlukte; sonuc tam boya buyutulur (kenar puruzsuz)."""
     from scipy import ndimage
@@ -59,6 +59,8 @@ def _outline_layer(design: Image.Image, width_frac: float) -> Image.Image:
     a = arr[..., 3]
     lum = arr[..., 0] * 0.2126 + arr[..., 1] * 0.7152 + arr[..., 2] * 0.0722
     dark = (a > 0.45) & (lum < 0.30)
+    if skip is not None:
+        dark &= ~skip   # acik renge cevrilen yazilar kontur almaz
     # kumlanma/lekeler kontur almasin: cok kucuk koyu parcalar atilir
     lab, n = ndimage.label(dark)
     if n:
@@ -80,6 +82,68 @@ def _outline_layer(design: Image.Image, width_frac: float) -> Image.Image:
     lay = Image.new("RGBA", (W, H), OUTLINE_RGB + (0,))
     lay.putalpha(al)
     return lay
+
+
+TEXT_RGB = {"krem": (236, 226, 204), "beyaz": (246, 244, 238)}
+
+
+def _text_layer(design: Image.Image, rgb):
+    """Koyu tisortte kaybolan KOYU YAZILAR: tek basina duran, kucuk (harf boyu), acik dolguya degmeyen
+    koyu parcalar acik renge cevrilir (dokusu korunur). Figurler, gozler, cizgiler degismez.
+    Doner: (tam boy renk katmani [atop ile bindirilir], yarim cozunurlukte secim maskesi)."""
+    from scipy import ndimage
+    W, H = design.size
+    f = max(1, int(np.ceil(max(W, H) / 2000.0)))
+    sm = design.resize((max(1, W // f), max(1, H // f)), Image.LANCZOS) if f > 1 else design
+    arr = np.asarray(sm).astype(np.float32) / 255.0
+    a = arr[..., 3]
+    lum = arr[..., 0] * 0.2126 + arr[..., 1] * 0.7152 + arr[..., 2] * 0.0722
+    solid = a > 0.45
+    dark = solid & (lum < 0.36)
+    lightfill = solid & ~dark
+    ys, xs = np.nonzero(solid)
+    if not len(ys):
+        return None, None
+    ch = float(ys.max() - ys.min() + 1)
+    lab, n = ndimage.label(dark, structure=np.ones((3, 3)))
+    if not n:
+        return None, None
+    objs = ndimage.find_objects(lab)
+    sel = np.zeros(n + 1, bool)
+    minpx = (max(sm.size) * 0.002) ** 2
+    for i, sl in enumerate(objs, 1):
+        if sl is None:
+            continue
+        hgt = sl[0].stop - sl[0].start
+        comp = lab[sl] == i
+        area = int(comp.sum())
+        if area < minpx or hgt > ch * 0.16:
+            continue
+        # cevresindeki 2 px bant: acik renkli dolguya degiyorsa (goz, kontur cizgisi) yazi degildir
+        y0, y1 = max(0, sl[0].start - 3), min(lab.shape[0], sl[0].stop + 3)
+        x0, x1 = max(0, sl[1].start - 3), min(lab.shape[1], sl[1].stop + 3)
+        cm = lab[y0:y1, x0:x1] == i
+        ring = ndimage.binary_dilation(cm, iterations=2) & ~cm
+        rn = int(ring.sum())
+        if rn and float((lightfill[y0:y1, x0:x1] & ring).sum()) / rn < 0.25:
+            sel[i] = True
+    if not sel.any():
+        return None, None
+    mask = sel[lab]
+    # kenar yumusakligi: secime 1 px kenar payi (harf kenarindaki yari saydam pikseller de donsun)
+    soft = ndimage.gaussian_filter(ndimage.binary_dilation(mask, iterations=1).astype(np.float32), 0.7)
+    al = Image.fromarray(np.clip(soft * 255, 0, 255).astype(np.uint8))
+    if f > 1:
+        al = al.resize((W, H), Image.BICUBIC)
+    # doku korunur: orijinal koyulugun hafif farki acik renkte de gorunur
+    full = np.asarray(design).astype(np.float32) / 255.0
+    fl = full[..., 0] * 0.2126 + full[..., 1] * 0.7152 + full[..., 2] * 0.0722
+    shade = 0.88 + 0.12 * np.clip(fl / 0.36, 0, 1)
+    col = (np.array(rgb, np.float32)[None, None, :] * shade[..., None])
+    col[np.asarray(al) == 0] = rgb   # bos yerler tek renk: dosya kucuk kalir
+    lay = Image.fromarray(np.clip(col, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
+    lay.putalpha(al)
+    return lay, mask
 
 
 class handler(BaseHTTPRequestHandler):
@@ -105,10 +169,20 @@ class handler(BaseHTTPRequestHandler):
             if req.get("outline"):
                 # koyu tisort konturu: sadece kontur katmani doner (krem renk + seffaflik); tasarimin kendisine dokunulmaz
                 design = Image.open(io.BytesIO(_fetch(str(req.get("design_url", ""))))).convert("RGBA")
-                lay = _outline_layer(design, float(req.get("width") or 0.005))
-                buf = io.BytesIO()
-                lay.save(buf, "PNG", compress_level=6)
-                return self._send(200, buf.getvalue(), "image/png")
+                import base64
+                txt = req.get("text")
+                tl, tmask = (None, None)
+                if txt:
+                    tl, tmask = _text_layer(design, TEXT_RGB.get(str(txt), TEXT_RGB["krem"]))
+                w = float(req.get("width") or 0)
+                lay = _outline_layer(design, w, tmask) if w > 0 else None
+                out = {"ok": True}
+                for k, im in (("outline", lay), ("text", tl)):
+                    if im is not None:
+                        b = io.BytesIO()
+                        im.save(b, "PNG", compress_level=6)
+                        out[k] = base64.b64encode(b.getvalue()).decode("ascii")
+                return self._send(200, json.dumps(out).encode("utf-8"))
             cfg = req.get("cfg") or {}
             design = Image.open(io.BytesIO(_fetch(str(req.get("design_url", ""))))).convert("RGBA")
             mock = Image.open(io.BytesIO(_fetch(str(req.get("template_url", "")))))

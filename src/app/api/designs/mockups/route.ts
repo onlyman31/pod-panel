@@ -87,7 +87,7 @@ export async function POST(req: NextRequest) {
     } catch {
       wide = false;
     }
-    const small = await sharp(buf).resize(2100, 2400, { kernel: "lanczos3" }).png({ compressionLevel: 6 }).toBuffer();
+    const small = await sharp(buf).resize(2100, 2400, { kernel: "lanczos3", fit: "inside" }).png({ compressionLevel: 6 }).toBuffer();
     const up = await supabase.storage.from("designs").upload(mockPath, small, { contentType: "image/png", upsert: true });
     if (up.error) return NextResponse.json({ ok: false, error: "Tasarım hazırlanamadı." });
   }
@@ -129,7 +129,7 @@ export async function POST(req: NextRequest) {
   }
   if (darkBuf) {
     {
-      const small2 = await sharp(darkBuf).resize(2100, 2400, { kernel: "lanczos3" }).png({ compressionLevel: 6 }).toBuffer();
+      const small2 = await sharp(darkBuf).resize(2100, 2400, { kernel: "lanczos3", fit: "inside" }).png({ compressionLevel: 6 }).toBuffer();
       const p2 = `${uid}/${d.id}-mock-dark.png`;
       const up2 = await supabase.storage.from("designs").upload(p2, small2, { contentType: "image/png", upsert: true });
       if (!up2.error) darkUrl = (await supabase.storage.from("designs").createSignedUrl(p2, 900)).data?.signedUrl ?? null;
@@ -166,7 +166,7 @@ export async function POST(req: NextRequest) {
       }
     }
     if (lightBuf) {
-      const small3 = await sharp(lightBuf).resize(2100, 2400, { kernel: "lanczos3" }).png({ compressionLevel: 6 }).toBuffer();
+      const small3 = await sharp(lightBuf).resize(2100, 2400, { kernel: "lanczos3", fit: "inside" }).png({ compressionLevel: 6 }).toBuffer();
       const p3 = `${uid}/${d.id}-mock-light.png`;
       const up3 = await supabase.storage.from("designs").upload(p3, small3, { contentType: "image/png", upsert: true });
       if (!up3.error) lightUrl = (await supabase.storage.from("designs").createSignedUrl(p3, 900)).data?.signedUrl ?? null;

@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
   const { data: u } = await supabase.auth.getUser();
   if (!u.user) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
   const uid = u.user.id;
-  const body = (await req.json().catch(() => null)) as { id?: string; action?: string; thick?: string } | null;
+  const body = (await req.json().catch(() => null)) as { id?: string; action?: string; thick?: string; text?: string } | null;
   const { data: d } = await supabase
     .from("designs")
     .select("id, storage_path, clean_path, print_path, print_status, prep_report")
@@ -48,18 +48,26 @@ export async function POST(req: NextRequest) {
     const { data: f } = await supabase.storage.from("designs").download(src);
     const srcUrl = await sign(src);
     if (!f || !srcUrl) return NextResponse.json({ ok: false, error: "Tasarım dosyası okunamadı." });
-    const width = (WIDTH[rep.placement ?? "buyuk"] ?? WIDTH.buyuk) * (THICK[String(body?.thick)] ?? 1);
+    const thick = String(body?.thick ?? "orta");
+    const text = ["krem", "beyaz"].includes(String(body?.text)) ? String(body?.text) : null;
+    const width = THICK[thick] ? (WIDTH[rep.placement ?? "buyuk"] ?? WIDTH.buyuk) * THICK[thick] : 0;
+    if (!width && !text) return NextResponse.json({ ok: false, error: "Kontür ya da yazı rengi seç." });
     const res = await fetch(`${req.nextUrl.origin}/api/mockup`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-      body: JSON.stringify({ outline: true, design_url: srcUrl, width }),
+      body: JSON.stringify({ outline: true, design_url: srcUrl, width, text }),
       signal: AbortSignal.timeout(110000),
     }).catch(() => null);
-    if (!res || !res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/png"))
-      return NextResponse.json({ ok: false, error: "Kontür çizilemedi, bir daha dene." });
-    const layer = Buffer.from(await res.arrayBuffer());
-    // kontur ALTTA, tasarım ÜSTTE: tasarımın tek pikseli değişmez
-    const out = await sharp(layer).composite([{ input: Buffer.from(await f.arrayBuffer()) }]).png({ compressionLevel: 6 }).toBuffer();
+    const j = res && res.ok ? ((await res.json().catch(() => null)) as { ok?: boolean; outline?: string; text?: string } | null) : null;
+    if (!j?.ok) return NextResponse.json({ ok: false, error: "Çizilemedi, bir daha dene." });
+    if (text && !j.text && !j.outline) return NextResponse.json({ ok: false, error: "Bu tasarımda koyu yazı bulunamadı." });
+    // 1) koyu yazılar açık renge (sadece yazı pikselleri; alfa aynı kalır)
+    let img = Buffer.from(await f.arrayBuffer());
+    if (j.text) img = await sharp(img).composite([{ input: Buffer.from(j.text, "base64"), blend: "atop" }]).png().toBuffer();
+    // 2) kontur ALTTA, tasarım ÜSTTE: tasarımın kendi pikselleri değişmez
+    const out = j.outline
+      ? await sharp(Buffer.from(j.outline, "base64")).composite([{ input: img }]).png({ compressionLevel: 6 }).toBuffer()
+      : await sharp(img).png({ compressionLevel: 6 }).toBuffer();
     const small = await sharp(out).resize(1000, 1000, { fit: "inside", kernel: "lanczos3" }).png().toBuffer();
     const a = await supabase.storage.from("designs").upload(`${base}-new.png`, out, { contentType: "image/png", upsert: true });
     const b = await supabase.storage.from("designs").upload(`${base}-new-s.png`, small, { contentType: "image/png", upsert: true });
