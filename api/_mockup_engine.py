@@ -89,7 +89,7 @@ def rotate_points(pts, angle_deg, pivot):
 # minimalist: gogus ortasi, yakadan biraz asagi; cep: giyenin sol gogsu (fotografta sag ust)
 PLACEMENTS = {
     "orta": (0.18, 0.82, 0.045, 0.685),
-    "cep": (0.73, 0.95, 0.045, 0.265),
+    "cep": (0.82, 1.04, 0.045, 0.265),
 }
 
 
