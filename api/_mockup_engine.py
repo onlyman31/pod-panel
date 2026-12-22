@@ -460,7 +460,21 @@ def _color_shirt_mask(reg, fabc, seed, tol=32.0):
         for f in refs:
             dd = np.sqrt(((cc - (f - f.mean())) ** 2).sum(axis=2)) * 3.0 + np.abs(cl - float(f.mean())) * 0.5
             d = dd if d is None else np.minimum(d, dd)
-        ok = ndimage.binary_opening(d < tol, iterations=2)
+        ok = d < tol
+        # isik/golge ile koyulasan ya da doygunlasan kumas (fotografin alt kismi) da tisorttur:
+        # renk TONU (hue) ayni, yeterince renkli ve cok karanlik degilse kabul
+        ref = np.asarray(fabc, np.float32)
+        rc = ref - ref.mean()
+        rch = float(np.sqrt((rc ** 2).sum()))
+        if rch > 18:  # renkli tisort (beyaz/gri/siyahta ton guvenilmez)
+            def _hue(a):
+                rr, gg, bb = a[..., 0], a[..., 1], a[..., 2]
+                return np.degrees(np.arctan2(np.sqrt(3.0) * (gg - bb), 2 * rr - gg - bb))
+            hr = float(_hue(ref[None, None, :])[0, 0])
+            dh = np.abs((_hue(r) - hr + 180.0) % 360.0 - 180.0)
+            chroma = np.sqrt((cc ** 2).sum(axis=2))
+            ok = ok | ((dh < 16.0) & (chroma > rch * 0.45) & (cl > 35))
+        ok = ndimage.binary_opening(ok, iterations=2)
         lab, n = ndimage.label(ok)
         if n == 0:
             return None
