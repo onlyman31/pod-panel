@@ -379,7 +379,7 @@ export function ApproveGrid({ items, designs, single }: { items: ApproveItem[]; 
     };
   }, [design]);
   const done = list.filter((x) => x.approved).length;
-  if (!designs.length) return <p className="text-sm text-muted">Önce baskıya hazırlanmış bir tişört tasarımı lazım (deneme için).</p>;
+  if (!designs.length) return <p className="text-sm text-muted">Deneme için en az bir tişört tasarımı lazım (Tasarım Stüdyosu’ndan üret).</p>;
   return (
     <div className="flex flex-col gap-3">
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white p-3">

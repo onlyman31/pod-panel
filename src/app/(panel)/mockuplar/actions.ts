@@ -258,10 +258,12 @@ export async function approveTemplate(id: string, approved: boolean): Promise<{ 
 /** Onay ekranı hızlı görünümü için tasarımın küçük kopyaları (açık + koyu) */
 export async function quickDesignUrls(designId: string): Promise<{ light: string | null; dark: string | null }> {
   const { supabase, uid } = await sb();
-  const paths = [`${uid}/${designId}-mock-s.png`, `${uid}/${designId}-mock-dark-s.png`];
+  const paths = [`${uid}/${designId}-mock-s.png`, `${uid}/${designId}-mock-dark-s.png`, `${uid}/${designId}-mockraw-s.png`];
   const { data } = await supabase.storage.from("designs").createSignedUrls(paths, 3600);
   const ok = async (u?: string | null) => (u && (await fetch(u, { method: "HEAD" }).then((r) => r.ok).catch(() => false)) ? u : null);
-  return { light: await ok(data?.[0]?.signedUrl), dark: await ok(data?.[1]?.signedUrl) };
+  // saklanmamış tasarım: ham kopya
+  const light = (await ok(data?.[0]?.signedUrl)) ?? (await ok(data?.[2]?.signedUrl));
+  return { light, dark: await ok(data?.[1]?.signedUrl) };
 }
 
 /** Onay ekranı: ekranda ayarlanan çerçeveyi kaydet ve onayla (tek seferde) */

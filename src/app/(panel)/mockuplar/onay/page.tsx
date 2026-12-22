@@ -15,8 +15,10 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
     .order("name");
   const { data: ds } = await supabase
     .from("designs")
-    .select("id, concept")
-    .eq("print_status", "ready")
+    .select("id, concept, print_status")
+    .eq("status", "ok")
+    .not("storage_path", "is", null)
+    .is("dark_of", null)
     .eq("product_type", "tshirt")
     .order("created_at", { ascending: false })
     .limit(15);
