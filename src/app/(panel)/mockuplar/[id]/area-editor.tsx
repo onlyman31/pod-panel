@@ -426,9 +426,11 @@ export function AreaEditor(props: {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <section className="flex flex-col gap-3 rounded-xl border border-line bg-white p-4">
+        {/* dış kutu: fotoğrafın dışına taşan tutamaçlar bu boşlukta görünür, düğmelerin üstüne binmez */}
+        <div className="overflow-hidden rounded-lg bg-[#e9ebef] p-[6%]">
         <div
-          className="relative mx-auto w-full select-none rounded-lg bg-[#f2f3f5]"
-          style={nat ? { maxWidth: `calc((100vh - 230px) * ${(nat.w / nat.h).toFixed(4)})` } : undefined}
+          className="relative mx-auto w-full select-none bg-[#f2f3f5]"
+          style={nat ? { maxWidth: `calc((100vh - 300px) * ${(nat.w / nat.h).toFixed(4)})` } : undefined}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={props.src} alt="şablon" className="block w-full" draggable={false} onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
@@ -447,9 +449,13 @@ export function AreaEditor(props: {
                   <clipPath id="frameClip" clipPathUnits="userSpaceOnUse">
                     <polygon points={corners.map((q) => q.join(",")).join(" ")} />
                   </clipPath>
+                  <clipPath id="photoClip" clipPathUnits="userSpaceOnUse">
+                    <rect x={0} y={0} width={nat.w} height={nat.h} />
+                  </clipPath>
                 </defs>
               )}
               {fill && liveQuad && dimg && (
+                <g clipPath="url(#photoClip)">
                 <g clipPath="url(#frameClip)">
                 <image
                   href={dimg.url}
@@ -462,6 +468,7 @@ export function AreaEditor(props: {
                   pointerEvents="none"
                   transform={`matrix(${(liveQuad[1][0] - liveQuad[0][0]) / dimg.w} ${(liveQuad[1][1] - liveQuad[0][1]) / dimg.w} ${(liveQuad[3][0] - liveQuad[0][0]) / dimg.h} ${(liveQuad[3][1] - liveQuad[0][1]) / dimg.h} ${liveQuad[0][0]} ${liveQuad[0][1]})`}
                 />
+                </g>
                 </g>
               )}
               {fill && corners && (
@@ -523,6 +530,7 @@ export function AreaEditor(props: {
               )}
             </svg>
           )}
+        </div>
         </div>
         <p className="text-xs text-muted">
           <b>Turuncu çerçeve = baskı alanı.</b> Tasarım çerçevenin <b>içine sığdırılır</b>: oranı korunur, üstten ve ortadan hizalanır, hiç kesilmez.
