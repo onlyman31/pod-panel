@@ -40,9 +40,10 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
     size: ((r.cfg as { size?: number[] } | null)?.size ?? null) as number[] | null,
     corners: ((r.cfg as { areas?: { corners?: number[][] }[] } | null)?.areas?.[0]?.corners ?? null) as number[][] | null,
     placeCorners: ((r.cfg as { areas?: { place_corners?: Record<string, number[][]> }[] } | null)?.areas?.[0]?.place_corners ?? {}) as Record<string, number[][]>,
-    areas: (((r.cfg as { areas?: { corners?: number[][]; place_corners?: Record<string, number[][]> }[] } | null)?.areas ?? []) as { corners?: number[][]; place_corners?: Record<string, number[][]> }[]).map((a) => ({
+    areas: (((r.cfg as { areas?: unknown[] } | null)?.areas ?? []) as { corners?: number[][]; place_corners?: Record<string, number[][]>; stretch?: boolean; place_stretch?: Record<string, boolean> }[]).map((a) => ({
       corners: a.corners ?? null,
       placeCorners: a.place_corners ?? {},
+      stretch: { buyuk: !!a.stretch, orta: !!a.place_stretch?.orta, cep: !!a.place_stretch?.cep },
     })),
     approvedPlaces: ((r.cfg as { approved_places?: Record<string, boolean> } | null)?.approved_places ?? {}) as Record<string, boolean>,
   }));

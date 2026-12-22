@@ -14,7 +14,7 @@ export type ApproveItem = {
   corners: number[][] | null;
   placeCorners: Record<string, number[][]>;
   /** tüm baskı alanları (ikili / önlü-arkalı mockuplarda birden fazla) */
-  areas: { corners: number[][] | null; placeCorners: Record<string, number[][]> }[];
+  areas: { corners: number[][] | null; placeCorners: Record<string, number[][]>; stretch?: Record<string, boolean> }[];
   approvedPlaces: Record<string, boolean>;
 };
 // motorla aynı: minimalist / cep alanı, ayrı çizilmemişse büyük çerçeveden türetilir
@@ -32,7 +32,7 @@ const mapOf = (a: { corners: number[][] | null; placeCorners: Record<string, num
 const DARK = ["Black", "Pepper", "Graphite", "Navy", "Espresso", "Blue Spruce", "Moss", "Midnight", "Hemp", "Grey", "Brown", "Crimson"];
 
 /** Anında görünüm: şablon fotoğrafı + tasarım çerçevenin içine düz yerleştirilmiş (gerçek önizleme gelene kadar) */
-function Quick({ it, quads, ds, place, active, occ }: { it: ApproveItem; quads: number[][][]; ds: { light: string | null; dark: string | null }; place?: string; active?: number; occ?: string | null }) {
+function Quick({ it, quads, ds, place, active, occ, stretch }: { it: ApproveItem; quads: number[][][]; ds: { light: string | null; dark: string | null }; place?: string; active?: number; occ?: string | null; stretch?: boolean[] }) {
   if (!it.thumb || !it.size) return null;
   const [W, H] = it.size;
   const k = Math.min(1, 1100 / Math.max(W, H));
@@ -44,14 +44,14 @@ function Quick({ it, quads, ds, place, active, occ }: { it: ApproveItem; quads: 
     <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
       <image href={it.thumb} x={0} y={0} width={w} height={h} />
       {quads.map((q, i) => (
-        <QuickOne key={i} q={q} k={k} src={src} place={place} mark={quads.length > 1 && i === active} />
+        <QuickOne key={i} q={q} k={k} src={src} place={place} mark={quads.length > 1 && i === active} stretch={!!stretch?.[i]} />
       ))}
       {/* kolye, saç, takı: tasarımın ÜSTÜNDE kalır (gerçek önizlemedeki gibi) */}
       {occ && <image href={occ} x={0} y={0} width={w} height={h} preserveAspectRatio="none" />}
     </svg>
   );
 }
-function QuickOne({ q, k, src, place, mark }: { q: number[][]; k: number; src: string; place?: string; mark?: boolean }) {
+function QuickOne({ q, k, src, place, mark, stretch }: { q: number[][]; k: number; src: string; place?: string; mark?: boolean; stretch?: boolean }) {
   const c = q.map(([x, y]) => [x * k, y * k]);
   const ux = c[1][0] - c[0][0], uy = c[1][1] - c[0][1];
   const vx = c[3][0] - c[0][0], vy = c[3][1] - c[0][1];
@@ -61,11 +61,12 @@ function QuickOne({ q, k, src, place, mark }: { q: number[][]; k: number; src: s
   const da = place === "orta" ? 3 : place === "cep" ? 1 : 1050 / 1200;
   let dw = fw, dh = fw / da;
   if (dh > fh) (dh = fh), (dw = fh * da);
+  if (stretch) (dw = fw), (dh = fh);
   const ox = (fw - dw) / 2;
   const m = `matrix(${ux / fw},${uy / fw},${vx / fh},${vy / fh},${c[0][0]},${c[0][1]})`;
   return (
     <g transform={m}>
-      <image href={src} x={ox} y={0} width={dw} height={dh} />
+      <image href={src} x={ox} y={0} width={dw} height={dh} preserveAspectRatio={stretch ? "none" : "xMidYMid meet"} />
       {mark && <rect x={0} y={0} width={fw} height={fh} fill="none" stroke="#3fb27f" strokeWidth={3} strokeDasharray="10 6" />}
     </g>
   );
@@ -108,6 +109,9 @@ function Card({
   // her baskı alanı (Alan 1, 2…) ve her yerleşimin kendi çerçevesi
   const [amap, setAmap] = useState<AreaMap[]>(() => (it.areas.length ? it.areas : [{ corners: it.corners, placeCorners: it.placeCorners }]).map(mapOf));
   const [ai, setAi] = useState(0);
+  // Genişlet kullanılan alan: tasarım alana esnetilerek yerleşir
+  const [smap, setSmap] = useState<Record<string, boolean>[]>(() => (it.areas.length ? it.areas : [{ stretch: {} }]).map((a) => ({ ...((a as { stretch?: Record<string, boolean> }).stretch ?? {}) })));
+  const stretchNow = !!smap[ai]?.[place];
   const corners = amap[ai]?.[place] ?? null;
   const setCorners = (n: number[][]) => setAmap((l) => l.map((m, i) => (i === ai ? { ...m, [place]: n } : m)));
   const quads = amap.map((m) => m[place]).filter((q): q is number[][] => !!q && q.length === 4);
@@ -181,9 +185,14 @@ function Card({
       op === "gen_sol" ? ext([0, 3], -ux * 0.03, -uy * 0.03) :
       op === "gen_ust" ? ext([0, 1], -vx * 0.03, -vy * 0.03) :
       op === "gen_alt" ? ext([2, 3], vx * 0.03, vy * 0.03) :
+      op === "dar_sag" ? ext([1, 2], -ux * 0.03, -uy * 0.03) :
+      op === "dar_sol" ? ext([0, 3], ux * 0.03, uy * 0.03) :
+      op === "dar_ust" ? ext([0, 1], vx * 0.03, vy * 0.03) :
+      op === "dar_alt" ? ext([2, 3], -vx * 0.03, -vy * 0.03) :
       op === "sol_don" ? rot(-1) : op === "sag_don" ? rot(1) :
       op === "buyut" ? sc(1.04) : op === "kucult" ? sc(1 / 1.04) : op === "yukari" ? mv(-vx * 0.02, -vy * 0.02) : op === "asagi" ? mv(vx * 0.02, vy * 0.02) : op === "sola" ? mv(-ux * 0.02, -uy * 0.02) : mv(ux * 0.02, uy * 0.02);
     setCorners(n);
+    if (op.startsWith("gen_") || op.startsWith("dar_")) setSmap((l) => { const c2 = [...l]; while (c2.length <= ai) c2.push({}); c2[ai] = { ...c2[ai], [place]: true }; return c2; });
     setQuick(true);
     loadOcc();
     if (place === "buyuk" && it.approved) onApproved(it.id, false);
@@ -192,7 +201,7 @@ function Card({
   const view = (cls: string) =>
     showQuick ? (
       <div className={"relative " + cls}>
-        <Quick it={it} quads={quads} ds={ds} place={place} active={ai} occ={occ} />
+        <Quick it={it} quads={quads} ds={ds} place={place} active={ai} occ={occ} stretch={amap.map((_, i) => !!smap[i]?.[place])} />
       </div>
     ) : null;
   useEffect(() => {
@@ -225,6 +234,7 @@ function Card({
             setAreaBusy(false);
             if (r.ok && r.corners) {
               setAmap((l) => [...l, mapOf({ corners: r.corners!, placeCorners: {} })]);
+              setSmap((l) => [...l, {}]);
               setAi(amap.length);
               setBusy(true);
               setVer((v) => v + 1);
@@ -245,6 +255,7 @@ function Card({
               setAreaBusy(false);
               if (r.ok) {
                 setAmap((l) => l.filter((_, i) => i !== ai));
+                setSmap((l) => l.filter((_, i) => i !== ai));
                 setAi(0);
                 setBusy(true);
                 setVer((v) => v + 1);
@@ -283,7 +294,7 @@ function Card({
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-1 text-[11px]">
-        <span className="text-muted">Genişlet:</span>
+        <span className="text-muted">Genişlet{stretchNow ? " (tasarım esner)" : ""}:</span>
         <button type="button" className={btn} onClick={() => nudge("gen_sol")} title="Sol kenarı genişlet">
           ⇤ Sol
         </button>
@@ -297,6 +308,34 @@ function Card({
           ⤓ Alt
         </button>
       </div>
+      <div className="flex flex-wrap items-center gap-1 text-[11px]">
+        <span className="text-muted">Daralt:</span>
+        <button type="button" className={btn} onClick={() => nudge("dar_sol")} title="Sol kenarı içeri al">
+          Sol ⇥
+        </button>
+        <button type="button" className={btn} onClick={() => nudge("dar_sag")} title="Sağ kenarı içeri al">
+          ⇤ Sağ
+        </button>
+        <button type="button" className={btn} onClick={() => nudge("dar_ust")} title="Üst kenarı aşağı al">
+          ⤓ Üst
+        </button>
+        <button type="button" className={btn} onClick={() => nudge("dar_alt")} title="Alt kenarı yukarı al">
+          ⤒ Alt
+        </button>
+        {stretchNow && (
+          <button
+            type="button"
+            className={btn}
+            title="Esnetmeyi kapat: tasarım kendi oranıyla sığar"
+            onClick={() => {
+              setSmap((l) => l.map((m, i) => (i === ai ? { ...m, [place]: false } : m)));
+              setQuick(true);
+            }}
+          >
+            Oranı koru
+          </button>
+        )}
+      </div>
       <button
         type="button"
         disabled={busy || saving}
@@ -306,7 +345,7 @@ function Card({
             const r = await approveTemplate(it.id, false);
             if (r.ok) onApproved(it.id, false);
           } else {
-            const r = corners ? await saveApproveTemplate(it.id, corners, place, ai) : { ok: false };
+            const r = corners ? await saveApproveTemplate(it.id, corners, place, ai, stretchNow) : { ok: false };
             if (r.ok) {
               if (place === "buyuk") onApproved(it.id, true);
               if (quick) {
@@ -353,7 +392,7 @@ function Card({
         )}
         {showQuick && (
           <div className="absolute inset-0 cursor-zoom-in" onClick={() => setZoom(true)}>
-            <Quick it={it} quads={quads} ds={ds} place={place} active={ai} occ={occ} />
+            <Quick it={it} quads={quads} ds={ds} place={place} active={ai} occ={occ} stretch={amap.map((_, i) => !!smap[i]?.[place])} />
           </div>
         )}
         {(busy || err) && !showQuick && (

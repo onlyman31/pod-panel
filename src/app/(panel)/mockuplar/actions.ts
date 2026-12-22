@@ -267,7 +267,7 @@ export async function quickDesignUrls(designId: string): Promise<{ light: string
 }
 
 /** Onay ekranı: ekranda ayarlanan çerçeveyi kaydet ve onayla (tek seferde) */
-export async function saveApproveTemplate(id: string, corners: number[][], place: string = "buyuk", areaIdx: number = 0): Promise<{ ok: boolean }> {
+export async function saveApproveTemplate(id: string, corners: number[][], place: string = "buyuk", areaIdx: number = 0, stretch: boolean = false): Promise<{ ok: boolean }> {
   if (!Array.isArray(corners) || corners.length !== 4 || corners.some((p) => !Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite)))
     return { ok: false };
   const { supabase } = await sb();
@@ -280,13 +280,14 @@ export async function saveApproveTemplate(id: string, corners: number[][], place
   // Büyük: ana çerçeve. Minimalist / cep: kendi ayrı alanı (büyüğü değiştirmez)
   if (place === "orta" || place === "cep") {
     const pc = { ...((areas[ai].place_corners as Record<string, number[][]> | undefined) ?? {}), [place]: n };
-    areas[ai] = { ...areas[ai], place_corners: pc };
+    const ps = { ...((areas[ai].place_stretch as Record<string, boolean> | undefined) ?? {}), [place]: stretch };
+    areas[ai] = { ...areas[ai], place_corners: pc, place_stretch: ps };
     const ap = { ...((cfg.approved_places as Record<string, boolean> | undefined) ?? {}), [place]: true };
     const { error } = await supabase.from("mockup_templates").update({ cfg: { ...cfg, areas, approved_places: ap } }).eq("id", id);
     revalidatePath("/mockuplar");
     return { ok: !error };
   }
-  areas[ai] = { ...areas[ai], corners: n, rect: rectOf(n) };
+  areas[ai] = { ...areas[ai], corners: n, rect: rectOf(n), stretch };
   const { error } = await supabase.from("mockup_templates").update({ cfg: { ...cfg, areas, approved: true } }).eq("id", id);
   revalidatePath("/mockuplar");
   return { ok: !error };

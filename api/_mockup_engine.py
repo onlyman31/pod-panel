@@ -140,6 +140,9 @@ def prepare(mockup, cfg):
         pk = str(c.get("placement") or "buyuk")
         own = (c.get("place_corners") or {}).get(pk) if isinstance(c.get("place_corners"), dict) else None
         pl = PLACEMENTS.get(pk)
+        # Genislet ile tek yone uzatilan alan: tasarim alana esnetilerek yerlesir
+        if pk != "buyuk":
+            c["stretch"] = bool((c.get("place_stretch") or {}).get(pk)) if isinstance(c.get("place_stretch"), dict) else False
         if own and len(own) == 4:
             # Sablon onayinda bu yerlesim icin ayri cizilmis alan
             quad = np.array(own, float)
@@ -781,10 +784,14 @@ def render(ctx, design, base=None):
                 # ustten ve ortadan hizalanir; hic kesilmez, hic sundurulmez. Cerceveyi daraltinca/kisaltinca
                 # tasarim kuculur, diger kenarlar yerinde kalir.
                 k = min(1.0, fh / float(nh_full))
+                if c.get("stretch"):
+                    # GENISLET: tasarim cerceveyi tam doldurur (oran esner), ustten
+                    nh_full = fh
+                    k = 1.0
                 # KATLANMA: tasarim tisortun altindan (katlanma yeri) tasabilir; tasan kisim katlanmis gibi
                 # gorunmez (tisort maskesiyle kesilir). Kucultme yok: ayarda gordugun boy = baski.
                 nw = max(1, int(round(fw * k)))
-                nh = max(1, int(round(dh0 * nw / dw0)))
+                nh = fh if c.get("stretch") else max(1, int(round(dh0 * nw / dw0)))
                 # CERCEVE = baski alaninin siniri: alt kenarindan asagi tasan kisim kesilir (asagi uzamaz)
                 fh_eff = fh
                 flat = np.asarray(design.resize((nw, nh), Image.LANCZOS)).astype(np.float32)
