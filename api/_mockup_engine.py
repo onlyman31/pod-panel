@@ -85,6 +85,25 @@ def rotate_points(pts, angle_deg, pivot):
     return np.stack([p[:, 0] * ca - p[:, 1] * sa, p[:, 0] * sa + p[:, 1] * ca], 1) + pivot
 
 
+# (u0, u1, v0, v1) cercevenin icinde, cerceve genisligi/yuksekligi oraninda
+# minimalist: gogus ortasi, yakadan biraz asagi; cep: giyenin sol gogsu (fotografta sag ust)
+PLACEMENTS = {
+    "orta": (0.20, 0.80, 0.06, 0.66),
+    "cep": (0.60, 0.84, 0.05, 0.29),
+}
+
+
+def _sub_quad(q, u0, u1, v0, v1):
+    tl, tr, br, bl = [np.asarray(p, float) for p in q]
+
+    def at(u, v):
+        top = tl + (tr - tl) * u
+        bot = bl + (br - bl) * u
+        return top + (bot - top) * v
+
+    return np.array([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)])
+
+
 def full_cfg(cfg):
     c = dict(DEFAULTS)
     c.update({k: v for k, v in (cfg or {}).items() if v is not None})
@@ -117,6 +136,11 @@ def prepare(mockup, cfg):
     elif c["type"] == "tisort" and c.get("fill") and c.get("corners") and len(c["corners"]) == 4:
         # TAM DOLDUR: 4 serbest kose (sol-ust, sag-ust, sag-alt, sol-alt); aci koselerden gelir
         quad = np.array(c["corners"], float)
+        # HAZIR YERLESIMLER: cerceve = buyuk baski alani; minimalist ve cep ondan otomatik turetilir
+        pl = PLACEMENTS.get(str(c.get("placement") or "buyuk"))
+        if pl:
+            quad = _sub_quad(quad, *pl)
+            c["corners"] = quad.tolist()
         c["rect"] = [float(quad[:, 0].min()), float(quad[:, 1].min()), float(quad[:, 0].max()), float(quad[:, 1].max())]
         c["angle"] = 0.0
         c["body_curve"] = 0.0

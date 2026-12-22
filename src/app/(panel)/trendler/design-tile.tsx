@@ -41,6 +41,7 @@ export type DesignItem = {
   /** bu ürün için açık şablon sayısı (eksik mockup tespiti) */
   tplCount: number;
   mockTpls: string[] | null;
+  placement?: string | null;
   size: string;
   quality: string;
   model: string;
@@ -297,6 +298,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
           view={d.view}
           productType={d.productType}
           selected={d.mockTpls}
+          placement={d.placement}
           made={d.mockups}
           onClose={() => setPicker(false)}
           onStarted={() => {

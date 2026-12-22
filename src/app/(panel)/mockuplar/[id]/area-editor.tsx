@@ -437,6 +437,7 @@ export function AreaEditor(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nat, design, corners]);
 
+  const [place, setPlace] = useState("buyuk");
   const runPreview = async () => {
     void loadOcc();
     if (!ok) return setMsg("Önce baskı alanını çiz.");
@@ -447,14 +448,14 @@ export function AreaEditor(props: {
       const res = await fetch("/api/mockups/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ templateId: props.id, designId: design, cfg: cfgNow(), color: props.color }),
+        body: JSON.stringify({ templateId: props.id, designId: design, cfg: cfgNow(), color: props.color, placement: place }),
         signal: AbortSignal.timeout(90_000),
       });
       if ((res.headers.get("content-type") ?? "").startsWith("image/")) {
         const fh = res.headers.get("x-mockup-fill");
         try {
           const f = fh ? (JSON.parse(fh) as FillInfo) : null;
-          if (f && corners && (f.u0 > 0.003 || f.v1 < 0.997 || f.v0 > 0.003)) {
+          if (place === "buyuk" && f && corners && (f.u0 > 0.003 || f.v1 < 0.997 || f.v0 > 0.003)) {
             // motor tasarımı çerçeveden küçük yerleştirdiyse (tişörtün altı vb.) turuncu çerçeve tasarımın
             // gerçek yerine oturur: ekranda gördüğün = baskı, Kaydet'e basınca da bu kaydedilir
             const nc = innerQuad(corners, f);
@@ -660,6 +661,19 @@ export function AreaEditor(props: {
               <button type="button" onClick={() => setCorners((c) => (c ? rotateCorners(c, -cornersAngle(c)) : c))} className="cursor-pointer rounded px-2 py-1 text-muted hover:bg-[#f2f3f5] hover:text-ink">
                 Düz
               </button>
+            </div>
+          )}
+          {fill && (
+            <div className="flex h-10 items-center gap-1 rounded-lg border border-line-strong px-1 text-sm" title="Turuncu çerçeve büyük baskı alanıdır; minimalist ve cep yeri ondan otomatik çıkar">
+              {[
+                ["buyuk", "Büyük"],
+                ["orta", "Minimalist"],
+                ["cep", "Cep"],
+              ].map(([k, l]) => (
+                <button key={k} type="button" onClick={() => setPlace(k)} className={"cursor-pointer rounded px-2 py-1 " + (place === k ? "bg-ink text-white" : "hover:bg-[#f2f3f5]")}>
+                  {l}
+                </button>
+              ))}
             </div>
           )}
           <button type="button" disabled={busy || !ok} onClick={runPreview} className="h-10 cursor-pointer rounded-lg border border-line-strong px-4 text-sm font-semibold hover:border-ink disabled:opacity-50">

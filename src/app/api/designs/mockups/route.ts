@@ -217,10 +217,13 @@ export async function POST(req: NextRequest) {
   else await supabase.from("design_mockups").delete().eq("design_id", d.id).in("sort", sortsNow);
 
   const origin = req.nextUrl.origin;
+  const placement = (d.prep_report as { placement?: string } | null)?.placement ?? "buyuk";
   const wideCfg = (t: Tpl) => {
-    if (!wide) return t.cfg;
     const c = structuredClone(t.cfg) as { areas?: Record<string, unknown>[] };
-    for (const a of c.areas ?? []) a.top_gap = t.kind === "katli" ? 0.16 : 0.18;
+    for (const a of c.areas ?? []) {
+      if (wide) a.top_gap = t.kind === "katli" ? 0.16 : 0.18;
+      a.placement = placement; // Büyük / Minimalist (göğüs ortası) / Cep
+    }
     return c;
   };
   const results: { name: string; idx: number; ok: boolean; error?: string }[] = [];

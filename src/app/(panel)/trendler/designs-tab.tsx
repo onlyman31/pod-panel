@@ -128,6 +128,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
       charts: 0,
       tplCount: 0,
       mockTpls: (r.mock_tpls as string[] | null) ?? null,
+      placement: (r.prep_report as { placement?: string } | null)?.placement ?? null,
       size: r.width && r.height ? `${r.width}×${r.height}` : "",
       quality: r.quality,
       model: r.model,

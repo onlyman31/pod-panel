@@ -666,3 +666,16 @@ export async function refreshPodFeed(): Promise<CardsResult> {
   revalidatePath("/trendler");
   return { ok: true, message: `${cards.length} güncel trend yazıldı.`, added: cards.length };
 }
+
+/** Tasarımın tişörtteki yerleşimi: büyük (ön yüz), orta (minimalist, göğüs ortası), cep (sol göğüs) */
+export async function setDesignPlacement(id: string, placement: string): Promise<{ ok: boolean }> {
+  const { supabase } = await requireUser();
+  if (!["buyuk", "orta", "cep"].includes(placement)) return { ok: false };
+  const { data: d } = await supabase.from("designs").select("prep_report").eq("id", id).maybeSingle();
+  if (!d) return { ok: false };
+  const { error } = await supabase
+    .from("designs")
+    .update({ prep_report: { ...((d.prep_report as object) ?? {}), placement } })
+    .eq("id", id);
+  return { ok: !error };
+}

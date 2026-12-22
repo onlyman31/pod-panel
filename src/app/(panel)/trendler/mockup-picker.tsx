@@ -1,6 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { setDesignPlacement } from "../actions";
+
+const PLACES: { id: string; label: string; hint: string }[] = [
+  { id: "buyuk", label: "Büyük", hint: "Ön yüzün tamamı" },
+  { id: "orta", label: "Minimalist", hint: "Göğüs ortası, daha küçük" },
+  { id: "cep", label: "Cep", hint: "Sol göğüs (cep yeri)" },
+];
 
 type Area = { fill: boolean; corners: number[][] | null; rect: number[] | null; angle: number; print_scale: number };
 type Tpl = { id: string; name: string; color: string; kind: string; url: string | null; area: Area };
@@ -64,6 +71,7 @@ export function MockupPicker(props: {
   view: string | null;
   productType: string;
   selected: string[] | null;
+  placement?: string | null;
   made: { name: string; view: string | null }[];
   onClose: () => void;
   onStarted: () => void;
@@ -75,6 +83,15 @@ export function MockupPicker(props: {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const [place, setPlace] = useState(props.placement ?? "buyuk");
+  const pickPlace = async (p: string) => {
+    if (p === place) return;
+    setPlace(p);
+    await setDesignPlacement(props.id, p);
+    // önizlemeler yeni yerleşimle baştan
+    setPrev({});
+    setTick((x) => x + 1);
+  };
 
   useEffect(() => {
     let dead = false;
@@ -101,13 +118,13 @@ export function MockupPicker(props: {
   useEffect(() => {
     if (!tpls) return;
     let dead = false;
-    const jobs = tpls.filter((t) => !madeView.has(t.name) && !(prev[t.id]?.src));
+    const jobs = tpls.filter((t) => (tick > 0 || !madeView.has(t.name)) && !(prev[t.id]?.src));
     let k = 0;
     const worker = async () => {
       while (!dead && k < jobs.length) {
         const t = jobs[k++];
         setPrev((p) => ({ ...p, [t.id]: { src: null, state: "run" } }));
-        const r = await fetch("/api/mockups/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templateId: t.id, designId: props.id, cache: true }) }).catch(() => null);
+        const r = await fetch("/api/mockups/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templateId: t.id, designId: props.id, cache: true, placement: place }) }).catch(() => null);
         if (dead) return;
         if (r && r.ok && (r.headers.get("content-type") ?? "").startsWith("image/")) {
           const u = URL.createObjectURL(await r.blob());
@@ -165,6 +182,20 @@ export function MockupPicker(props: {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {props.view && <img src={props.view} alt="tasarım" className="h-full w-full object-contain" />}
             </div>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold">Tasarımın yeri</span>
+              {PLACES.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => void pickPlace(p.id)}
+                  className={"cursor-pointer rounded-md border px-2 py-1.5 text-left text-xs " + (place === p.id ? "border-accent bg-[#fff6f1] font-semibold" : "border-line hover:border-line-strong")}
+                >
+                  {p.label}
+                  <span className="block text-[10px] font-normal text-muted">{p.hint}</span>
+                </button>
+              ))}
+            </div>
             <div className="flex items-baseline justify-between text-sm">
               <span>Seçili</span>
               <strong>
@@ -190,7 +221,7 @@ export function MockupPicker(props: {
                 <TplCard
                   key={t.id}
                   t={t}
-                  src={madeView.get(t.name) ?? prev[t.id]?.src ?? null}
+                  src={(tick > 0 ? null : madeView.get(t.name)) ?? prev[t.id]?.src ?? null}
                   state={prev[t.id]?.state ?? "wait"}
                   on={sel.has(t.id)}
                   made={madeView.has(t.name)}

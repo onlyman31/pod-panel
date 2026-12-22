@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   const jwt = sess.session?.access_token;
   if (!jwt) return NextResponse.json({ ok: false, error: "Oturum bulunamadı, sayfayı yenile." }, { status: 401 });
 
-  const body = (await req.json().catch(() => null)) as { templateId?: string; designId?: string; cfg?: unknown; color?: string; cache?: boolean; occluder?: boolean } | null;
+  const body = (await req.json().catch(() => null)) as { templateId?: string; designId?: string; cfg?: unknown; color?: string; cache?: boolean; occluder?: boolean; placement?: string } | null;
   const { data: t } = await supabase.from("mockup_templates").select("id, storage_path, color, cfg").eq("id", String(body?.templateId ?? "")).maybeSingle();
   if (!t) return NextResponse.json({ ok: false, error: "Şablon bulunamadı." });
   const { data: d } = await supabase
@@ -27,7 +27,11 @@ export async function POST(req: NextRequest) {
   if (!d?.print_path || d.print_status === "none") return NextResponse.json({ ok: false, error: "Denemek için hazırlanmış bir tasarım seç." });
 
   // "Mockup seç" penceresi: kayıtlı ayarla gerçek motor çıktısı; şablon ayarı değişmedikçe saklanan kopya kullanılır
-  const cfg = body?.cfg ?? t.cfg;
+  const baseCfg = (body?.cfg ?? t.cfg) as { areas?: Record<string, unknown>[] } | null;
+  // yerleşim: istekte yoksa tasarımın kayıtlı seçimi (Büyük / Minimalist / Cep)
+  const placement = ["buyuk", "orta", "cep"].includes(String(body?.placement)) ? String(body?.placement) : ((d.prep_report as { placement?: string } | null)?.placement ?? "buyuk");
+  const cfg = baseCfg ? structuredClone(baseCfg) : baseCfg;
+  for (const a of cfg?.areas ?? []) a.placement = placement;
   const cachePath = body?.cache ? `${uid}/prev/${d.id}/${t.id}-${createHash("sha1").update(JSON.stringify(cfg ?? {})).digest("hex").slice(0, 10)}.jpg` : null;
   if (cachePath) {
     const { data: hit } = await supabase.storage.from("mockups").download(cachePath);
