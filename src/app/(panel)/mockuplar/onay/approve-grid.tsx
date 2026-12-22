@@ -1,9 +1,48 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { approveTemplate, nudgeTemplate } from "../actions";
+import { approveTemplate, nudgeTemplate, quickDesignUrls } from "../actions";
 
-export type ApproveItem = { id: string; name: string; color: string; kind: string; approved: boolean };
+export type ApproveItem = {
+  id: string;
+  name: string;
+  color: string;
+  kind: string;
+  approved: boolean;
+  thumb: string | null;
+  size: number[] | null;
+  corners: number[][] | null;
+};
+const DARK = ["Black", "Pepper", "Graphite", "Navy", "Espresso", "Blue Spruce", "Moss", "Midnight", "Hemp", "Grey", "Brown", "Crimson"];
+
+/** Anında görünüm: şablon fotoğrafı + tasarım çerçevenin içine düz yerleştirilmiş (gerçek önizleme gelene kadar) */
+function Quick({ it, corners, ds }: { it: ApproveItem; corners: number[][]; ds: { light: string | null; dark: string | null } }) {
+  if (!it.thumb || !it.size) return null;
+  const [W, H] = it.size;
+  const k = Math.min(1, 1100 / Math.max(W, H));
+  const w = W * k,
+    h = H * k;
+  const c = corners.map(([x, y]) => [x * k, y * k]);
+  const ux = c[1][0] - c[0][0], uy = c[1][1] - c[0][1];
+  const vx = c[3][0] - c[0][0], vy = c[3][1] - c[0][1];
+  const fw = Math.hypot(ux, uy), fh = Math.hypot(vx, vy);
+  // tasarım (1050x1200) çerçeveye en-boy korunarak, üstten ortalı sığar
+  const da = 1050 / 1200;
+  let dw = fw, dh = fw / da;
+  if (dh > fh) (dh = fh), (dw = fh * da);
+  const ox = (fw - dw) / 2;
+  const src = (DARK.some((d) => it.color.includes(d)) && ds.dark) || ds.light;
+  if (!src) return null;
+  const m = `matrix(${ux / fw},${uy / fw},${vx / fh},${vy / fh},${c[0][0]},${c[0][1]})`;
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
+      <image href={it.thumb} x={0} y={0} width={w} height={h} />
+      <g transform={m}>
+        <image href={src} x={ox} y={0} width={dw} height={dh} />
+      </g>
+    </svg>
+  );
+}
 const KIND: Record<string, string> = { katli: "Katlı", model: "Modelli", duz: "Düz" };
 // aynı anda en fazla 4 önizleme (hepsi birden istenince hepsi yavaşlıyor; üsttekiler önce gelsin)
 let running = 0;
@@ -25,7 +64,21 @@ const PLACES = [
   ["cep", "Cep"],
 ] as const;
 
-function Card({ it, design, place, onApproved }: { it: ApproveItem; design: string; place: string; onApproved: (id: string, v: boolean) => void }) {
+function Card({
+  it,
+  design,
+  place,
+  ds,
+  onApproved,
+}: {
+  it: ApproveItem;
+  design: string;
+  place: string;
+  ds: { light: string | null; dark: string | null };
+  onApproved: (id: string, v: boolean) => void;
+}) {
+  const [corners, setCorners] = useState(it.corners);
+  const [quick, setQuick] = useState(false);
   const [src, setSrc] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [ver, setVer] = useState(0);
@@ -35,7 +88,8 @@ function Card({ it, design, place, onApproved }: { it: ApproveItem; design: stri
 
   useEffect(() => {
     let dead = false;
-    slot(() => {
+    const wait = ver ? new Promise((r) => setTimeout(r, 700)) : Promise.resolve();
+    wait.then(() => !dead && slot(() => {
       if (!dead) setBusy(true);
       return fetch("/api/mockups/preview", {
         method: "POST",
@@ -51,23 +105,36 @@ function Card({ it, design, place, onApproved }: { it: ApproveItem; design: stri
           old.current = u;
           setSrc(u);
           setErr(false);
+          setQuick(false);
         } else setErr(true);
       })
       .catch(() => !dead && setErr(true))
-      .finally(() => !dead && setBusy(false));
+      .finally(() => !dead && setBusy(false)));
     return () => {
       dead = true;
     };
   }, [it.id, design, place, ver]);
 
+  const [saving, setSaving] = useState(false);
   const nudge = async (op: string) => {
-    setBusy(true);
+    setSaving(true);
     const r = await nudgeTemplate(it.id, op);
-    if (r.ok) {
+    setSaving(false);
+    if (r.ok && r.corners) {
+      setCorners(r.corners);
+      if (place === "buyuk") setQuick(true);
+      setBusy(true);
       onApproved(it.id, false);
       setVer((v) => v + 1);
-    } else setBusy(false);
+    }
   };
+  const showQuick = quick && place === "buyuk" && corners && it.thumb && it.size && (ds.light || ds.dark);
+  const view = (cls: string) =>
+    showQuick ? (
+      <div className={"relative " + cls}>
+        <Quick it={it} corners={corners!} ds={ds} />
+      </div>
+    ) : null;
   useEffect(() => {
     if (!zoom) return;
     const k = (e: KeyboardEvent) => e.key === "Escape" && setZoom(false);
@@ -78,28 +145,28 @@ function Card({ it, design, place, onApproved }: { it: ApproveItem; design: stri
   const controls = (
     <>
       <div className="flex flex-wrap gap-1">
-        <button type="button" disabled={busy} className={btn} onClick={() => nudge("buyut")}>
+        <button type="button" disabled={saving} className={btn} onClick={() => nudge("buyut")}>
           Büyüt
         </button>
-        <button type="button" disabled={busy} className={btn} onClick={() => nudge("kucult")}>
+        <button type="button" disabled={saving} className={btn} onClick={() => nudge("kucult")}>
           Küçült
         </button>
-        <button type="button" disabled={busy} className={btn} onClick={() => nudge("yukari")} title="Yukarı">
+        <button type="button" disabled={saving} className={btn} onClick={() => nudge("yukari")} title="Yukarı">
           ↑
         </button>
-        <button type="button" disabled={busy} className={btn} onClick={() => nudge("asagi")} title="Aşağı">
+        <button type="button" disabled={saving} className={btn} onClick={() => nudge("asagi")} title="Aşağı">
           ↓
         </button>
-        <button type="button" disabled={busy} className={btn} onClick={() => nudge("sola")} title="Sola">
+        <button type="button" disabled={saving} className={btn} onClick={() => nudge("sola")} title="Sola">
           ←
         </button>
-        <button type="button" disabled={busy} className={btn} onClick={() => nudge("saga")} title="Sağa">
+        <button type="button" disabled={saving} className={btn} onClick={() => nudge("saga")} title="Sağa">
           →
         </button>
       </div>
       <button
         type="button"
-        disabled={busy}
+        disabled={busy || saving}
         onClick={async () => {
           const v = !it.approved;
           const r = await approveTemplate(it.id, v);
@@ -124,30 +191,40 @@ function Card({ it, design, place, onApproved }: { it: ApproveItem; design: stri
             className={"h-full w-full cursor-zoom-in object-cover " + (busy ? "opacity-50" : "")}
           />
         )}
-        {(busy || err) && (
+        {showQuick && (
+          <div className="absolute inset-0 cursor-zoom-in" onClick={() => setZoom(true)}>
+            <Quick it={it} corners={corners!} ds={ds} />
+          </div>
+        )}
+        {(busy || err) && !showQuick && (
           <span className="absolute inset-x-3 top-1/2 -translate-y-1/2 rounded bg-white/90 py-1 text-center text-xs font-semibold">
             {busy ? "⏳ Hazırlanıyor…" : "Olmadı"}
           </span>
         )}
+        {showQuick && <span className="absolute bottom-1.5 left-1.5 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold">⚡ hızlı görünüm · gerçeği geliyor</span>}
         {it.approved && <span className="absolute right-1.5 top-1.5 rounded bg-[#3fb27f] px-1.5 py-0.5 text-[11px] font-bold text-white">✓ Onaylı</span>}
       </div>
       <div className="text-xs font-semibold">
         {it.color || it.name} <span className="font-normal text-muted">· {KIND[it.kind] ?? it.kind}</span>
       </div>
       {controls}
-      {zoom && src && (
+      {zoom && (src || showQuick) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setZoom(false)}>
           <div className="flex max-h-full flex-col gap-2 rounded-xl bg-white p-3" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-3 text-sm font-semibold">
               <span>
-                {it.color || it.name} · {KIND[it.kind] ?? it.kind} {busy && <span className="font-normal text-muted">· ⏳ yenileniyor…</span>}
+                {it.color || it.name} · {KIND[it.kind] ?? it.kind} {busy && <span className="font-normal text-muted">· {showQuick ? "⚡ hızlı görünüm, gerçek önizleme geliyor…" : "⏳ yenileniyor…"}</span>}
               </span>
               <button type="button" onClick={() => setZoom(false)} className="cursor-pointer rounded-md border border-line-strong px-2 py-0.5">
                 ✕ Kapat
               </button>
             </div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={src} alt={it.name} className={"max-h-[calc(100vh-210px)] w-auto rounded-lg object-contain " + (busy ? "opacity-60" : "")} />
+            {showQuick ? (
+              view("aspect-square h-[calc(100vh-210px)] max-w-full overflow-hidden rounded-lg")
+            ) : (
+              <img src={src!} alt={it.name} className={"max-h-[calc(100vh-210px)] w-auto rounded-lg object-contain " + (busy ? "opacity-60" : "")} />
+            )}
             <div className="flex flex-col gap-2">{controls}</div>
           </div>
         </div>
@@ -160,6 +237,16 @@ export function ApproveGrid({ items, designs }: { items: ApproveItem[]; designs:
   const [list, setList] = useState(items);
   const [design, setDesign] = useState(designs[0]?.id ?? "");
   const [place, setPlace] = useState("buyuk");
+  const [ds, setDs] = useState<{ light: string | null; dark: string | null }>({ light: null, dark: null });
+  useEffect(() => {
+    let dead = false;
+    if (!design) return;
+    const t = setTimeout(() => quickDesignUrls(design).then((r) => !dead && setDs(r)), 4000);
+    return () => {
+      dead = true;
+      clearTimeout(t);
+    };
+  }, [design]);
   const done = list.filter((x) => x.approved).length;
   if (!designs.length) return <p className="text-sm text-muted">Önce baskıya hazırlanmış bir tişört tasarımı lazım (deneme için).</p>;
   return (
@@ -185,7 +272,7 @@ export function ApproveGrid({ items, designs }: { items: ApproveItem[]; designs:
       </div>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
         {list.map((it) => (
-          <Card key={it.id} it={it} design={design} place={place} onApproved={(id, v) => setList((l) => l.map((x) => (x.id === id ? { ...x, approved: v } : x)))} />
+          <Card key={it.id} it={it} design={design} place={place} ds={ds} onApproved={(id, v) => setList((l) => l.map((x) => (x.id === id ? { ...x, approved: v } : x)))} />
         ))}
       </div>
     </div>

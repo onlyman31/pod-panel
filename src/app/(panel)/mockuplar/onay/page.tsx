@@ -7,7 +7,7 @@ export default async function ApprovePage() {
   const supabase = await createClient();
   const { data: rows } = await supabase
     .from("mockup_templates")
-    .select("id, name, color, kind, enabled, cfg")
+    .select("id, name, color, kind, enabled, cfg, storage_path")
     .eq("product", "tshirt")
     .eq("enabled", true)
     .order("sort")
@@ -19,12 +19,18 @@ export default async function ApprovePage() {
     .eq("product_type", "tshirt")
     .order("created_at", { ascending: false })
     .limit(15);
-  const items: ApproveItem[] = (rows ?? []).map((r) => ({
+  const thumbs = (rows ?? []).length
+    ? ((await supabase.storage.from("mockups").createSignedUrls((rows ?? []).map((r) => `${r.storage_path as string}.p1100.jpg`), 3600)).data ?? [])
+    : [];
+  const items: ApproveItem[] = (rows ?? []).map((r, i) => ({
     id: r.id as string,
     name: r.name as string,
     color: (r.color as string) ?? "",
     kind: (r.kind as string) ?? "",
     approved: !!(r.cfg as { approved?: boolean } | null)?.approved,
+    thumb: thumbs[i]?.signedUrl ?? null,
+    size: ((r.cfg as { size?: number[] } | null)?.size ?? null) as number[] | null,
+    corners: ((r.cfg as { areas?: { corners?: number[][] }[] } | null)?.areas?.[0]?.corners ?? null) as number[][] | null,
   }));
   return (
     <>
