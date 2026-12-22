@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AiError, generateImage } from "@/lib/openai";
 import { buildImagePrompt, PRODUCTS, QUALITIES, type ProductType, type Quality } from "@/lib/trend-cards";
 import { loadIpTerms } from "@/lib/trend-data";
-import { isPlacement, placementPrompt } from "@/lib/placement";
+import { canvasFor, isPlacement, placementPrompt } from "@/lib/placement";
 
 export const maxDuration = 300;
 
@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
   if (insErr || !row) return NextResponse.json({ ok: false, error: "Kayıt açılamadı." }, { status: 500 });
 
   try {
-    const img = await generateImage({ prompt, width: p.width, height: p.height, quality });
+    const img = await generateImage({ prompt, ...canvasFor(placement, p.width, p.height), quality });
     const path = `${user.id}/${row.id}.png`;
     const { error: upErr } = await supabase.storage.from("designs").upload(path, img.png, { contentType: "image/png", upsert: false });
     if (upErr) throw new AiError("Tasarım depoya yüklenemedi.", "api");

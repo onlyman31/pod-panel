@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient, getAuth } from "@/lib/supabase/server";
 import { loadIpTerms } from "@/lib/trend-data";
-import { isPlacement, placementPrompt } from "@/lib/placement";
+import { canvasFor, isPlacement, placementPrompt } from "@/lib/placement";
 import { AiError, editImage, generateImage } from "@/lib/openai";
 import { PRODUCTS, isProduct, type ProductType } from "@/lib/products";
 import { freePrompt, stylePrompt, toDataUrl, type RefAnalysis, type Variant } from "@/lib/studio";
@@ -56,9 +56,9 @@ export async function POST(req: NextRequest) {
       const { data: f } = await supabase.storage.from("designs").download(ref.storage_path as string);
       if (!f) throw new AiError("Referans görseli okunamadı.", "api");
       const { png } = await toDataUrl(Buffer.from(await f.arrayBuffer()));
-      img = await editImage({ images: [png], prompt, width: p.width, height: p.height, quality });
+      img = await editImage({ images: [png], prompt, ...canvasFor(placement, p.width, p.height), quality });
     } else {
-      img = await generateImage({ prompt, width: p.width, height: p.height, quality });
+      img = await generateImage({ prompt, ...canvasFor(placement, p.width, p.height), quality });
     }
     const path = `${me.id}/${row.id}.png`;
     const up = await supabase.storage.from("designs").upload(path, img.png, { contentType: "image/png", upsert: true });
