@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { createClient, getAuth } from "@/lib/supabase/server";
 import { signOut } from "./actions";
@@ -34,7 +35,24 @@ export default async function PanelLayout({ children }: { children: React.ReactN
           </button>
         </form>
       </nav>
-      <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-6 px-5 py-8 sm:px-10">{children}</main>
+      <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-6 px-5 py-8 sm:px-10">
+        {/* Sayfa yenilenince (F5) beyaz ekran yerine menü + "yükleniyor" görünür; sayfalar arası geçişte eski sayfa yerinde kalır */}
+        <Suspense
+          fallback={
+            <div className="flex flex-col gap-4">
+              <div className="h-9 w-64 animate-pulse rounded-lg bg-[#e9ebef]" />
+              <div className="h-4 w-96 max-w-full animate-pulse rounded bg-[#eef0f3]" />
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
+                {Array.from({ length: 8 }, (_, i) => (
+                  <div key={i} className="aspect-square animate-pulse rounded-xl bg-[#eef0f3]" />
+                ))}
+              </div>
+            </div>
+          }
+        >
+          {children}
+        </Suspense>
+      </main>
     </div>
   );
 }
