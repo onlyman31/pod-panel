@@ -75,7 +75,7 @@ async function prepById(supabase: Sb, uid: string, id: string): Promise<{ ok: bo
   }
 }
 
-/** Temizlemede korunanlar: elle eklenen koyu tişört konturu/yazı rengi ve tek seferlik şablon ayarı */
+/** Temizlemede korunanlar: elle eklenen koyu tişört konturu/yazı rengi, açık tişört siyah yazı ve tek seferlik şablon ayarı */
 function keepOnPrep(pr: unknown): Record<string, unknown> {
   const r = (pr ?? {}) as Record<string, unknown> & { dark?: { kind?: string } | null };
   const out: Record<string, unknown> = {};
@@ -84,5 +84,7 @@ function keepOnPrep(pr: unknown): Record<string, unknown> {
     if (r.dark_prev) out.dark_prev = r.dark_prev;
   }
   if (r.tpl_override) out.tpl_override = r.tpl_override;
+  const lt = r.light as { kind?: string } | null | undefined;
+  if (lt?.kind === "manual") out.light = lt;
   return out;
 }

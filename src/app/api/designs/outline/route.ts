@@ -16,28 +16,37 @@ const WIDTH: Record<string, number> = { cep: 0.012, orta: 0.007, buyuk: 0.0045 }
 const THICK: Record<string, number> = { ince: 0.7, orta: 1, kalin: 1.5 };
 
 type Dark = { path?: string; kind?: string; at?: string } | null;
+// "siyah" yazı: AÇIK tişört sürümü (Ivory, White, Butter, Blossom, Chalky Mint); diğerleri koyu tişört sürümü
 
 export async function POST(req: NextRequest) {
   const supabase = await createClient();
   const { data: u } = await supabase.auth.getUser();
   if (!u.user) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
   const uid = u.user.id;
-  const body = (await req.json().catch(() => null)) as { id?: string; action?: string; thick?: string; text?: string } | null;
+  const body = (await req.json().catch(() => null)) as { id?: string; action?: string; thick?: string; text?: string; side?: string } | null;
   const { data: d } = await supabase
     .from("designs")
     .select("id, storage_path, clean_path, print_path, print_status, prep_report")
     .eq("id", String(body?.id ?? ""))
     .maybeSingle();
   if (!d) return NextResponse.json({ ok: false, error: "Tasarım bulunamadı." });
-  const rep = (d.prep_report ?? {}) as Record<string, unknown> & { dark?: Dark; dark_prev?: Dark; placement?: string };
-  const base = `${uid}/${d.id}-outline`;
+  const rep = (d.prep_report ?? {}) as Record<string, unknown> & { dark?: Dark; dark_prev?: Dark; light?: Dark; placement?: string };
+  const light = body?.side === "light" || body?.text === "siyah";
+  const base = `${uid}/${d.id}-outline${light ? "-L" : ""}`;
   const sign = async (p: string) => (await supabase.storage.from("designs").createSignedUrl(p, 900)).data?.signedUrl ?? null;
-  const dropDarkCache = () => supabase.storage.from("designs").remove([`${uid}/${d.id}-mock-dark.png`, `${uid}/${d.id}-mock-dark-s.png`]);
+  const dropDarkCache = () => supabase.storage.from("designs").remove([`${uid}/${d.id}-mock-dark.png`, `${uid}/${d.id}-mock-dark-s.png`, `${uid}/${d.id}-mock-lightm.png`, `${uid}/${d.id}-mock-lightm-s.png`]);
   const action = String(body?.action ?? "status");
 
   if (action === "status") {
     const applied = rep.dark?.kind === "outline";
-    return NextResponse.json({ ok: true, applied, view: applied ? await sign(`${base}-s.png`) : null });
+    const appliedLight = rep.light?.kind === "manual";
+    return NextResponse.json({
+      ok: true,
+      applied,
+      view: applied ? await sign(`${uid}/${d.id}-outline-s.png`) : null,
+      appliedLight,
+      viewLight: appliedLight ? await sign(`${uid}/${d.id}-outline-L-s.png`) : null,
+    });
   }
 
   if (action === "make") {
@@ -49,8 +58,8 @@ export async function POST(req: NextRequest) {
     const srcUrl = await sign(src);
     if (!f || !srcUrl) return NextResponse.json({ ok: false, error: "Tasarım dosyası okunamadı." });
     const thick = String(body?.thick ?? "orta");
-    const text = ["krem", "beyaz"].includes(String(body?.text)) ? String(body?.text) : null;
-    const width = THICK[thick] ? (WIDTH[rep.placement ?? "buyuk"] ?? WIDTH.buyuk) * THICK[thick] : 0;
+    const text = ["krem", "beyaz", "siyah"].includes(String(body?.text)) ? String(body?.text) : null;
+    const width = light ? 0 : THICK[thick] ? (WIDTH[rep.placement ?? "buyuk"] ?? WIDTH.buyuk) * THICK[thick] : 0;
     if (!width && !text) return NextResponse.json({ ok: false, error: "Kontür ya da yazı rengi seç." });
     const res = await fetch(`${req.nextUrl.origin}/api/mockup`, {
       method: "POST",
@@ -60,7 +69,7 @@ export async function POST(req: NextRequest) {
     }).catch(() => null);
     const j = res && res.ok ? ((await res.json().catch(() => null)) as { ok?: boolean; outline?: string; text?: string } | null) : null;
     if (!j?.ok) return NextResponse.json({ ok: false, error: "Çizilemedi, bir daha dene." });
-    if (text && !j.text && !j.outline) return NextResponse.json({ ok: false, error: "Bu tasarımda koyu yazı bulunamadı." });
+    if (text && !j.text && !j.outline) return NextResponse.json({ ok: false, error: light ? "Bu tasarımda beyaz / açık yazı bulunamadı." : "Bu tasarımda koyu yazı bulunamadı." });
     // 1) koyu yazılar açık renge (sadece yazı pikselleri; alfa aynı kalır)
     let img = Buffer.from(await f.arrayBuffer());
     if (j.text) img = await sharp(img).composite([{ input: Buffer.from(j.text, "base64"), blend: "atop" }]).png().toBuffer();
@@ -72,7 +81,7 @@ export async function POST(req: NextRequest) {
     const a = await supabase.storage.from("designs").upload(`${base}-new.png`, out, { contentType: "image/png", upsert: true });
     const b = await supabase.storage.from("designs").upload(`${base}-new-s.png`, small, { contentType: "image/png", upsert: true });
     if (a.error || b.error) return NextResponse.json({ ok: false, error: "Kontür kaydedilemedi." });
-    return NextResponse.json({ ok: true, view: await sign(`${base}-new-s.png`) });
+    return NextResponse.json({ ok: true, side: light ? "light" : "dark", view: await sign(`${base}-new-s.png`) });
   }
 
   if (action === "apply") {
@@ -84,16 +93,26 @@ export async function POST(req: NextRequest) {
     }
     await supabase.storage.from("designs").remove([`${base}-s.png`]);
     await supabase.storage.from("designs").copy(`${base}-new-s.png`, `${base}-s.png`);
-    const next: Record<string, unknown> = { ...rep, dark: { path: `${base}.png`, kind: "outline", at: new Date().toISOString() } };
-    if (rep.dark && rep.dark.kind !== "outline") next.dark_prev = rep.dark;
+    const at = new Date().toISOString();
+    const next: Record<string, unknown> = light ? { ...rep, light: { path: `${base}.png`, kind: "manual", at } } : { ...rep, dark: { path: `${base}.png`, kind: "outline", at } };
+    if (!light && rep.dark && rep.dark.kind !== "outline") next.dark_prev = rep.dark;
     const { error } = await supabase.from("designs").update({ prep_report: next }).eq("id", d.id);
     if (error) return NextResponse.json({ ok: false, error: "Kaydedilemedi." });
     await dropDarkCache();
-    return NextResponse.json({ ok: true, applied: true, view: await sign(`${base}-s.png`) });
+    return NextResponse.json({ ok: true, applied: true, side: light ? "light" : "dark", view: await sign(`${base}-s.png`) });
   }
 
   if (action === "remove") {
     const next: Record<string, unknown> = { ...rep };
+    if (light) {
+      if (rep.light?.kind === "manual") {
+        delete next.light;
+        const { error } = await supabase.from("designs").update({ prep_report: next }).eq("id", d.id);
+        if (error) return NextResponse.json({ ok: false, error: "Kaydedilemedi." });
+        await dropDarkCache();
+      }
+      return NextResponse.json({ ok: true, applied: false, side: "light" });
+    }
     if (rep.dark?.kind === "outline") {
       if (rep.dark_prev) next.dark = rep.dark_prev;
       else delete next.dark;

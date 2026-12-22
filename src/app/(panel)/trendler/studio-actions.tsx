@@ -7,25 +7,25 @@ import { useState } from "react";
 export function StudioActions({ id, isDarkVersion, hasDark, onDarkMade }: { id: string; isDarkVersion: boolean; hasDark: boolean; onDarkMade?: (newId: string) => void }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState<"" | "edit" | "dark">("");
+  const [busy, setBusy] = useState<"" | "edit" | "dark" | "notext">("");
   const [msg, setMsg] = useState("");
   const router = useRouter();
 
-  const run = async (mode: "edit" | "dark") => {
-    setBusy(mode);
+  const run = async (mode: "edit" | "dark", preset?: string) => {
+    setBusy(preset ? "notext" : mode);
     setMsg("");
     try {
       const res = await fetch("/api/studio/edit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ designId: id, mode, instruction: text }),
+        body: JSON.stringify({ designId: id, mode, instruction: preset ?? text }),
       });
       const r = (await res.json().catch(() => null)) as { ok?: boolean; error?: string; id?: string; side?: string } | null;
       if (!r?.ok) setMsg(r?.error ?? "Olmadı, tekrar dene.");
       else {
-        setText("");
+        if (!preset) setText("");
         setOpen(false);
-        setMsg(mode === "dark" ? (r.side === "light" ? "Beyaz yazılar açık tişörtler için koyulaştırıldı, sürüm yanına eklendi ✓" : "Siyah yazılar koyu tişörtler için açıldı, sürüm yanına eklendi ✓") : "Yeni sürüm yanına eklendi ✓");
+        setMsg(mode === "dark" ? (r.side === "light" ? "Beyaz yazılar açık tişörtler için koyulaştırıldı, sürüm yanına eklendi ✓" : "Siyah yazılar koyu tişörtler için açıldı, sürüm yanına eklendi ✓") : preset ? "Yazısız sürüm yanına eklendi ✓ (orijinal duruyor)" : "Yeni sürüm yanına eklendi ✓");
         router.refresh();
         if (mode === "dark" && r.id) onDarkMade?.(r.id);
       }
@@ -58,6 +58,17 @@ export function StudioActions({ id, isDarkVersion, hasDark, onDarkMade }: { id: 
           </button>
         )}
       </div>
+      {!isDarkVersion && (
+        <button
+          type="button"
+          disabled={!!busy}
+          onClick={() => run("edit", NO_TEXT)}
+          title="Tasarımdaki bütün yazıları siler, çizimi aynen bırakır; sonuç yeni bir sürüm olarak yanına eklenir, orijinal silinmez"
+          className="h-8 cursor-pointer rounded-md border border-line-strong text-xs font-semibold hover:border-ink disabled:opacity-50"
+        >
+          {busy === "notext" ? "Yazı siliniyor… (~1 dk)" : "🧽 Yazıyı kaldır"}
+        </button>
+      )}
       {open && (
         <div className="flex flex-col gap-1">
           <textarea
@@ -76,3 +87,6 @@ export function StudioActions({ id, isDarkVersion, hasDark, onDarkMade }: { id: 
     </div>
   );
 }
+
+const NO_TEXT =
+  "Remove ALL text from the design: every letter, word, number, slogan and caption, including text on banners, ribbons and badges. Where text was removed, fill the area naturally with the surrounding artwork or leave it transparent so nothing looks erased or empty-patched. Do not add any new text. Keep every illustrated element, character, color, line work, texture and the overall composition exactly identical."

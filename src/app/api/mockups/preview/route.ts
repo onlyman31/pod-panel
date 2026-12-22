@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
-import { DARK_SHIRTS } from "@/lib/print-prep";
+import { DARK_SHIRTS, LIGHT_SHIRTS } from "@/lib/print-prep";
 import { applyOverride, type TplOverride } from "@/lib/tpl-override";
 
 export const maxDuration = 120;
@@ -48,7 +48,8 @@ export async function POST(req: NextRequest) {
     });
   // elle eklenen kontür: değişince eski önizlemeler kullanılmaz
   const darkRep = (d.prep_report as { dark?: { path?: string; kind?: string; at?: string } | null } | null)?.dark;
-  const outlineKey = darkRep?.kind === "outline" ? `o${darkRep.at ?? ""}` : "";
+  const lightRep = (d.prep_report as { light?: { path?: string; kind?: string; at?: string } | null } | null)?.light;
+  const outlineKey = (darkRep?.kind === "outline" ? `o${darkRep.at ?? ""}` : "") + (lightRep?.kind === "manual" ? `l${lightRep.at ?? ""}` : "");
   const cachePath = body?.cache ? `${uid}/prev/${d.id}/${t.id}-${raw ? "raw2-" : ""}${createHash("sha1").update((placement === "buyuk" ? "v5" : "v6net") + outlineKey + JSON.stringify(cfg ?? {})).digest("hex").slice(0, 10)}.jpg` : null;
   if (cachePath) {
     const { data: hit } = await supabase.storage.from("mockups").download(cachePath);
@@ -58,12 +59,14 @@ export async function POST(req: NextRequest) {
   // Koyu tişörtte krem yazılı sürüm, açıkta normal sürüm (mockup üretimindeki kuralın aynısı)
   const color = typeof body?.color === "string" ? body.color : (t.color as string);
   const darkSrc = (d.prep_report as { dark?: { path?: string } | null } | null)?.dark?.path;
-  const useDark = (!raw || !!outlineKey) && !!darkSrc && DARK_SHIRTS.includes(color);
-  const mockPath = `${uid}/${d.id}-mock${useDark ? "-dark" : raw ? "raw2" : ""}.png`;
+  const useDark = (!raw || darkRep?.kind === "outline") && !!darkSrc && DARK_SHIRTS.includes(color);
+  // elle seçilen "Yazı: Siyah" açık tişört sürümü (sadece açık tişörtlerde)
+  const useLight = !useDark && lightRep?.kind === "manual" && !!lightRep.path && LIGHT_SHIRTS.includes(color);
+  const mockPath = `${uid}/${d.id}-mock${useDark ? "-dark" : useLight ? "-lightm" : raw ? "raw2" : ""}.png`;
   let ds = (await supabase.storage.from("designs").createSignedUrl(mockPath, 600)).data?.signedUrl ?? null;
   if (ds && !(await fetch(ds, { method: "HEAD" }).then((r) => r.ok).catch(() => false))) ds = null;
   if (!ds) {
-    const { data: f } = await supabase.storage.from("designs").download(useDark ? darkSrc! : raw ? (d.storage_path as string) : (d.print_path as string));
+    const { data: f } = await supabase.storage.from("designs").download(useDark ? darkSrc! : useLight ? lightRep!.path! : raw ? (d.storage_path as string) : (d.print_path as string));
     if (!f) return NextResponse.json({ ok: false, error: "Baskı dosyası okunamadı." });
     const small = await sharp(Buffer.from(await f.arrayBuffer())).resize(2100, 2400, { kernel: "lanczos3", fit: "inside" }).png({ compressionLevel: 6 }).toBuffer();
     const up = await supabase.storage.from("designs").upload(mockPath, small, { contentType: "image/png", upsert: true });

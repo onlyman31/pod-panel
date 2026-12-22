@@ -140,7 +140,13 @@ export async function POST(req: NextRequest) {
   let lightUrl: string | null = null;
   if (tpls.some((t) => LIGHT_SHIRTS.includes(t.color))) {
     let lightBuf: Buffer | null = null;
-    const { data: lc } = await supabase
+    // elle seçilen "Yazı: Siyah" açık tişört sürümü her şeyden önce gelir
+    const manualLight = (d.prep_report as { light?: { path?: string; kind?: string } | null } | null)?.light;
+    if (manualLight?.kind === "manual" && manualLight.path) {
+      const { data: fm } = await supabase.storage.from("designs").download(manualLight.path);
+      if (fm) lightBuf = Buffer.from(await fm.arrayBuffer());
+    }
+    const { data: lc } = lightBuf ? { data: null } : await supabase
       .from("designs")
       .select("storage_path")
       .eq("parent_id", d.id)

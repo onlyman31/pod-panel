@@ -84,10 +84,10 @@ def _outline_layer(design: Image.Image, width_frac: float, skip=None) -> Image.I
     return lay
 
 
-TEXT_RGB = {"krem": (236, 226, 204), "beyaz": (246, 244, 238)}
+TEXT_RGB = {"krem": (236, 226, 204), "beyaz": (246, 244, 238), "siyah": (26, 26, 28)}
 
 
-def _text_layer(design: Image.Image, rgb):
+def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
     """Koyu tisortte kaybolan KOYU YAZILAR: tek basina duran, kucuk (harf boyu), acik dolguya degmeyen
     koyu parcalar acik renge cevrilir (dokusu korunur). Figurler, gozler, cizgiler degismez.
     Doner: (tam boy renk katmani [atop ile bindirilir], yarim cozunurlukte secim maskesi)."""
@@ -99,7 +99,12 @@ def _text_layer(design: Image.Image, rgb):
     a = arr[..., 3]
     lum = arr[..., 0] * 0.2126 + arr[..., 1] * 0.7152 + arr[..., 2] * 0.0722
     solid = a > 0.45
-    dark = solid & (lum < 0.36)
+    if light_mode:
+        # ACIK TISORT: beyaz / cok acik (renksiz) yazilar koyulasir
+        chroma = arr[..., :3].max(-1) - arr[..., :3].min(-1)
+        dark = solid & (lum > 0.78) & (chroma < 0.14)
+    else:
+        dark = solid & (lum < 0.36)
     lightfill = solid & ~dark
     ys, xs = np.nonzero(solid)
     if not len(ys):
@@ -138,7 +143,7 @@ def _text_layer(design: Image.Image, rgb):
     # doku korunur: orijinal koyulugun hafif farki acik renkte de gorunur
     full = np.asarray(design).astype(np.float32) / 255.0
     fl = full[..., 0] * 0.2126 + full[..., 1] * 0.7152 + full[..., 2] * 0.0722
-    shade = 0.88 + 0.12 * np.clip(fl / 0.36, 0, 1)
+    shade = (1.0 + 0.0 * fl) if light_mode else (0.88 + 0.12 * np.clip(fl / 0.36, 0, 1))
     col = (np.array(rgb, np.float32)[None, None, :] * shade[..., None])
     col[np.asarray(al) == 0] = rgb   # bos yerler tek renk: dosya kucuk kalir
     lay = Image.fromarray(np.clip(col, 0, 255).astype(np.uint8), "RGB").convert("RGBA")
@@ -228,7 +233,7 @@ class handler(BaseHTTPRequestHandler):
                 txt = req.get("text")
                 tl, tmask = (None, None)
                 if txt:
-                    tl, tmask = _text_layer(design, TEXT_RGB.get(str(txt), TEXT_RGB["krem"]))
+                    tl, tmask = _text_layer(design, TEXT_RGB.get(str(txt), TEXT_RGB["krem"]), str(txt) == "siyah")
                 w = float(req.get("width") or 0)
                 lay = _outline_layer(design, w, tmask) if w > 0 else None
                 out = {"ok": True}
