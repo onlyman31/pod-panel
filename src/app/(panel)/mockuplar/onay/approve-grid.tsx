@@ -5,6 +5,20 @@ import { approveTemplate, nudgeTemplate } from "../actions";
 
 export type ApproveItem = { id: string; name: string; color: string; kind: string; approved: boolean };
 const KIND: Record<string, string> = { katli: "Katlı", model: "Modelli", duz: "Düz" };
+// aynı anda en fazla 4 önizleme (hepsi birden istenince hepsi yavaşlıyor; üsttekiler önce gelsin)
+let running = 0;
+const waiting: (() => void)[] = [];
+async function slot<T>(fn: () => Promise<T>): Promise<T> {
+  if (running >= 4) await new Promise<void>((r) => waiting.push(r));
+  running++;
+  try {
+    return await fn();
+  } finally {
+    running--;
+    waiting.shift()?.();
+  }
+}
+
 const PLACES = [
   ["buyuk", "Büyük"],
   ["orta", "Minimalist"],
@@ -20,10 +34,13 @@ function Card({ it, design, place, onApproved }: { it: ApproveItem; design: stri
 
   useEffect(() => {
     let dead = false;
-    fetch("/api/mockups/preview", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ templateId: it.id, designId: design, cache: true, placement: place }),
+    slot(() => {
+      if (!dead) setBusy(true);
+      return fetch("/api/mockups/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ templateId: it.id, designId: design, cache: true, placement: place }),
+      });
     })
       .then(async (r) => {
         if (dead) return;
