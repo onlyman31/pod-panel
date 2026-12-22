@@ -31,6 +31,8 @@ export default async function ApprovePage() {
     thumb: thumbs[i]?.signedUrl ?? null,
     size: ((r.cfg as { size?: number[] } | null)?.size ?? null) as number[] | null,
     corners: ((r.cfg as { areas?: { corners?: number[][] }[] } | null)?.areas?.[0]?.corners ?? null) as number[][] | null,
+    placeCorners: ((r.cfg as { areas?: { place_corners?: Record<string, number[][]> }[] } | null)?.areas?.[0]?.place_corners ?? {}) as Record<string, number[][]>,
+    approvedPlaces: ((r.cfg as { approved_places?: Record<string, boolean> } | null)?.approved_places ?? {}) as Record<string, boolean>,
   }));
   return (
     <>

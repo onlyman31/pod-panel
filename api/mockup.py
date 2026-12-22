@@ -76,6 +76,8 @@ class handler(BaseHTTPRequestHandler):
                 for a in cfg.get("areas") or []:
                     if isinstance(a.get("corners"), list):
                         a["corners"] = [[p[0] * cs, p[1] * cs] for p in a["corners"]]
+                    if isinstance(a.get("place_corners"), dict):
+                        a["place_corners"] = {k: [[p[0] * cs, p[1] * cs] for p in v] for k, v in a["place_corners"].items() if isinstance(v, list)}
                     if isinstance(a.get("rect"), list):
                         a["rect"] = [v * cs for v in a["rect"]]
             ms = int(req.get("max_side") or 0)
@@ -86,6 +88,8 @@ class handler(BaseHTTPRequestHandler):
                 for a in cfg.get("areas") or []:
                     if isinstance(a.get("corners"), list):
                         a["corners"] = [[p[0] * sc, p[1] * sc] for p in a["corners"]]
+                    if isinstance(a.get("place_corners"), dict):
+                        a["place_corners"] = {k: [[p[0] * sc, p[1] * sc] for p in v] for k, v in a["place_corners"].items() if isinstance(v, list)}
                     if isinstance(a.get("rect"), list):
                         a["rect"] = [v * sc for v in a["rect"]]
                 if design.width > ms * 1.2:

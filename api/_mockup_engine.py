@@ -137,8 +137,14 @@ def prepare(mockup, cfg):
         # TAM DOLDUR: 4 serbest kose (sol-ust, sag-ust, sag-alt, sol-alt); aci koselerden gelir
         quad = np.array(c["corners"], float)
         # HAZIR YERLESIMLER: cerceve = buyuk baski alani; minimalist ve cep ondan otomatik turetilir
-        pl = PLACEMENTS.get(str(c.get("placement") or "buyuk"))
-        if pl:
+        pk = str(c.get("placement") or "buyuk")
+        own = (c.get("place_corners") or {}).get(pk) if isinstance(c.get("place_corners"), dict) else None
+        pl = PLACEMENTS.get(pk)
+        if own and len(own) == 4:
+            # Sablon onayinda bu yerlesim icin ayri cizilmis alan
+            quad = np.array(own, float)
+            c["corners"] = quad.tolist()
+        elif pl:
             quad = _sub_quad(quad, *pl)
             c["corners"] = quad.tolist()
         c["rect"] = [float(quad[:, 0].min()), float(quad[:, 1].min()), float(quad[:, 0].max()), float(quad[:, 1].max())]

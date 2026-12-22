@@ -12,11 +12,23 @@ export type ApproveItem = {
   thumb: string | null;
   size: number[] | null;
   corners: number[][] | null;
+  placeCorners: Record<string, number[][]>;
+  approvedPlaces: Record<string, boolean>;
 };
+// motorla aynı: minimalist / cep alanı, ayrı çizilmemişse büyük çerçeveden türetilir
+const SUB: Record<string, [number, number, number, number]> = { orta: [0.225, 0.775, 0.05, 0.6], cep: [0.735, 0.925, 0.05, 0.24] };
+function subQuad(q: number[][], [u0, u1, v0, v1]: [number, number, number, number]) {
+  const at = (u: number, v: number) => [0, 1].map((k) => (1 - u) * (1 - v) * q[0][k] + u * (1 - v) * q[1][k] + u * v * q[2][k] + (1 - u) * v * q[3][k]);
+  return [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
+}
+function cornersFor(it: ApproveItem, place: string): number[][] | null {
+  if (place === "buyuk" || !SUB[place]) return it.corners;
+  return it.placeCorners?.[place] ?? (it.corners ? subQuad(it.corners, SUB[place]) : null);
+}
 const DARK = ["Black", "Pepper", "Graphite", "Navy", "Espresso", "Blue Spruce", "Moss", "Midnight", "Hemp", "Grey", "Brown", "Crimson"];
 
 /** Anında görünüm: şablon fotoğrafı + tasarım çerçevenin içine düz yerleştirilmiş (gerçek önizleme gelene kadar) */
-function Quick({ it, corners, ds }: { it: ApproveItem; corners: number[][]; ds: { light: string | null; dark: string | null } }) {
+function Quick({ it, corners, ds, place }: { it: ApproveItem; corners: number[][]; ds: { light: string | null; dark: string | null }; place?: string }) {
   if (!it.thumb || !it.size) return null;
   const [W, H] = it.size;
   const k = Math.min(1, 1100 / Math.max(W, H));
@@ -27,7 +39,8 @@ function Quick({ it, corners, ds }: { it: ApproveItem; corners: number[][]; ds: 
   const vx = c[3][0] - c[0][0], vy = c[3][1] - c[0][1];
   const fw = Math.hypot(ux, uy), fh = Math.hypot(vx, vy);
   // tasarım (1050x1200) çerçeveye en-boy korunarak, üstten ortalı sığar
-  const da = 1050 / 1200;
+  // tasarımın kendi oranı bilinmiyor: büyükte dikey, minimalistte yatay şerit, cepte kare varsay
+  const da = place === "orta" ? 3 : place === "cep" ? 1 : 1050 / 1200;
   let dw = fw, dh = fw / da;
   if (dh > fh) (dh = fh), (dw = fh * da);
   const ox = (fw - dw) / 2;
@@ -77,8 +90,13 @@ function Card({
   ds: { light: string | null; dark: string | null };
   onApproved: (id: string, v: boolean) => void;
 }) {
-  const [corners, setCorners] = useState(it.corners);
-  const [quick, setQuick] = useState(false);
+  // her yerleşimin kendi alanı: büyük, minimalist, cep (birini ayarlamak diğerini değiştirmez)
+  const [cmap, setCmap] = useState<Record<string, number[][] | null>>(() => ({ buyuk: it.corners, orta: cornersFor(it, "orta"), cep: cornersFor(it, "cep") }));
+  const corners = cmap[place] ?? null;
+  const setCorners = (n: number[][]) => setCmap((m) => ({ ...m, [place]: n }));
+  const [quickAt, setQuickAt] = useState("");
+  const quick = quickAt === place;
+  const setQuick = (on: boolean) => setQuickAt(on ? place : "");
   const [src, setSrc] = useState<string | null>(null);
   const [busy, setBusy] = useState(true);
   const [ver, setVer] = useState(0);
@@ -135,13 +153,13 @@ function Card({
       op === "buyut" ? sc(1.04) : op === "kucult" ? sc(1 / 1.04) : op === "yukari" ? mv(-vx * 0.02, -vy * 0.02) : op === "asagi" ? mv(vx * 0.02, vy * 0.02) : op === "sola" ? mv(-ux * 0.02, -uy * 0.02) : mv(ux * 0.02, uy * 0.02);
     setCorners(n);
     setQuick(true);
-    if (it.approved) onApproved(it.id, false);
+    if (place === "buyuk" && it.approved) onApproved(it.id, false);
   };
   const showQuick = quick && corners && it.thumb && corners && it.thumb && it.size && (ds.light || ds.dark);
   const view = (cls: string) =>
     showQuick ? (
       <div className={"relative " + cls}>
-        <Quick it={it} corners={corners!} ds={ds} />
+        <Quick it={it} corners={corners!} ds={ds} place={place} />
       </div>
     ) : null;
   useEffect(() => {
@@ -184,13 +202,13 @@ function Card({
         disabled={busy || saving}
         onClick={async () => {
           setSaving(true);
-          if (it.approved) {
+          if (place === "buyuk" && it.approved && !quick) {
             const r = await approveTemplate(it.id, false);
             if (r.ok) onApproved(it.id, false);
           } else {
-            const r = corners ? await saveApproveTemplate(it.id, corners) : { ok: false };
+            const r = corners ? await saveApproveTemplate(it.id, corners, place) : { ok: false };
             if (r.ok) {
-              onApproved(it.id, true);
+              if (place === "buyuk") onApproved(it.id, true);
               if (quick) {
                 setBusy(true);
                 setVer((v) => v + 1);
@@ -201,7 +219,17 @@ function Card({
         }}
         className={"h-9 cursor-pointer rounded-lg text-sm font-semibold disabled:opacity-50 " + (it.approved ? "border border-line-strong bg-white" : "bg-[#3fb27f] text-white")}
       >
-        {saving ? "Kaydediliyor…" : it.approved ? "Onayı kaldır" : quick ? "✓ Onayla (kaydet)" : "✓ Onayla"}
+        {saving
+          ? "Kaydediliyor…"
+          : place !== "buyuk"
+            ? quick
+              ? `✓ ${place === "cep" ? "Cep" : "Minimalist"} alanını kaydet`
+              : `${place === "cep" ? "Cep" : "Minimalist"} alanı (büyüğü etkilemez)`
+            : it.approved && !quick
+              ? "Onayı kaldır"
+              : quick
+                ? "✓ Onayla (kaydet)"
+                : "✓ Onayla"}
       </button>
     </>
   );
@@ -220,7 +248,7 @@ function Card({
         )}
         {showQuick && (
           <div className="absolute inset-0 cursor-zoom-in" onClick={() => setZoom(true)}>
-            <Quick it={it} corners={corners!} ds={ds} />
+            <Quick it={it} corners={corners!} ds={ds} place={place} />
           </div>
         )}
         {(busy || err) && !showQuick && (
