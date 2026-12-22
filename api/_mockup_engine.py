@@ -713,8 +713,25 @@ def render(ctx, design, base=None):
                 k = min(1.0, fh / float(nh_full))
                 # TISORTTEN TASMASIN: katlanma yeri / tisortun alti cercevenin icindeyse tasarim kesilmez,
                 # ust kenar ayni kalir, oran korunarak kucultulur ve ortalanir (en az %35 boy)
-                if avail and avail > 20:
-                    k = min(k, max(0.35, (avail * 0.94) / float(nh_full)))
+                # tisortun alt siniri: renk maskesinin (tisort sekli, kolye/golge delikleri kapali) cercevenin
+                # orta sutunlarindaki en alt noktasi; yoksa eski olcum
+                sm = ctx.get("shirtmask")
+                top_y = float((q[0][1] + q[1][1]) / 2)
+                av = None
+                if sm is not None:
+                    xa, xb = int(min(q[:, 0])), int(max(q[:, 0]))
+                    xs = range(max(0, xa + (xb - xa) // 4), min(sm.shape[1], xb - (xb - xa) // 4), 5)
+                    bots = []
+                    for x in xs:
+                        rows = np.nonzero(sm[:, x] > 0.5)[0]
+                        if len(rows):
+                            bots.append(rows.max())
+                    if bots:
+                        av = float(np.percentile(bots, 30)) - top_y
+                if av is None:
+                    av = avail
+                if av and av > 20:
+                    k = min(k, max(0.35, (av * 0.95) / float(nh_full)))
                 nw = max(1, int(round(fw * k)))
                 nh = max(1, int(round(dh0 * nw / dw0)))
                 # CERCEVE = baski alaninin siniri: alt kenarindan asagi tasan kisim kesilir (asagi uzamaz)
