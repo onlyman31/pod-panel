@@ -14,7 +14,16 @@ type Tpl = { id: string; name: string; color: string; kind: string; url: string 
 
 const KIND_TR: Record<string, string> = { katli: "Katlı", manken: "Manken", model: "Modelli", duz: "Düz" };
 
-function TplCard(props: { t: Tpl; src: string | null; state: "" | "wait" | "run" | "err"; on: boolean; made: boolean; toggle: () => void; retry: () => void }) {
+function TplCard(props: {
+  t: Tpl;
+  src: string | null;
+  state: "" | "wait" | "run" | "err";
+  on: boolean;
+  made: boolean;
+  toggle: () => void;
+  retry: () => void;
+  zoom: (src: string, label: string) => void;
+}) {
   const { t } = props;
   return (
     <button
@@ -56,6 +65,20 @@ function TplCard(props: { t: Tpl; src: string | null; state: "" | "wait" | "run"
         <span className={"absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded border text-[11px] font-bold " + (props.on ? "border-accent bg-accent text-white" : "border-line-strong bg-white/90")}>
           {props.on ? "✓" : ""}
         </span>
+        {props.src && (
+          <span
+            role="button"
+            tabIndex={0}
+            title="Büyüt"
+            onClick={(e) => {
+              e.stopPropagation();
+              props.zoom(props.src!, `${t.color || t.name}${t.kind ? " · " + (KIND_TR[t.kind] ?? t.kind) : ""}`);
+            }}
+            className="absolute bottom-1.5 right-1.5 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-xl font-bold leading-none shadow hover:bg-ink hover:text-white"
+          >
+            +
+          </span>
+        )}
         {props.made && <span className="absolute right-1.5 top-1.5 rounded bg-ok-bg px-1.5 py-0.5 text-[10px] font-semibold text-ok">üretildi</span>}
       </div>
       <span className="line-clamp-1 text-[11px] font-semibold">
@@ -84,6 +107,18 @@ export function MockupPicker(props: {
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
   const [place, setPlace] = useState(props.placement ?? "buyuk");
+  const [big, setBig] = useState<{ src: string; label: string } | null>(null);
+  useEffect(() => {
+    if (!big) return;
+    const k = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setBig(null);
+      }
+    };
+    window.addEventListener("keydown", k, true);
+    return () => window.removeEventListener("keydown", k, true);
+  }, [big]);
   const pickPlace = async (p: string) => {
     if (p === place) return;
     setPlace(p);
@@ -227,6 +262,7 @@ export function MockupPicker(props: {
                   made={madeView.has(t.name)}
                   toggle={() => toggle(t.id)}
                   retry={() => setTick((x) => x + 1)}
+                  zoom={(src, label) => setBig({ src, label })}
                 />
               ))}
             </div>
@@ -243,6 +279,20 @@ export function MockupPicker(props: {
           </button>
         </div>
       </div>
+      {big && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4" onClick={() => setBig(null)}>
+          <div className="flex max-h-full flex-col gap-2 rounded-xl bg-white p-3" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between gap-3 text-sm font-semibold">
+              <span>{big.label}</span>
+              <button type="button" onClick={() => setBig(null)} className="cursor-pointer rounded-md border border-line-strong px-2 py-0.5">
+                ✕ Kapat
+              </button>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={big.src} alt={big.label} className="max-h-[calc(100vh-110px)] w-auto rounded-lg object-contain" />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
