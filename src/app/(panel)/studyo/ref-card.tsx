@@ -33,6 +33,8 @@ export function RefCard({ r }: { r: RefItem }) {
   const [confirmDel, setConfirmDel] = useState(false);
   const [open, setOpen] = useState(false);
   const [counts, setCounts] = useState<PlaceCounts>(defaultCounts());
+  // fikir türü seçimi: tıklayınca işaretlenir, üretim mavi düğmeyle başlar
+  const [vsel, setVsel] = useState<string[]>(["style"]);
   const router = useRouter();
 
   const reanalyze = async () => {
@@ -48,7 +50,9 @@ export function RefCard({ r }: { r: RefItem }) {
   const make = async (only?: string) => {
     const places = expandCounts(counts);
     if (!places.length) return setMsg("Yerleşimden en az 1 tane seç.");
-    const list = (only ? VARIANTS.filter((v) => v.key === only) : VARIANTS).flatMap((v) => places.map((pl) => ({ ...v, pl })));
+    const chosen = only ? VARIANTS.filter((v) => v.key === only) : VARIANTS.filter((v) => vsel.includes(v.key));
+    if (!chosen.length) return setMsg("Aynı stil / Aynı ruh / Yeni fikir'den en az birini seç.");
+    const list = chosen.flatMap((v) => places.map((pl) => ({ ...v, pl })));
     const fails: string[] = [];
     for (const [i, v] of list.entries()) {
       setBusy(`Üretiliyor ${i + 1}/${list.length}: ${v.label} · ${PL_TR[v.pl]} (~1 dk)`);
@@ -112,18 +116,23 @@ export function RefCard({ r }: { r: RefItem }) {
                 key={v.key}
                 type="button"
                 disabled={!!busy}
-                onClick={() => make(v.key)}
+                onClick={() => setVsel((x) => (x.includes(v.key) ? x.filter((k) => k !== v.key) : [...x, v.key]))}
                 title={r.analysis!.concepts.find((x) => x.variant === v.key)?.concept_tr ?? v.label}
-                className="min-h-8 cursor-pointer rounded-md border border-line-strong px-1 py-0.5 text-[11px] font-semibold leading-tight hover:border-ink disabled:opacity-50"
+                className={
+                  "min-h-8 cursor-pointer rounded-md border px-1 py-0.5 text-[11px] font-semibold leading-tight disabled:opacity-50 " +
+                  (vsel.includes(v.key) ? "border-accent bg-[#eef4ff] text-accent" : "border-line-strong hover:border-ink")
+                }
               >
+                {vsel.includes(v.key) ? "✓ " : ""}
                 {v.short}
-                <span className="block text-[9px] font-normal text-muted">{expandCounts(counts).length} adet</span>
               </button>
             ))}
           </div>
-          <button type="button" disabled={!!busy} onClick={() => make()} className="min-h-9 cursor-pointer rounded-lg bg-accent py-1 text-sm font-semibold leading-tight text-white disabled:opacity-60">
-            {r.ip === "red" ? "🛡" : "✨"} {3 * expandCounts(counts).length} {r.ip === "red" ? "telifsiz sürüm üret" : "benzer üret"}
-            <span className="block text-[10px] font-normal opacity-90">3 fikir (stil · ruh · yeni) × {expandCounts(counts).length} yerleşim</span>
+          <button type="button" disabled={!!busy || !vsel.length || !expandCounts(counts).length} onClick={() => make()} className="min-h-9 cursor-pointer rounded-lg bg-accent py-1 text-sm font-semibold leading-tight text-white disabled:opacity-60">
+            {r.ip === "red" ? "🛡" : "✨"} {vsel.length * expandCounts(counts).length} {r.ip === "red" ? "telifsiz tasarım üret" : "tasarım üret"}
+            <span className="block text-[10px] font-normal opacity-90">
+              {vsel.length} fikir × {expandCounts(counts).length} yerleşim
+            </span>
           </button>
         </>
       ) : (
@@ -182,8 +191,10 @@ export function RefCard({ r }: { r: RefItem }) {
             )}
             {canMake && (
               <button type="button" disabled={!!busy} onClick={() => (setOpen(false), make())} className="h-10 cursor-pointer rounded-lg bg-accent text-sm font-semibold text-white disabled:opacity-60">
-                {r.ip === "red" ? "🛡" : "✨"} {3 * expandCounts(counts).length} {r.ip === "red" ? "telifsiz sürüm üret" : "benzer üret"}
-            <span className="block text-[10px] font-normal opacity-90">3 fikir (stil · ruh · yeni) × {expandCounts(counts).length} yerleşim</span>
+                {r.ip === "red" ? "🛡" : "✨"} {vsel.length * expandCounts(counts).length} {r.ip === "red" ? "telifsiz tasarım üret" : "tasarım üret"}
+            <span className="block text-[10px] font-normal opacity-90">
+              {vsel.length} fikir × {expandCounts(counts).length} yerleşim
+            </span>
               </button>
             )}
           </div>
