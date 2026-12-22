@@ -32,7 +32,7 @@ const mapOf = (a: { corners: number[][] | null; placeCorners: Record<string, num
 const DARK = ["Black", "Pepper", "Graphite", "Navy", "Espresso", "Blue Spruce", "Moss", "Midnight", "Hemp", "Grey", "Brown", "Crimson"];
 
 /** Anında görünüm: şablon fotoğrafı + tasarım çerçevenin içine düz yerleştirilmiş (gerçek önizleme gelene kadar) */
-function Quick({ it, quads, ds, place, active }: { it: ApproveItem; quads: number[][][]; ds: { light: string | null; dark: string | null }; place?: string; active?: number }) {
+function Quick({ it, quads, ds, place, active, occ }: { it: ApproveItem; quads: number[][][]; ds: { light: string | null; dark: string | null }; place?: string; active?: number; occ?: string | null }) {
   if (!it.thumb || !it.size) return null;
   const [W, H] = it.size;
   const k = Math.min(1, 1100 / Math.max(W, H));
@@ -46,6 +46,8 @@ function Quick({ it, quads, ds, place, active }: { it: ApproveItem; quads: numbe
       {quads.map((q, i) => (
         <QuickOne key={i} q={q} k={k} src={src} place={place} mark={quads.length > 1 && i === active} />
       ))}
+      {/* kolye, saç, takı: tasarımın ÜSTÜNDE kalır (gerçek önizlemedeki gibi) */}
+      {occ && <image href={occ} x={0} y={0} width={w} height={h} preserveAspectRatio="none" />}
     </svg>
   );
 }
@@ -109,6 +111,15 @@ function Card({
   const corners = amap[ai]?.[place] ?? null;
   const setCorners = (n: number[][]) => setAmap((l) => l.map((m, i) => (i === ai ? { ...m, [place]: n } : m)));
   const quads = amap.map((m) => m[place]).filter((q): q is number[][] => !!q && q.length === 4);
+  const [occ, setOcc] = useState<string | null>(null);
+  const occAsked = useRef(false);
+  const loadOcc = () => {
+    if (occAsked.current || !design) return;
+    occAsked.current = true;
+    fetch("/api/mockups/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templateId: it.id, designId: design, occluder: true }) })
+      .then(async (r) => (r.ok && (r.headers.get("content-type") ?? "").startsWith("image/png") ? setOcc(URL.createObjectURL(await r.blob())) : (occAsked.current = false)))
+      .catch(() => (occAsked.current = false));
+  };
   const [quickAt, setQuickAt] = useState("");
   const quick = quickAt === place + ":" + ai;
   const setQuick = (on: boolean) => setQuickAt(on ? place + ":" + ai : "");
@@ -168,13 +179,14 @@ function Card({
       op === "buyut" ? sc(1.04) : op === "kucult" ? sc(1 / 1.04) : op === "yukari" ? mv(-vx * 0.02, -vy * 0.02) : op === "asagi" ? mv(vx * 0.02, vy * 0.02) : op === "sola" ? mv(-ux * 0.02, -uy * 0.02) : mv(ux * 0.02, uy * 0.02);
     setCorners(n);
     setQuick(true);
+    loadOcc();
     if (place === "buyuk" && it.approved) onApproved(it.id, false);
   };
   const showQuick = quick && corners && it.thumb && corners && it.thumb && it.size && (ds.light || ds.dark);
   const view = (cls: string) =>
     showQuick ? (
       <div className={"relative " + cls}>
-        <Quick it={it} quads={quads} ds={ds} place={place} active={ai} />
+        <Quick it={it} quads={quads} ds={ds} place={place} active={ai} occ={occ} />
       </div>
     ) : null;
   useEffect(() => {
@@ -315,7 +327,7 @@ function Card({
         )}
         {showQuick && (
           <div className="absolute inset-0 cursor-zoom-in" onClick={() => setZoom(true)}>
-            <Quick it={it} quads={quads} ds={ds} place={place} active={ai} />
+            <Quick it={it} quads={quads} ds={ds} place={place} active={ai} occ={occ} />
           </div>
         )}
         {(busy || err) && !showQuick && (
