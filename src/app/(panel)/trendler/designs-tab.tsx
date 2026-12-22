@@ -23,6 +23,13 @@ const dayFmt = new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", d
 
 export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref, hideFinalize = false, byDate = false, onlyQueued = false, automation = false, source }: { source?: "ref" | "trend"; cardId: string | null; onlySaved: boolean; onlyQueued?: boolean; automation?: boolean; refOnly?: boolean; base?: string; savedHref?: string; hideFinalize?: boolean; byDate?: boolean }) {
   const supabase = await createClient();
+  // sayaçlar ve şablon listesi ana sorguyla aynı anda (sırayla beklemek sayfayı yavaşlatıyordu)
+  const sidePromise = Promise.all([
+    supabase.from("designs").select("id", { count: "exact", head: true }).eq("print_status", "clean"),
+    supabase.from("designs").select("id", { count: "exact", head: true }).eq("print_status", "ready"),
+    supabase.from("mockup_templates").select("id, product").eq("enabled", true),
+    getAuth().then(async (me) => ({ me, charts: me ? (await listCharts(supabase, me.id)).length : 0 })),
+  ]);
   let qb = supabase
     .from("designs")
     .select("id, card_id, group_title, product_type, concept, quality, width, height, storage_path, status, error, saved, model, created_at, clean_path, print_path, print_status, prep_report, seo, variant, dark_of, ref_id, parent_id, queued_at, etsy, studio, auto_paused, auto, video, mock_tpls")
@@ -168,14 +175,8 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
     groups.set(key, g);
   }
 
-  const [{ count: waitingCount }, { count: readyCount }, { data: tplProducts }, me] = await Promise.all([
-    supabase.from("designs").select("id", { count: "exact", head: true }).eq("print_status", "clean"),
-    supabase.from("designs").select("id", { count: "exact", head: true }).eq("print_status", "ready"),
-    supabase.from("mockup_templates").select("id, product").eq("enabled", true),
-    getAuth(),
-  ]);
+  const [{ count: waitingCount }, { count: readyCount }, { data: tplProducts }, { charts: chartCount }] = await sidePromise;
   const enabledIds = new Set((tplProducts ?? []).map((t) => t.id as string));
-  const chartCount = me ? (await listCharts(supabase, me.id)).length : 0;
   const withTpl = new Set((tplProducts ?? []).map((t) => t.product as string));
   const tplCount = new Map<string, number>();
   for (const t of tplProducts ?? []) tplCount.set(t.product as string, (tplCount.get(t.product as string) ?? 0) + 1);
