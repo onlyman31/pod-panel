@@ -70,15 +70,23 @@ export function RefAdd({ uid, shops }: { uid: string; shops: { id: string; name:
     return () => window.removeEventListener("paste", onPaste);
   });
 
+  // birden çok adres: her satıra (ya da boşlukla ayrılmış) bir adres
   const fromUrl = async () => {
-    if (!url.trim()) return;
+    const list = [...new Set(url.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /^https?:\/\//.test(x)))];
+    if (!list.length) return;
     setBusy(true);
-    setMsg("Görsel indiriliyor…");
-    const r = await addRefFromUrl({ url, product, shopId: shop || null });
-    if (r.id) {
-      setUrl("");
-      await analyze(r.id);
-    } else setMsg(r.error ?? "Eklenemedi.");
+    let ok = 0;
+    const bad: string[] = [];
+    for (let i = 0; i < list.length; i++) {
+      setMsg(`Görsel indiriliyor… ${i + 1}/${list.length}`);
+      const r = await addRefFromUrl({ url: list[i], product, shopId: shop || null });
+      if (r.id) {
+        ok++;
+        await analyze(r.id);
+      } else bad.push(list[i]);
+    }
+    setUrl(bad.join("\n"));
+    setMsg(`${ok} referans eklendi.` + (bad.length ? ` ${bad.length} adres eklenemedi (kutuda kaldı).` : ""));
     setBusy(false);
   };
 
@@ -95,7 +103,7 @@ export function RefAdd({ uid, shops }: { uid: string; shops: { id: string; name:
     >
       <h2 className="font-display text-base font-bold">➕ Referans ekle</h2>
       <p className="text-sm text-muted">
-        Etsy&apos;de beğendiğin tişörtün <strong>ekran görüntüsünü al ve burada Ctrl+V</strong> yap — ya da görseli buraya sürükle, dosya seç veya görsele sağ
+        Etsy&apos;de beğendiğin tişörtün <strong>ekran görüntüsünü al ve burada Ctrl+V</strong> yap — ya da görselleri buraya sürükle, birden çok dosya seç veya görsele sağ
         tıklayıp &quot;Resim adresini kopyala&quot; ile aldığın adresi yapıştır.
       </p>
       <div className="flex flex-wrap items-center gap-2">
@@ -121,14 +129,15 @@ export function RefAdd({ uid, shops }: { uid: string; shops: { id: string; name:
         <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => uploadFiles([...(e.target.files ?? [])])} />
       </div>
       <div className="flex flex-wrap gap-2">
-        <input
+        <textarea
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://i.etsystatic.com/... (görsel adresi)"
-          className="h-10 min-w-0 flex-1 rounded-lg border border-line-strong px-3 text-sm"
+          rows={Math.min(6, Math.max(1, url.split("\n").length))}
+          placeholder="https://i.etsystatic.com/... (görsel adresi — birden çok adresi alt alta yapıştırabilirsin)"
+          className="min-h-10 min-w-0 flex-1 resize-y rounded-lg border border-line-strong px-3 py-2 text-sm"
         />
         <button type="button" disabled={busy || !url.trim()} onClick={fromUrl} className="h-10 cursor-pointer rounded-lg border border-line-strong px-4 text-sm font-semibold hover:border-ink disabled:opacity-50">
-          Adresten ekle
+          {url.split(/[\s,]+/).filter((x) => /^https?:\/\//.test(x)).length > 1 ? `${url.split(/[\s,]+/).filter((x) => /^https?:\/\//.test(x)).length} adresten ekle` : "Adresten ekle"}
         </button>
       </div>
       {msg && <p className="text-sm font-semibold">{msg}</p>}

@@ -52,7 +52,7 @@ export function RefCard({ r }: { r: RefItem }) {
     const fails: string[] = [];
     for (const [i, v] of list.entries()) {
       setBusy(`Üretiliyor ${i + 1}/${list.length}: ${v.label} · ${PL_TR[v.pl]} (~1 dk)`);
-      const x = await fetch("/api/studio/similar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refId: r.id, variant: v.key, placement: v.pl }) })
+      const x = await fetch("/api/studio/similar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refId: r.id, variant: v.key, placement: v.pl, safe: r.ip === "red" }) })
         .then((y) => y.json())
         .catch(() => null);
       if (!x?.ok) fails.push(`${v.label} · ${PL_TR[v.pl]}: ${x?.error ?? "olmadı"}`);
@@ -98,9 +98,11 @@ export function RefCard({ r }: { r: RefItem }) {
         </div>
       </div>
       <span className={"w-fit rounded px-2 py-0.5 text-[11px] font-semibold " + ip.c}>{ip.t}</span>
-      {r.ip === "red" ? (
-        <p className="text-xs font-semibold text-warn">Telifli öğe var; benzeri üretilmez.</p>
-      ) : r.analysis ? (
+      {r.ip === "red" && <p className="text-xs font-semibold text-warn">Telifli öğe var: {r.analysis?.ip_reason_tr ?? "benzeri olduğu gibi üretilmez."}</p>}
+      {r.ip === "red" && r.analysis && (
+        <p className="text-[11px] text-muted">🛡 Aşağıdaki düğmeler aynı temayı markasız/telifsiz öğelerle üretir (ör. markalı konsol yerine logosuz retro konsol, kaset, disket).</p>
+      )}
+      {r.analysis ? (
         <>
           <PlacementCounts value={counts} onChange={setCounts} compact />
           <div className="grid grid-cols-3 gap-1">
@@ -118,7 +120,7 @@ export function RefCard({ r }: { r: RefItem }) {
             ))}
           </div>
           <button type="button" disabled={!!busy} onClick={() => make()} className="h-9 cursor-pointer rounded-lg bg-accent text-sm font-semibold text-white disabled:opacity-60">
-            ✨ {3 * expandCounts(counts).length} benzer üret
+            {r.ip === "red" ? "🛡" : "✨"} {3 * expandCounts(counts).length} {r.ip === "red" ? "telifsiz sürüm üret" : "benzer üret"}
           </button>
         </>
       ) : (
@@ -177,7 +179,7 @@ export function RefCard({ r }: { r: RefItem }) {
             )}
             {canMake && (
               <button type="button" disabled={!!busy} onClick={() => (setOpen(false), make())} className="h-10 cursor-pointer rounded-lg bg-accent text-sm font-semibold text-white disabled:opacity-60">
-                ✨ {3 * expandCounts(counts).length} benzer üret
+                {r.ip === "red" ? "🛡" : "✨"} {3 * expandCounts(counts).length} {r.ip === "red" ? "telifsiz sürüm üret" : "benzer üret"}
               </button>
             )}
           </div>

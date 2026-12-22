@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient, getAuth } from "@/lib/supabase/server";
 import { loadIpTerms } from "@/lib/trend-data";
 import { canvasFor, isPlacement, placementPrompt } from "@/lib/placement";
-import { AiError, editImage, generateImage } from "@/lib/openai";
+import { AiError, askJson, editImage, generateImage } from "@/lib/openai";
 import { PRODUCTS, isProduct, type ProductType } from "@/lib/products";
 import { freePrompt, stylePrompt, toDataUrl, type RefAnalysis, type Variant } from "@/lib/studio";
 
@@ -13,21 +13,37 @@ export async function POST(req: NextRequest) {
   const me = await getAuth();
   if (!me) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
   const supabase = await createClient();
-  const body = (await req.json().catch(() => null)) as { refId?: string; variant?: Variant; quality?: string; placement?: string } | null;
+  const body = (await req.json().catch(() => null)) as { refId?: string; variant?: Variant; quality?: string; placement?: string; safe?: boolean } | null;
   const variant: Variant = body?.variant === "free" || body?.variant === "fresh" ? body.variant : "style";
   const quality = ["low", "medium", "high"].includes(String(body?.quality)) ? String(body?.quality) : "medium";
   const { data: ref } = await supabase.from("design_refs").select("id, storage_path, product_type, shop_id, title, analysis, ip_status").eq("id", String(body?.refId ?? "")).maybeSingle();
   if (!ref) return NextResponse.json({ ok: false, error: "Referans bulunamadı." });
   const a = ref.analysis as RefAnalysis | null;
   if (!a) return NextResponse.json({ ok: false, error: "Önce referans okunmalı." });
-  if (ref.ip_status === "red") return NextResponse.json({ ok: false, error: "Bu referansta telifli karakter/marka var; benzeri üretilmez." });
+  // Telifli referans: yalnız "telifsiz sürüm" ile — markalı öğeler markasız eşdeğerleriyle değiştirilir, referans görseli modele verilmez
+  const safe = ref.ip_status === "red";
+  if (safe && !body?.safe) return NextResponse.json({ ok: false, error: "Bu referansta telifli karakter/marka var; '🛡 Telifsiz sürüm' ile üret." });
 
   const product: ProductType = isProduct(ref.product_type as string) ? (ref.product_type as ProductType) : "tshirt";
   const p = PRODUCTS[product];
-  const c = a.concepts.find((x) => x.variant === variant) ?? a.concepts[0];
+  let c = a.concepts.find((x) => x.variant === variant) ?? a.concepts[0];
+  if (safe) {
+    try {
+      const r = await askJson<{ concept_en: string; concept_tr: string }>({
+        system:
+          "You rewrite t-shirt design concepts so they are 100% free of intellectual property. Remove EVERY copyrighted or trademarked character, mascot, brand, product design (e.g. Game Boy, Nintendo controller, Switch Joy-Con, iPod), logo, team, celebrity, movie/TV/game/song reference and trademarked slogan. Replace each with a generic, unbranded equivalent that keeps the same theme, humor and mood (e.g. a generic retro handheld game console with no logo, a cassette tape, a floppy disk, a VHS tape, a rotary phone). Never describe a shape that is recognizably a specific branded product. Keep any generic short phrase if it is not a trademark. Output English concept_en (exact text to print in quotes, subject, style, palette) and a short Turkish concept_tr.",
+        user: `Reference summary: ${a.summary_tr}\nIP problem: ${a.ip_reason_tr}\nReference style: ${a.style_en}; palette: ${a.palette_en}; layout: ${a.layout_en}\nConcept to rewrite (${variant}): ${c.concept_en}`,
+        schemaName: "safe_concept",
+        schema: { type: "object", additionalProperties: false, required: ["concept_en", "concept_tr"], properties: { concept_en: { type: "string" }, concept_tr: { type: "string" } } },
+      });
+      c = { ...c, concept_en: r.concept_en, concept_tr: "🛡 " + r.concept_tr };
+    } catch {
+      return NextResponse.json({ ok: false, error: "Telifsiz sürüm hazırlanamadı." });
+    }
+  }
   const custom = await loadIpTerms(supabase);
   const placement = isPlacement(body?.placement) ? body.placement : "buyuk";
-  const prompt = (variant === "style" ? stylePrompt(product, c.concept_en, a, custom) : freePrompt(product, c.concept_en, variant === "free" ? a : null, custom)) + placementPrompt(placement);
+  const prompt = (safe ? freePrompt(product, c.concept_en, a, custom) : variant === "style" ? stylePrompt(product, c.concept_en, a, custom) : freePrompt(product, c.concept_en, variant === "free" ? a : null, custom)) + placementPrompt(placement);
 
   const { data: row, error } = await supabase
     .from("designs")
@@ -52,7 +68,7 @@ export async function POST(req: NextRequest) {
 
   try {
     let img;
-    if (variant === "style") {
+    if (variant === "style" && !safe) {
       const { data: f } = await supabase.storage.from("designs").download(ref.storage_path as string);
       if (!f) throw new AiError("Referans görseli okunamadı.", "api");
       const { png } = await toDataUrl(Buffer.from(await f.arrayBuffer()));
