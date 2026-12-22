@@ -1,6 +1,9 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import sharp from "sharp";
+import { autoFrame, rectOf } from "@/lib/auto-frame";
 import { createClient } from "@/lib/supabase/server";
 import { isProduct } from "@/lib/products";
 
@@ -57,6 +60,8 @@ export async function addPhotoTemplate(input: { product: string; name: string; s
     .select("id")
     .single();
   if (error || !data) return { error: "Kaydedilemedi (aynı isimde şablon olabilir).", id: null };
+  // yeni fotoğrafın baskı alanı arka planda kendiliğinden çizilir
+  after(() => autoFrameTemplate(data.id as string).catch(() => null));
   revalidatePath("/mockuplar");
   return { error: null, id: data.id as string };
 }
@@ -92,7 +97,40 @@ export async function addBulkTemplate(input: { product: string; name: string; st
     .select("id")
     .single();
   if (error || !data) return { error: "Kaydedilemedi.", id: null, draft };
+  if (draft) after(() => autoFrameTemplate(data.id as string).catch(() => null));
   return { error: null, id: data.id as string, draft };
+}
+
+/**
+ * Şablonun büyük baskı alanını fotoğraftan kendiliğinden çizer (yapay zekâ yaka + göğüs genişliğini bulur,
+ * çerçeve sabit kuralla çıkar). Taslak şablonda "önerildi" işaretlenir; açık şablonda doğrudan kullanılır.
+ */
+export async function autoFrameTemplate(id: string): Promise<{ ok: boolean; message: string; corners?: number[][] }> {
+  const { supabase } = await sb();
+  const { data: t } = await supabase.from("mockup_templates").select("id, storage_path, cfg").eq("id", id).maybeSingle();
+  if (!t) return { ok: false, message: "Şablon bulunamadı." };
+  const { data: f } = await supabase.storage.from("mockups").download(t.storage_path as string);
+  if (!f) return { ok: false, message: "Fotoğraf okunamadı." };
+  const buf = Buffer.from(await f.arrayBuffer());
+  const meta = await sharp(buf).metadata();
+  const W = meta.width ?? 0, H = meta.height ?? 0;
+  if (!W || !H) return { ok: false, message: "Fotoğraf boyutu okunamadı." };
+  let corners: number[][] | null = null;
+  try {
+    corners = await autoFrame(buf, W, H);
+  } catch (e) {
+    return { ok: false, message: "Otomatik yerleşim çalışmadı: " + (e instanceof Error ? e.message : String(e)).slice(0, 160) };
+  }
+  if (!corners) return { ok: false, message: "Fotoğrafta tişörtün önü bulunamadı; çerçeveyi elle çiz." };
+  const cfg = (t.cfg ?? {}) as { areas?: Record<string, unknown>[]; draft?: boolean } & Record<string, unknown>;
+  const areas = Array.isArray(cfg.areas) && cfg.areas.length ? cfg.areas : [{ type: "tisort", align: "top" }];
+  areas[0] = { ...areas[0], corners, rect: rectOf(corners), angle: 0, folded: false, print_scale: 1, fill: true };
+  const next = { ...cfg, areas, ...(cfg.draft ? { proposed: true } : {}) };
+  const { error } = await supabase.from("mockup_templates").update({ cfg: next }).eq("id", id);
+  if (error) return { ok: false, message: "Kaydedilemedi." };
+  revalidatePath("/mockuplar");
+  revalidatePath(`/mockuplar/${id}`);
+  return { ok: true, message: "Baskı alanı otomatik yerleşti.", corners };
 }
 
 export async function refreshMockups() {

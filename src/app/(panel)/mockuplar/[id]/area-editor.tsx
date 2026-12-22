@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { saveTemplateArea } from "../actions";
+import { autoFrameTemplate, saveTemplateArea } from "../actions";
 
 type Area = { rect: number[] | null; angle: number; folded: boolean; print_scale: number; fill?: boolean; corners?: number[][] | null };
 type Drag = { mode: "new" | "move" | "tl" | "tr" | "bl" | "br" | "c0" | "c1" | "c2" | "c3" | "e0" | "e1" | "e2" | "e3" | "cmove" | "rot"; x: number; y: number; r: number[]; c?: number[][] };
@@ -438,6 +438,17 @@ export function AreaEditor(props: {
   }, [nat, design, corners]);
 
   const [place, setPlace] = useState("buyuk");
+  const [autoBusy, setAutoBusy] = useState(false);
+  const runAuto = async () => {
+    setAutoBusy(true);
+    const r = await autoFrameTemplate(props.id);
+    setAutoBusy(false);
+    if (r.ok && r.corners) {
+      setCorners(r.corners);
+      setFillInfo(null);
+    }
+    setMsg(r.message);
+  };
   const runPreview = async () => {
     void loadOcc();
     if (!ok) return setMsg("Önce baskı alanını çiz.");
@@ -662,6 +673,17 @@ export function AreaEditor(props: {
                 Düz
               </button>
             </div>
+          )}
+          {fill && (
+            <button
+              type="button"
+              disabled={autoBusy}
+              onClick={runAuto}
+              title="Yaka ve göğüs genişliğini bulup baskı alanını her şablonda aynı kurala göre çizer"
+              className="h-10 cursor-pointer rounded-lg border border-[#c9b3f5] bg-[#f6f1ff] px-3 text-sm font-semibold text-[#5b2bb5] disabled:opacity-50"
+            >
+              {autoBusy ? "Yerleştiriliyor…" : "✨ Otomatik yerleştir"}
+            </button>
           )}
           {fill && (
             <div className="flex h-10 items-center gap-1 rounded-lg border border-line-strong px-1 text-sm" title="Turuncu çerçeve büyük baskı alanıdır; minimalist ve cep yeri ondan otomatik çıkar">
