@@ -166,12 +166,22 @@ def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
                 gap = max(b0 - x1, x0 - b1, 0)
                 if abs(ci - cj) <= 0.5 * max(h, hj) and 0.35 <= hj / h <= 2.8 and gap <= 1.6 * max(h, hj):
                     par[root(i)] = root(j)
-        size = {}
+        groups = {}
         for i in cand:
-            size[root(i)] = size.get(root(i), 0) + 1
-        for i in cand:
-            if size[root(i)] < 3:
-                sel[i] = False
+            groups.setdefault(root(i), []).append(i)
+        for g in groups.values():
+            hs = sorted(boxes[i][1] - boxes[i][0] for i in g)
+            med = max(1, hs[len(hs) // 2])
+            # yazi satiri: harfler ayni boyda (yildiz/suslerin boyu farkli) ve yatayda yayilir
+            keep = [i for i in g if 0.6 <= (boxes[i][1] - boxes[i][0]) / med <= 1.7]
+            ok = len(keep) >= 4
+            if ok:
+                xs0 = min(boxes[i][2] for i in keep)
+                xs1 = max(boxes[i][3] for i in keep)
+                ok = (xs1 - xs0) >= 3.0 * med
+            for i in g:
+                if not ok or i not in keep:
+                    sel[i] = False
     if not sel.any():
         return None, None
     mask = sel[lab] & (ndimage.binary_dilation(target, iterations=1) if light_mode else True)
