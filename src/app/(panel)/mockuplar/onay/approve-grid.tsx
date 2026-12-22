@@ -117,12 +117,26 @@ function Card({
   const quads = amap.map((m) => m[place]).filter((q): q is number[][] => !!q && q.length === 4);
   const [occ, setOcc] = useState<string | null>(null);
   const occAsked = useRef(false);
-  const loadOcc = () => {
-    if (occAsked.current || !design) return;
-    occAsked.current = true;
-    fetch("/api/mockups/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templateId: it.id, designId: design, occluder: true }) })
-      .then(async (r) => (r.ok && (r.headers.get("content-type") ?? "").startsWith("image/png") ? setOcc(URL.createObjectURL(await r.blob())) : (occAsked.current = false)))
-      .catch(() => (occAsked.current = false));
+  // kolye/saç katmanı ekrandaki (kaydedilmemiş) alana göre hesaplanır; ayar durunca yenilenir
+  const occTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const occSeq = useRef(0);
+  const loadOcc = (quadsNow?: number[][][]) => {
+    if (!design) return;
+    if (occTimer.current) clearTimeout(occTimer.current);
+    occTimer.current = setTimeout(() => {
+      const seq = ++occSeq.current;
+      occAsked.current = true;
+      fetch("/api/mockups/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ templateId: it.id, designId: design, occluder: true, quads: quadsNow }),
+      })
+        .then(async (r) => {
+          if (seq !== occSeq.current) return;
+          if (r.ok && (r.headers.get("content-type") ?? "").startsWith("image/png")) setOcc(URL.createObjectURL(await r.blob()));
+        })
+        .catch(() => null);
+    }, 700);
   };
   const [quickAt, setQuickAt] = useState("");
   const quick = quickAt === place + ":" + ai;
@@ -194,7 +208,7 @@ function Card({
     setCorners(n);
     if (op.startsWith("gen_") || op.startsWith("dar_")) setSmap((l) => { const c2 = [...l]; while (c2.length <= ai) c2.push({}); c2[ai] = { ...c2[ai], [place]: true }; return c2; });
     setQuick(true);
-    loadOcc();
+    loadOcc(amap.map((m, i) => (i === ai ? n : (m[place] ?? m.buyuk)) as number[][]));
     if (place === "buyuk" && it.approved) onApproved(it.id, false);
   };
   const showQuick = quick && corners && it.thumb && corners && it.thumb && it.size && (ds.light || ds.dark);

@@ -105,6 +105,12 @@ class handler(BaseHTTPRequestHandler):
                         continue
                     bx0, by0, bx1, by1 = c["bbox"]
                     a = np.clip((1.0 - c["fabric"]) * 255.0, 0, 255).astype(np.uint8)
+                    # bolge kenarlarinda maske hatasi ince cizgi/cerceve gibi gorunmesin: kenar bandi sifirlanir
+                    bw = max(4, int(min(a.shape[:2]) * 0.012))
+                    a[:bw, :] = 0
+                    a[-bw:, :] = 0
+                    a[:, :bw] = 0
+                    a[:, -bw:] = 0
                     alpha[by0:by1, bx0:bx1] = np.maximum(alpha[by0:by1, bx0:bx1], a[: by1 - by0, : bx1 - bx0])
                 out = mock.convert("RGBA")
                 out.putalpha(Image.fromarray(alpha))

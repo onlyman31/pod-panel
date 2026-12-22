@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   const jwt = sess.session?.access_token;
   if (!jwt) return NextResponse.json({ ok: false, error: "Oturum bulunamadı, sayfayı yenile." }, { status: 401 });
 
-  const body = (await req.json().catch(() => null)) as { templateId?: string; designId?: string; cfg?: unknown; color?: string; cache?: boolean; occluder?: boolean; placement?: string } | null;
+  const body = (await req.json().catch(() => null)) as { templateId?: string; designId?: string; cfg?: unknown; color?: string; cache?: boolean; occluder?: boolean; placement?: string; quads?: number[][][] } | null;
   const { data: t } = await supabase.from("mockup_templates").select("id, storage_path, color, cfg").eq("id", String(body?.templateId ?? "")).maybeSingle();
   if (!t) return NextResponse.json({ ok: false, error: "Şablon bulunamadı." });
   const { data: d } = await supabase
@@ -34,6 +34,16 @@ export async function POST(req: NextRequest) {
   const placement = ["buyuk", "orta", "cep"].includes(String(body?.placement)) ? String(body?.placement) : ((d.prep_report as { placement?: string } | null)?.placement ?? "buyuk");
   const cfg = baseCfg ? structuredClone(baseCfg) : baseCfg;
   for (const a of cfg?.areas ?? []) a.placement = placement;
+  // ayar ekranı: kaydedilmemiş (ekranda ayarlanan) alanlarla kolye katmanı
+  if (Array.isArray(body?.quads))
+    (cfg?.areas ?? []).forEach((a, i) => {
+      const q = body!.quads![i];
+      if (Array.isArray(q) && q.length === 4) {
+        a.corners = q;
+        a.placement = "buyuk";
+        delete a.place_corners;
+      }
+    });
   const cachePath = body?.cache ? `${uid}/prev/${d.id}/${t.id}-${raw ? "raw-" : ""}${createHash("sha1").update("v5" + JSON.stringify(cfg ?? {})).digest("hex").slice(0, 10)}.jpg` : null;
   if (cachePath) {
     const { data: hit } = await supabase.storage.from("mockups").download(cachePath);
