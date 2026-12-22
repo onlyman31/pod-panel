@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { addTemplateArea, approveTemplate, quickDesignUrls, removeTemplateArea, saveApproveTemplate } from "../actions";
 
 export type ApproveItem = {
@@ -44,14 +44,15 @@ function Quick({ it, quads, ds, place, active, occ, stretch }: { it: ApproveItem
     <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
       <image href={it.thumb} x={0} y={0} width={w} height={h} />
       {quads.map((q, i) => (
-        <QuickOne key={i} q={q} k={k} src={src} place={place} mark={quads.length > 1 && i === active} stretch={!!stretch?.[i]} />
+        <QuickOne key={i} q={q} k={k} src={src} place={place} mark={quads.length > 1 && i === active} stretch={!!stretch?.[i]} thumb={it.thumb!} w={w} h={h} />
       ))}
       {/* kolye, saç, takı: tasarımın ÜSTÜNDE kalır (gerçek önizlemedeki gibi) */}
       {occ && <image href={occ} x={0} y={0} width={w} height={h} preserveAspectRatio="none" />}
     </svg>
   );
 }
-function QuickOne({ q, k, src, place, mark, stretch }: { q: number[][]; k: number; src: string; place?: string; mark?: boolean; stretch?: boolean }) {
+function QuickOne({ q, k, src, place, mark, stretch, thumb, w, h }: { q: number[][]; k: number; src: string; place?: string; mark?: boolean; stretch?: boolean; thumb: string; w: number; h: number }) {
+  const mid = useId().replace(/:/g, "");
   const c = q.map(([x, y]) => [x * k, y * k]);
   const ux = c[1][0] - c[0][0], uy = c[1][1] - c[0][1];
   const vx = c[3][0] - c[0][0], vy = c[3][1] - c[0][1];
@@ -63,10 +64,27 @@ function QuickOne({ q, k, src, place, mark, stretch }: { q: number[][]; k: numbe
   if (dh > fh) (dh = fh), (dw = fh * da);
   if (stretch) (dw = fw), (dh = fh);
   const ox = (fw - dw) / 2;
-  const m = `matrix(${ux / fw},${uy / fw},${vx / fh},${vy / fh},${c[0][0]},${c[0][1]})`;
+  const A = ux / fw, B = uy / fw, C = vx / fh, D = vy / fh, E = c[0][0], F = c[0][1];
+  const m = `matrix(${A},${B},${C},${D},${E},${F})`;
+  // ters dönüşüm: tişört fotoğrafı tasarımın üstüne birebir hizalı gelsin (kırışık ve gölge tasarıma geçer)
+  const det = A * D - B * C || 1;
+  const inv = `matrix(${D / det},${-B / det},${-C / det},${A / det},${(C * F - D * E) / det},${(B * E - A * F) / det})`;
+  const par = stretch ? "none" : "xMidYMid meet";
   return (
     <g transform={m}>
-      <image href={src} x={ox} y={0} width={dw} height={dh} preserveAspectRatio={stretch ? "none" : "xMidYMid meet"} />
+      <defs>
+        <mask id={mid} maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" style={{ maskType: "alpha" }}>
+          <image href={src} x={ox} y={0} width={dw} height={dh} preserveAspectRatio={par} />
+        </mask>
+      </defs>
+      <image href={src} x={ox} y={0} width={dw} height={dh} preserveAspectRatio={par} />
+      {/* kumaş dokusu: kırışık gölgeleri ve ışık tasarımın üstüne işlenir (gerçek baskı gibi) */}
+      <g mask={`url(#${mid})`}>
+        <g transform={inv}>
+          <image href={thumb} x={0} y={0} width={w} height={h} style={{ mixBlendMode: "soft-light" }} opacity={0.9} />
+          <image href={thumb} x={0} y={0} width={w} height={h} style={{ mixBlendMode: "multiply" }} opacity={0.35} />
+        </g>
+      </g>
       {mark && <rect x={0} y={0} width={fw} height={fh} fill="none" stroke="#3fb27f" strokeWidth={3} strokeDasharray="10 6" />}
     </g>
   );
