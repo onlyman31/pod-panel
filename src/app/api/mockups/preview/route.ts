@@ -53,13 +53,59 @@ export async function POST(req: NextRequest) {
     if (up.error) return NextResponse.json({ ok: false, error: "Tasarım hazırlanamadı." });
     ds = (await supabase.storage.from("designs").createSignedUrl(mockPath, 600)).data?.signedUrl ?? null;
   }
-  const ts = (await supabase.storage.from("mockups").createSignedUrl(t.storage_path as string, 600)).data?.signedUrl;
+  // HIZ: "Mockup seç" önizlemesi küçük kopyalarla çalışır (şablon 1100 px JPEG, tasarım ~1000 px) — dosya indirme 10-20 kat az
+  let ts: string | null | undefined = null;
+  let cfgScale = 0;
+  if (body?.cache && !body?.occluder) {
+    try {
+      const thumbPath = `${t.storage_path as string}.p1100.jpg`;
+      const tcfg = (t.cfg ?? {}) as { size?: number[] } & Record<string, unknown>;
+      let size = Array.isArray(tcfg.size) && tcfg.size.length === 2 ? tcfg.size : null;
+      let thumbUrl = size ? ((await supabase.storage.from("mockups").createSignedUrl(thumbPath, 600)).data?.signedUrl ?? null) : null;
+      if (thumbUrl && !(await fetch(thumbUrl, { method: "HEAD" }).then((r) => r.ok).catch(() => false))) thumbUrl = null;
+      if (!thumbUrl) {
+        const { data: tf } = await supabase.storage.from("mockups").download(t.storage_path as string);
+        if (tf) {
+          const buf = Buffer.from(await tf.arrayBuffer());
+          const meta = await sharp(buf).metadata();
+          size = [meta.width ?? 0, meta.height ?? 0];
+          const th = await sharp(buf).resize(1100, 1100, { fit: "inside" }).jpeg({ quality: 90 }).toBuffer();
+          const up = await supabase.storage.from("mockups").upload(thumbPath, th, { contentType: "image/jpeg", upsert: true });
+          if (!up.error && size[0]) {
+            await supabase.from("mockup_templates").update({ cfg: { ...tcfg, size } }).eq("id", t.id);
+            thumbUrl = (await supabase.storage.from("mockups").createSignedUrl(thumbPath, 600)).data?.signedUrl ?? null;
+          }
+        }
+      }
+      if (thumbUrl && size && size[0]) {
+        ts = thumbUrl;
+        cfgScale = Math.min(1, 1100 / Math.max(size[0], size[1]));
+      }
+      // tasarımın küçük kopyası
+      const sPath = mockPath.replace(/\.png$/, "-s.png");
+      let su = (await supabase.storage.from("designs").createSignedUrl(sPath, 600)).data?.signedUrl ?? null;
+      if (su && !(await fetch(su, { method: "HEAD" }).then((r) => r.ok).catch(() => false))) su = null;
+      if (!su && ds) {
+        const big = await fetch(ds).then((r) => r.arrayBuffer()).catch(() => null);
+        if (big) {
+          const sm = await sharp(Buffer.from(big)).resize(1050, 1200, { kernel: "lanczos3" }).png({ compressionLevel: 6 }).toBuffer();
+          const up2 = await supabase.storage.from("designs").upload(sPath, sm, { contentType: "image/png", upsert: true });
+          if (!up2.error) su = (await supabase.storage.from("designs").createSignedUrl(sPath, 600)).data?.signedUrl ?? null;
+        }
+      }
+      if (su) ds = su;
+    } catch {
+      ts = null;
+      cfgScale = 0;
+    }
+  }
+  if (!ts) ts = (await supabase.storage.from("mockups").createSignedUrl(t.storage_path as string, 600)).data?.signedUrl;
   if (!ds || !ts) return NextResponse.json({ ok: false, error: "Dosya adresi alınamadı." });
 
   const res = await fetch(`${req.nextUrl.origin}/api/mockup`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-    body: JSON.stringify({ design_url: ds, template_url: ts, cfg, quality: 85, occluder: !!body?.occluder, max_side: body?.cache ? 1100 : 1600 }),
+    body: JSON.stringify({ design_url: ds, template_url: ts, cfg, quality: 85, occluder: !!body?.occluder, ...(cfgScale ? { cfg_scale: cfgScale } : { max_side: body?.cache ? 1100 : 1600 }) }),
     signal: AbortSignal.timeout(110000),
   }).catch(() => null);
   if (body?.occluder && res && res.ok && (res.headers.get("content-type") ?? "").startsWith("image/png")) {

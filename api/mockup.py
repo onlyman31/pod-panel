@@ -69,6 +69,15 @@ class handler(BaseHTTPRequestHandler):
             design = Image.open(io.BytesIO(_fetch(str(req.get("design_url", ""))))).convert("RGBA")
             mock = Image.open(io.BytesIO(_fetch(str(req.get("template_url", "")))))
             # HIZLI ONIZLEME: kucuk boyutta calis (kare kare ayni yerlesim, ~4-6 kat hizli)
+            # kucuk sablon kopyasi verildiyse: kayitli koordinatlar bu oranla kuculur
+            cs = float(req.get("cfg_scale") or 0)
+            if 0 < cs < 1:
+                cfg = json.loads(json.dumps(cfg))
+                for a in cfg.get("areas") or []:
+                    if isinstance(a.get("corners"), list):
+                        a["corners"] = [[p[0] * cs, p[1] * cs] for p in a["corners"]]
+                    if isinstance(a.get("rect"), list):
+                        a["rect"] = [v * cs for v in a["rect"]]
             ms = int(req.get("max_side") or 0)
             if ms and not req.get("occluder") and max(mock.size) > ms:
                 sc = ms / float(max(mock.size))
