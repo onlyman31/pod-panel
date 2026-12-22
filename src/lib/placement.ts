@@ -8,7 +8,15 @@ export type Placement = (typeof PLACEMENTS)[number]["id"];
 export const isPlacement = (x: unknown): x is Placement => PLACEMENTS.some((p) => p.id === x);
 
 /** Görsel üretim prompt'una eklenecek yerleşim yönergesi */
+// Tişörte basılmış gibi dursun: arkada dolu blok/çerçeve yok, kenarlar dağınık, renkler hafif kısık
+const PRINT_LOOK =
+  " PRINT LOOK: the artwork must look printed directly onto the fabric, not like a framed picture or sticker. NO solid background shape, panel, frame, vignette or filled sky block behind the subject; leave the surroundings fully transparent so the shirt color shows through. If there is scenery, let its outer edges break up into organic, slightly distressed edges (scattered stars, brush strokes, grass tips) instead of a hard outline or a filled blob. Do not use semi-transparent haze or glow fills. Colors slightly muted and vintage-washed, not neon or oversaturated.";
+
 export function placementPrompt(p: Placement | null | undefined): string {
+  return placementRule(p) + (p ? PRINT_LOOK : "");
+}
+
+function placementRule(p: Placement | null | undefined): string {
   if (p === "orta")
     return " PLACEMENT: MINIMALIST CENTER-CHEST PRINT (about 7.5-9 inches wide on the shirt, sitting mid-chest), in the popular Etsy minimalist style. LAYOUT MUST BE HORIZONTAL and wide. Pick the variant that best fits the concept: (A) a single horizontal row of 3 to 5 small versions of the SAME subject (e.g. 4 little birds or frogs), each in a different pose, action or expression, evenly spaced side by side on one baseline, same size; or (B) a SHORT TEXT LINE: one short lowercase word or phrase (1-4 words) set in ONE single horizontal line of clean elegant type (serif, typewriter or simple handwriting), optionally with one small simple illustration beside or under it; or (C) one simple continuous line-art drawing that runs horizontally (e.g. a boot, mountains and a tree in one line). Text is never stacked into several big lines and never fills the chest. The whole artwork is a wide, short strip, roughly 3 to 5 times wider than tall, centered on the canvas with empty transparent space above and below. Simple doodle / line-art look with soft flat fills, at most 3-4 colors, clean outlines, lots of negative space. No background, no scenery, no frames or badges, no tall stacked layout.";
   if (p === "cep")
