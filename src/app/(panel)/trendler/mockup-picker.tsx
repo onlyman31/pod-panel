@@ -14,7 +14,7 @@ const PLACES: { id: string; label: string; hint: string }[] = [
 type Area = { fill: boolean; corners: number[][] | null; rect: number[] | null; angle: number; print_scale: number };
 type TArea = { corners: number[][] | null; place_corners: Record<string, number[][]> | null; stretch: boolean; place_stretch: Record<string, boolean> | null };
 type Tpl = { id: string; name: string; color: string; kind: string; url: string | null; area: Area; areas?: TArea[]; size?: number[] | null };
-type Ov = { quads: number[][][]; stretch: boolean[] };
+type Ov = { quads: number[][][]; stretch: boolean[]; text?: string };
 
 const KIND_TR: Record<string, string> = { katli: "Katlı", manken: "Manken", model: "Modelli", duz: "Düz" };
 
@@ -120,6 +120,7 @@ export function MockupPicker(props: {
   const [ai, setAi] = useState(0);
   const [quickOn, setQuickOn] = useState(false);
   const [rendering, setRendering] = useState(false);
+  const [txtBusy, setTxtBusy] = useState("");
   const [tsize, setTsize] = useState<Record<string, number[]>>({});
   const renderTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const renderSeq = useRef(0);
@@ -233,6 +234,26 @@ export function MockupPicker(props: {
     setOv((p) => ({ ...p, [t.id]: n }));
     setQuickOn(true);
     renderReal(t.id, n, 900);
+  };
+  // bu mockupta yazı rengi (krem / beyaz / siyah): yazısı boyanmış kopya hazırlanır, sadece bu mockupta kullanılır
+  const pickText = async (k: string) => {
+    if (!big) return;
+    const t = (tpls ?? []).find((x) => x.id === big.id);
+    if (!t) return;
+    const cur = ov[t.id] ?? baseOv(t);
+    if (!cur) return;
+    setErr("");
+    if (k !== "yok") {
+      setTxtBusy(k);
+      const r = await fetch("/api/designs/outline", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: props.id, action: "variant", text: k }) })
+        .then((x) => x.json())
+        .catch(() => null);
+      setTxtBusy("");
+      if (!r?.ok) return setErr(r?.error ?? "Yazı rengi hazırlanamadı.");
+    }
+    const n: Ov = { ...cur, text: k === "yok" ? undefined : k };
+    setOv((p) => ({ ...p, [t.id]: n }));
+    renderReal(t.id, n, 0);
   };
   const resetOv = () => {
     if (!big) return;
@@ -446,6 +467,26 @@ export function MockupPicker(props: {
                       Oranı koru
                     </button>
                   )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="mr-1 text-muted">Yazı rengi (sadece bu mockup):</span>
+                  {[
+                    ["yok", "Aynı"],
+                    ["krem", "Krem"],
+                    ["beyaz", "Beyaz"],
+                    ["siyah", "Siyah"],
+                  ].map(([k, t]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      disabled={!!txtBusy}
+                      onClick={() => void pickText(k)}
+                      className={"h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold disabled:opacity-50 " + ((ov[bigT.id]?.text ?? "yok") === k ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
+                    >
+                      {txtBusy === k ? "Hazırlanıyor…" : t}
+                    </button>
+                  ))}
+                  {err && <span className="text-xs font-semibold text-warn">{err}</span>}
                   {ov[bigT.id] && (
                     <button type="button" onClick={resetOv} className="ml-auto h-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs hover:border-warn">
                       ↺ Şablon ayarına dön

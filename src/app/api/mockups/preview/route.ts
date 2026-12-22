@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
 import { DARK_SHIRTS, LIGHT_SHIRTS } from "@/lib/print-prep";
-import { applyOverride, type TplOverride } from "@/lib/tpl-override";
+import { applyOverride, TEXT_COLORS, textVariantPath, type TplOverride } from "@/lib/tpl-override";
 
 export const maxDuration = 120;
 
@@ -72,6 +72,12 @@ export async function POST(req: NextRequest) {
     const up = await supabase.storage.from("designs").upload(mockPath, small, { contentType: "image/png", upsert: true });
     if (up.error) return NextResponse.json({ ok: false, error: "Tasarım hazırlanamadı." });
     ds = (await supabase.storage.from("designs").createSignedUrl(mockPath, 600)).data?.signedUrl ?? null;
+  }
+  // özel ayar: bu mockupta yazı rengi değişmiş kopya (önceden "variant" ile hazırlanır)
+  const ovText = !body?.cache && body?.override?.text && TEXT_COLORS.includes(body.override.text) ? body.override.text : null;
+  if (ovText) {
+    const vu = (await supabase.storage.from("designs").createSignedUrl(textVariantPath(uid, d.id as string, ovText), 600)).data?.signedUrl ?? null;
+    if (vu) ds = vu;
   }
   // HIZ: "Mockup seç" önizlemesi küçük kopyalarla çalışır (şablon 1100 px JPEG, tasarım ~1000 px) — dosya indirme 10-20 kat az
   let ts: string | null | undefined = null;

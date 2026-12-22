@@ -3,7 +3,8 @@
  * Kütüphanedeki şablona hiç yazılmaz: sadece bu tasarımın mockupları üretilirken şablon ayarının
  * bir kopyasına uygulanır, üretim bitince silinir.
  */
-export type TplOverride = { place: string; quads: number[][][]; stretch: boolean[] };
+/** text: bu mockupta yazı rengi (krem / beyaz / siyah); yoksa tasarımın kendi yazısı */
+export type TplOverride = { place: string; quads: number[][][]; stretch: boolean[]; text?: string };
 
 const bbox = (c: number[][]) => {
   const xs = c.map((p) => p[0]),
@@ -80,3 +81,7 @@ export function placeStretch(a: { stretch?: unknown; place_stretch?: unknown }, 
   if (place === "orta" || place === "cep") return !!(a.place_stretch as Record<string, boolean> | undefined)?.[place];
   return !!a.stretch;
 }
+
+export const TEXT_COLORS = ["krem", "beyaz", "siyah"];
+/** Yazı rengi değiştirilmiş tasarım kopyası (sadece yazı pikselleri değişir) */
+export const textVariantPath = (uid: string, designId: string, text: string) => `${uid}/${designId}-txt-${text}.png`;

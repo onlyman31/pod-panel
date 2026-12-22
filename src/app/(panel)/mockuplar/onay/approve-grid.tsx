@@ -176,7 +176,7 @@ export function Quick({ it, quads, ds, place, active, occ, stretch }: { it: Appr
     </svg>
   );
 }
-function QuickOne({ q, k, src, place, mark, stretch, thumb, w, h, shade, trim }: { q: number[][]; k: number; src: string; place?: string; mark?: boolean; stretch?: boolean; thumb: string; w: number; h: number; shade?: { dark: string; light: string } | null; trim?: { x: number; y: number; w: number; h: number; W: number; H: number } | null }) {
+function QuickOne({ q, k, src, place, stretch, thumb, w, h, shade, trim }: { q: number[][]; k: number; src: string; place?: string; mark?: boolean; stretch?: boolean; thumb: string; w: number; h: number; shade?: { dark: string; light: string } | null; trim?: { x: number; y: number; w: number; h: number; W: number; H: number } | null }) {
   const mid = useId().replace(/:/g, "");
   const c = q.map(([x, y]) => [x * k, y * k]);
   const ux = c[1][0] - c[0][0], uy = c[1][1] - c[0][1];
@@ -226,7 +226,6 @@ function QuickOne({ q, k, src, place, mark, stretch, thumb, w, h, shade, trim }:
           )}
         </g>
       </g>
-      {mark && <rect x={0} y={0} width={fw} height={fh} fill="none" stroke="#3fb27f" strokeWidth={3} strokeDasharray="10 6" />}
     </g>
   );
 }

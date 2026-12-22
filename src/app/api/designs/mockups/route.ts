@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
-import { applyOverride, type TplOverride } from "@/lib/tpl-override";
+import { applyOverride, TEXT_COLORS, textVariantPath, type TplOverride } from "@/lib/tpl-override";
 import { DARK_SHIRTS, LIGHT_SHIRTS, cleanDesign, darkShirtVersion, fitToPrint, lightShirtVersion } from "@/lib/print-prep";
 import { accessToken, createFolder, deleteFile, uploadFile } from "@/lib/drive-oauth";
 
@@ -240,6 +240,18 @@ export async function POST(req: NextRequest) {
     }
     return c;
   };
+  // özel ayar: bazı mockuplarda yazı rengi değişmiş kopya kullanılır
+  const variantUrl = new Map<string, string>();
+  for (const ov of Object.values(overrides)) {
+    if (!ov?.text || !TEXT_COLORS.includes(ov.text) || variantUrl.has(ov.text)) continue;
+    const u = (await supabase.storage.from("designs").createSignedUrl(textVariantPath(uid, d.id as string, ov.text), 900)).data?.signedUrl;
+    if (u) variantUrl.set(ov.text, u);
+  }
+  const designFor = (t: Tpl) => {
+    const ov = overrides[t.id];
+    const v = ov && ov.place === placement && ov.text ? variantUrl.get(ov.text) : undefined;
+    return v ?? (darkUrl && DARK_SHIRTS.includes(t.color) ? darkUrl : lightUrl && LIGHT_SHIRTS.includes(t.color) ? lightUrl : ds!.signedUrl);
+  };
   const results: { name: string; idx: number; ok: boolean; error?: string }[] = [];
   const one = async (t: Tpl, idx: number) => {
     const url = tUrl.get(t.storage_path);
@@ -248,7 +260,7 @@ export async function POST(req: NextRequest) {
       const res = await fetch(`${origin}/api/mockup`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-        body: JSON.stringify({ design_url: darkUrl && DARK_SHIRTS.includes(t.color) ? darkUrl : lightUrl && LIGHT_SHIRTS.includes(t.color) ? lightUrl : ds.signedUrl, template_url: url, cfg: wideCfg(t), quality: 90 }),
+        body: JSON.stringify({ design_url: designFor(t), template_url: url, cfg: wideCfg(t), quality: 90 }),
         signal: AbortSignal.timeout(120000),
       });
       if (!res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/jpeg")) {
