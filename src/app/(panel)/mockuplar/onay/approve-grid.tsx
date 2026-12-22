@@ -310,6 +310,7 @@ function Card({
   useEffect(() => {
     let dead = false;
     const wait = Promise.resolve();
+    const n0 = nudges.current;
     wait.then(() => !dead && slot(() => {
       if (!dead) setBusy(true);
       return fetch("/api/mockups/preview", {
@@ -326,7 +327,7 @@ function Card({
           old.current = u;
           setSrc(u);
           setErr(false);
-          setQuick(false);
+          if (nudges.current === n0) setQuick(false);
         } else setErr(true);
       })
       .catch(() => !dead && setErr(true))
@@ -337,6 +338,8 @@ function Card({
   }, [it.id, design, place, ver]);
 
   const [saving, setSaving] = useState(false);
+  // önizleme yüklenirken ayar düğmesine basıldıysa, geç gelen eski önizleme ayar görünümünü kapatmasın
+  const nudges = useRef(0);
   // ayar ekranda anında yapılır; kaydetme ve gerçek önizleme "Onayla"da
   const nudge = (op: string) => {
     if (!corners) return;
@@ -364,6 +367,7 @@ function Card({
       op === "dar_alt" ? ext([2, 3], -vx * 0.03, -vy * 0.03) :
       op === "sol_don" ? rot(-1) : op === "sag_don" ? rot(1) :
       op === "buyut" ? sc(1.04) : op === "kucult" ? sc(1 / 1.04) : op === "yukari" ? mv(-vx * 0.02, -vy * 0.02) : op === "asagi" ? mv(vx * 0.02, vy * 0.02) : op === "sola" ? mv(-ux * 0.02, -uy * 0.02) : mv(ux * 0.02, uy * 0.02);
+    nudges.current++;
     setCorners(n);
     if (op.startsWith("gen_") || op.startsWith("dar_")) setSmap((l) => { const c2 = [...l]; while (c2.length <= ai) c2.push({}); c2[ai] = { ...c2[ai], [place]: true }; return c2; });
     setQuick(true);
@@ -501,6 +505,7 @@ function Card({
             className={btn}
             title="Esnetmeyi kapat: tasarım kendi oranıyla sığar"
             onClick={() => {
+              nudges.current++;
               setSmap((l) => l.map((m, i) => (i === ai ? { ...m, [place]: false } : m)));
               setQuick(true);
             }}
@@ -589,7 +594,7 @@ function Card({
       {controls}
       {zoom && (src || showQuick) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setZoom(false)}>
-          <div className="flex max-h-full flex-col gap-2 rounded-xl bg-white p-3" onClick={(e) => e.stopPropagation()}>
+          <div className="flex max-h-full flex-col gap-2 overflow-y-auto rounded-xl bg-white p-3" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-3 text-sm font-semibold">
               <span>
                 {it.color || it.name} · {KIND[it.kind] ?? it.kind} {(busy || showQuick) && <span className="font-normal text-muted">· {showQuick ? "⚡ ayar görünümü" : "⏳ yenileniyor…"}</span>}
@@ -600,9 +605,9 @@ function Card({
             </div>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             {showQuick ? (
-              view("aspect-square h-[calc(100vh-210px)] max-w-full overflow-hidden rounded-lg")
+              view("aspect-square h-[calc(100vh-400px)] max-w-full overflow-hidden rounded-lg")
             ) : (
-              <img src={src!} alt={it.name} className={"max-h-[calc(100vh-210px)] w-auto rounded-lg object-contain " + (busy ? "opacity-60" : "")} />
+              <img src={src!} alt={it.name} className={"max-h-[calc(100vh-400px)] w-auto rounded-lg object-contain " + (busy ? "opacity-60" : "")} />
             )}
             <div className="flex flex-col gap-2">{controls}</div>
           </div>
