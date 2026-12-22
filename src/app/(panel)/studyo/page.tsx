@@ -1,3 +1,4 @@
+import { BulkProvider, TileSelect } from "../trendler/bulk";
 import { signedUrls } from "@/lib/signed-cache";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
@@ -59,11 +60,15 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
       </nav>
       {tab === "ref" ? (
         items.length ? (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
-            {items.map((r) => (
-              <RefCard key={r.id} r={r} />
-            ))}
-          </div>
+          <BulkProvider allIds={items.map((r) => r.id)} kind="ref">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
+              {items.map((r) => (
+                <TileSelect key={r.id} id={r.id}>
+                  <RefCard r={r} />
+                </TileSelect>
+              ))}
+            </div>
+          </BulkProvider>
         ) : (
           <p className="text-sm text-muted">Henüz referans yok. Yukarıdan ekle.</p>
         )

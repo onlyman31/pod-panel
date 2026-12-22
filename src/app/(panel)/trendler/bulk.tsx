@@ -3,12 +3,13 @@
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useState } from "react";
 import { deleteDesigns, setDesignsSaved } from "../actions";
+import { bulkRefs } from "../studyo/actions";
 
 type Ctx = { sel: Set<string>; toggle: (id: string) => void; setMany: (ids: string[], on: boolean) => void; clear: () => void };
 const BulkCtx = createContext<Ctx | null>(null);
 
 /** Tasarım listesinde toplu seçim (tek tek, günün hepsi, tümü) ve toplu işlemler */
-export function BulkProvider({ allIds, children }: { allIds: string[]; children: React.ReactNode }) {
+export function BulkProvider({ allIds, kind = "design", children }: { allIds: string[]; kind?: "design" | "ref"; children: React.ReactNode }) {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const ctx: Ctx = {
     sel,
@@ -32,13 +33,13 @@ export function BulkProvider({ allIds, children }: { allIds: string[]; children:
   };
   return (
     <BulkCtx.Provider value={ctx}>
-      <BulkBar allIds={allIds} />
+      <BulkBar allIds={allIds} kind={kind} />
       {children}
     </BulkCtx.Provider>
   );
 }
 
-function BulkBar({ allIds }: { allIds: string[] }) {
+function BulkBar({ allIds, kind }: { allIds: string[]; kind: "design" | "ref" }) {
   const c = useContext(BulkCtx)!;
   const router = useRouter();
   const [busy, setBusy] = useState("");
@@ -72,9 +73,27 @@ function BulkBar({ allIds }: { allIds: string[] }) {
         <input type="checkbox" className="h-4 w-4 accent-[#1a1d24]" checked={all} onChange={(e) => c.setMany(allIds, e.target.checked)} />
         Tümünü seç
       </label>
-      <span className="text-sm text-muted">{ids.length ? `${ids.length} seçili` : "Kartların köşesindeki kutudan ya da gün başlığından seç"}</span>
+      <span className="text-sm text-muted">{ids.length ? `${ids.length} seçili` : kind === "ref" ? "Kartların köşesindeki kutudan seç" : "Kartların köşesindeki kutudan ya da gün başlığından seç"}</span>
       {ids.length > 0 && (
         <>
+          {kind === "ref" ? (
+            <button
+              type="button"
+              className={btn}
+              disabled={!!busy}
+              onClick={async () => {
+                setBusy("arch");
+                const r = await bulkRefs(ids, "archive");
+                setBusy("");
+                c.clear();
+                setMsg(r.ok ? `🗄 ${r.n} referans arşivlendi.` : "Arşivlenemedi.");
+                router.refresh();
+              }}
+            >
+              🗄 Arşivle
+            </button>
+          ) : (
+          <>
           <button type="button" className={btn} disabled={!!busy} onClick={clean}>
             🧹 Arka planı temizle
           </button>
@@ -92,24 +111,26 @@ function BulkBar({ allIds }: { allIds: string[] }) {
           >
             ♥ Sakla
           </button>
+          </>
+          )}
           {!ask ? (
             <button type="button" className={btn + " text-warn"} disabled={!!busy} onClick={() => setAsk(true)}>
               🗑 Sil
             </button>
           ) : (
             <span className="flex items-center gap-1.5 rounded-md bg-[#fdecec] px-2 py-1 text-sm">
-              {ids.length} tasarım kalıcı silinsin mi?
+              {ids.length} {kind === "ref" ? "referans" : "tasarım"} kalıcı silinsin mi?
               <button
                 type="button"
                 className="h-7 cursor-pointer rounded bg-[#c0392b] px-2.5 font-semibold text-white disabled:opacity-50"
                 disabled={!!busy}
                 onClick={async () => {
                   setBusy("del");
-                  const r = await deleteDesigns(ids);
+                  const r = kind === "ref" ? await bulkRefs(ids, "delete") : await deleteDesigns(ids);
                   setBusy("");
                   setAsk(false);
                   c.clear();
-                  setMsg(r.ok ? `🗑 ${r.n} tasarım silindi.` : "Silinemedi.");
+                  setMsg(r.ok ? `🗑 ${r.n} ${kind === "ref" ? "referans" : "tasarım"} silindi.` : "Silinemedi.");
                   router.refresh();
                 }}
               >

@@ -61,3 +61,22 @@ export async function deleteRef(id: string) {
   revalidatePath("/tasarimlarim");
   return { error: error?.message };
 }
+
+/** Referansları toplu arşivle / sil (görsel dosyaları dahil; üretilmiş tasarımlar kalır) */
+export async function bulkRefs(ids: string[], op: "archive" | "delete"): Promise<{ ok: boolean; n: number }> {
+  const supabase = await createClient();
+  const list = [...new Set(ids.map(String))].slice(0, 500);
+  if (!list.length) return { ok: true, n: 0 };
+  if (op === "archive") {
+    const { error } = await supabase.from("design_refs").update({ archived: true }).in("id", list);
+    revalidatePath("/studyo");
+    return { ok: !error, n: error ? 0 : list.length };
+  }
+  const { data } = await supabase.from("design_refs").select("id, storage_path").in("id", list);
+  const files = (data ?? []).map((r) => r.storage_path as string | null).filter((x): x is string => !!x);
+  for (let i = 0; i < files.length; i += 100) await supabase.storage.from("designs").remove(files.slice(i, i + 100));
+  const { error } = await supabase.from("design_refs").delete().in("id", (data ?? []).map((r) => r.id as string));
+  revalidatePath("/studyo");
+  revalidatePath("/tasarimlarim");
+  return { ok: !error, n: error ? 0 : (data ?? []).length };
+}
