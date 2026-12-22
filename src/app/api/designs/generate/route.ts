@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { AiError, generateImage } from "@/lib/openai";
 import { buildImagePrompt, PRODUCTS, QUALITIES, type ProductType, type Quality } from "@/lib/trend-cards";
 import { loadIpTerms } from "@/lib/trend-data";
+import { isPlacement, placementPrompt } from "@/lib/placement";
 
 export const maxDuration = 300;
 
@@ -20,6 +21,7 @@ export async function POST(req: NextRequest) {
     conceptTr?: string;
     product?: string;
     quality?: string;
+    placement?: string;
   } | null;
   const concept = String(body?.concept ?? "").trim().slice(0, 2000);
   const product = (body?.product && body.product in PRODUCTS ? body.product : "tshirt") as ProductType;
@@ -47,7 +49,8 @@ export async function POST(req: NextRequest) {
   }
 
   const p = PRODUCTS[product];
-  const prompt = buildImagePrompt(product, concept, await loadIpTerms(supabase));
+  const placement = isPlacement(body?.placement) ? body.placement : "buyuk";
+  const prompt = buildImagePrompt(product, concept, await loadIpTerms(supabase)) + placementPrompt(placement);
   const { data: row, error: insErr } = await supabase
     .from("designs")
     .insert({
@@ -58,6 +61,7 @@ export async function POST(req: NextRequest) {
       concept: (body?.conceptTr || concept).slice(0, 2000),
       prompt,
       quality,
+      prep_report: { placement },
       width: p.width,
       height: p.height,
       status: "pending",

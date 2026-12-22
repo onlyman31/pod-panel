@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient, getAuth } from "@/lib/supabase/server";
 import { loadIpTerms } from "@/lib/trend-data";
+import { isPlacement, placementPrompt } from "@/lib/placement";
 import { AiError, editImage, generateImage } from "@/lib/openai";
 import { PRODUCTS, isProduct, type ProductType } from "@/lib/products";
 import { freePrompt, stylePrompt, toDataUrl, type RefAnalysis, type Variant } from "@/lib/studio";
@@ -12,7 +13,7 @@ export async function POST(req: NextRequest) {
   const me = await getAuth();
   if (!me) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
   const supabase = await createClient();
-  const body = (await req.json().catch(() => null)) as { refId?: string; variant?: Variant; quality?: string } | null;
+  const body = (await req.json().catch(() => null)) as { refId?: string; variant?: Variant; quality?: string; placement?: string } | null;
   const variant: Variant = body?.variant === "free" || body?.variant === "fresh" ? body.variant : "style";
   const quality = ["low", "medium", "high"].includes(String(body?.quality)) ? String(body?.quality) : "medium";
   const { data: ref } = await supabase.from("design_refs").select("id, storage_path, product_type, shop_id, title, analysis, ip_status").eq("id", String(body?.refId ?? "")).maybeSingle();
@@ -25,7 +26,8 @@ export async function POST(req: NextRequest) {
   const p = PRODUCTS[product];
   const c = a.concepts.find((x) => x.variant === variant) ?? a.concepts[0];
   const custom = await loadIpTerms(supabase);
-  const prompt = variant === "style" ? stylePrompt(product, c.concept_en, a, custom) : freePrompt(product, c.concept_en, variant === "free" ? a : null, custom);
+  const placement = isPlacement(body?.placement) ? body.placement : "buyuk";
+  const prompt = (variant === "style" ? stylePrompt(product, c.concept_en, a, custom) : freePrompt(product, c.concept_en, variant === "free" ? a : null, custom)) + placementPrompt(placement);
 
   const { data: row, error } = await supabase
     .from("designs")
@@ -42,6 +44,7 @@ export async function POST(req: NextRequest) {
       status: "pending",
       ref_id: ref.id,
       variant,
+      prep_report: { placement },
     })
     .select("id")
     .single();

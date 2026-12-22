@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { archiveRef, deleteRef } from "./actions";
+import { PlacementCounts, defaultCounts, expandCounts, type PlaceCounts } from "../placement-counts";
 
 export type RefItem = {
   id: string;
@@ -31,6 +32,7 @@ export function RefCard({ r }: { r: RefItem }) {
   const [msg, setMsg] = useState("");
   const [confirmDel, setConfirmDel] = useState(false);
   const [open, setOpen] = useState(false);
+  const [counts, setCounts] = useState<PlaceCounts>(defaultCounts());
   const router = useRouter();
 
   const reanalyze = async () => {
@@ -44,14 +46,16 @@ export function RefCard({ r }: { r: RefItem }) {
   };
 
   const make = async (only?: string) => {
-    const list = only ? VARIANTS.filter((v) => v.key === only) : VARIANTS;
+    const places = expandCounts(counts);
+    if (!places.length) return setMsg("Yerleşimden en az 1 tane seç.");
+    const list = (only ? VARIANTS.filter((v) => v.key === only) : VARIANTS).flatMap((v) => places.map((pl) => ({ ...v, pl })));
     const fails: string[] = [];
     for (const [i, v] of list.entries()) {
-      setBusy(`Üretiliyor ${i + 1}/${list.length}: ${v.label} (~1 dk)`);
-      const x = await fetch("/api/studio/similar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refId: r.id, variant: v.key }) })
+      setBusy(`Üretiliyor ${i + 1}/${list.length}: ${v.label} · ${PL_TR[v.pl]} (~1 dk)`);
+      const x = await fetch("/api/studio/similar", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refId: r.id, variant: v.key, placement: v.pl }) })
         .then((y) => y.json())
         .catch(() => null);
-      if (!x?.ok) fails.push(`${v.label}: ${x?.error ?? "olmadı"}`);
+      if (!x?.ok) fails.push(`${v.label} · ${PL_TR[v.pl]}: ${x?.error ?? "olmadı"}`);
       router.refresh();
     }
     setBusy("");
@@ -98,6 +102,7 @@ export function RefCard({ r }: { r: RefItem }) {
         <p className="text-xs font-semibold text-warn">Telifli öğe var; benzeri üretilmez.</p>
       ) : r.analysis ? (
         <>
+          <PlacementCounts value={counts} onChange={setCounts} compact />
           <div className="grid grid-cols-3 gap-1">
             {VARIANTS.map((v) => (
               <button
@@ -113,7 +118,7 @@ export function RefCard({ r }: { r: RefItem }) {
             ))}
           </div>
           <button type="button" disabled={!!busy} onClick={() => make()} className="h-9 cursor-pointer rounded-lg bg-accent text-sm font-semibold text-white disabled:opacity-60">
-            ✨ 3 benzer üret
+            ✨ {3 * expandCounts(counts).length} benzer üret
           </button>
         </>
       ) : (
@@ -172,7 +177,7 @@ export function RefCard({ r }: { r: RefItem }) {
             )}
             {canMake && (
               <button type="button" disabled={!!busy} onClick={() => (setOpen(false), make())} className="h-10 cursor-pointer rounded-lg bg-accent text-sm font-semibold text-white disabled:opacity-60">
-                ✨ 3 benzer üret
+                ✨ {3 * expandCounts(counts).length} benzer üret
               </button>
             )}
           </div>
@@ -181,3 +186,5 @@ export function RefCard({ r }: { r: RefItem }) {
     </div>
   );
 }
+
+const PL_TR: Record<string, string> = { buyuk: "Büyük", orta: "Minimalist", cep: "Cep" };

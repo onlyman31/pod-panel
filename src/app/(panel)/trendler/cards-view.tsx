@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { RLink } from "./research-link";
 import { newConcepts, refreshDailyPicks, refreshPodFeed, refreshTrendCards } from "../actions";
+import { PlacementCounts, defaultCounts, expandCounts, type PlaceCounts } from "../placement-counts";
 import { PRODUCTS, isProduct, type ProductType } from "@/lib/products";
 
 export type CardRow = {
@@ -621,8 +622,10 @@ function GenerateModal({
   const running = jobs?.some((j) => j.state === "wait" || j.state === "run") ?? false;
   const done = jobs && !running;
 
+  const [counts, setCounts] = useState<PlaceCounts>(defaultCounts());
   const generate = async () => {
-    const list = chosen;
+    const places = expandCounts(counts);
+    const list = chosen.flatMap((k) => places.map((pl) => ({ ...k, pl, tr: places.length > 1 || pl !== "buyuk" ? `${k.tr} · ${PL_TR[pl]}` : k.tr })));
     setJobs(list.map((k) => ({ label: k.tr, state: "run" })));
     await Promise.all(
       list.map(async (k, i) => {
@@ -630,7 +633,7 @@ function GenerateModal({
           const res = await fetch("/api/designs/generate", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ cardId: card.id, shopId, concept: k.en, conceptTr: k.tr, product, quality }),
+            body: JSON.stringify({ cardId: card.id, shopId, concept: k.en, conceptTr: k.tr, product, quality, placement: k.pl }),
           });
           const r = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
           setJobs((js) => js && js.map((j, n) => (n === i ? { ...j, state: r?.ok ? "ok" : "err", error: r?.error ?? "Hata" } : j)));
@@ -672,6 +675,11 @@ function GenerateModal({
                 ))}
               </select>
             </label>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <span className="text-[13px] font-semibold">Tasarımın yeri ve adedi (her konsept için)</span>
+            <PlacementCounts value={counts} onChange={setCounts} />
           </div>
 
           <div className="flex flex-col gap-2">
@@ -734,8 +742,8 @@ function GenerateModal({
             Arka plan şeffaf üretilir (poster hariç). Telif kuralların (kızıl haç, marka, takım, ünlü adı, araç silueti, &quot;Road
             Trip&quot;, &quot;Most Likely To&quot;…) her tasarıma otomatik eklenir. Ücret OpenAI bakiyenden düşer.
           </p>
-          <button type="button" disabled={chosen.length === 0 || rewriting} onClick={generate} className={orangeBtn + " h-11 justify-center text-base"}>
-            ✦ {chosen.length} tasarım üret
+          <button type="button" disabled={chosen.length === 0 || expandCounts(counts).length === 0 || rewriting} onClick={generate} className={orangeBtn + " h-11 justify-center text-base"}>
+            ✦ {chosen.length * expandCounts(counts).length} tasarım üret
           </button>
         </>
       )}
@@ -917,3 +925,5 @@ function FeedSection({ cards, onDetail, onGen }: { cards: CardRow[]; onDetail: (
     </section>
   );
 }
+
+const PL_TR: Record<string, string> = { buyuk: "Büyük", orta: "Minimalist", cep: "Cep" };

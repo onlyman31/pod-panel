@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
 }
 
 async function prepById(supabase: Sb, uid: string, id: string): Promise<{ ok: boolean; error?: string; status?: number; report?: unknown; scale?: number }> {
-  const { data: d } = await supabase.from("designs").select("id, storage_path, status, shop_id").eq("id", id).maybeSingle();
+  const { data: d } = await supabase.from("designs").select("id, storage_path, status, shop_id, prep_report").eq("id", id).maybeSingle();
   if (!d || d.status !== "ok" || !d.storage_path) return { ok: false, error: "Tasarım bulunamadı.", status: 404 };
 
   const { data: file, error: dlErr } = await supabase.storage.from("designs").download(d.storage_path);
@@ -66,7 +66,7 @@ async function prepById(supabase: Sb, uid: string, id: string): Promise<{ ok: bo
         print_path: `${base}-print.png`,
         print_status: "clean",
         drive_todo_id: driveTodoId,
-        prep_report: { ...report, classicScale: Math.round(scale * 100) / 100, preparedAt: new Date().toISOString(), drive: driveNote },
+        prep_report: { ...(((d.prep_report as { placement?: string } | null)?.placement ? { placement: (d.prep_report as { placement: string }).placement } : {})), ...report, classicScale: Math.round(scale * 100) / 100, preparedAt: new Date().toISOString(), drive: driveNote },
       })
       .eq("id", d.id);
     return { ok: true, report, scale };
