@@ -110,6 +110,11 @@ def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
     if not len(ys):
         return None, None
     ch = float(ys.max() - ys.min() + 1)
+    target = dark
+    if light_mode:
+        # eskitilmis/gravur harfler parca parca olabilir: kucuk bosluklar kapatilip harf butun sayilir
+        it = max(1, int(round(max(sm.size) * 0.002)))
+        dark = ndimage.binary_closing(dark, structure=np.ones((3, 3)), iterations=it) & ndimage.binary_dilation(solid, iterations=it)
     lab, n = ndimage.label(dark, structure=np.ones((3, 3)))
     if not n:
         return None, None
@@ -124,6 +129,8 @@ def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
         area = int(comp.sum())
         if area < minpx or hgt > ch * 0.16:
             continue
+        if light_mode and (sl[1].stop - sl[1].start) > 2.2 * hgt:
+            continue   # uzun ince parca (dalga, cizgi) harf degildir
         # cevresindeki 2 px bant: acik renkli dolguya degiyorsa (goz, kontur cizgisi) yazi degildir
         y0, y1 = max(0, sl[0].start - 3), min(lab.shape[0], sl[0].stop + 3)
         x0, x1 = max(0, sl[1].start - 3), min(lab.shape[1], sl[1].stop + 3)
@@ -154,7 +161,7 @@ def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
                 hj = max(1, a1 - a0)
                 ci, cj = (y0 + y1) / 2.0, (a0 + a1) / 2.0
                 gap = max(b0 - x1, x0 - b1, 0)
-                if abs(ci - cj) <= 0.35 * max(h, hj) and 0.4 <= hj / h <= 2.5 and gap <= 1.0 * max(h, hj):
+                if abs(ci - cj) <= 0.5 * max(h, hj) and 0.35 <= hj / h <= 2.8 and gap <= 1.6 * max(h, hj):
                     par[root(i)] = root(j)
         size = {}
         for i in cand:
@@ -164,7 +171,7 @@ def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
                 sel[i] = False
     if not sel.any():
         return None, None
-    mask = sel[lab]
+    mask = sel[lab] & (ndimage.binary_dilation(target, iterations=1) if light_mode else True)
     # kenar yumusakligi: secime 1 px kenar payi (harf kenarindaki yari saydam pikseller de donsun)
     soft = ndimage.gaussian_filter(ndimage.binary_dilation(mask, iterations=1).astype(np.float32), 0.7)
     al = Image.fromarray(np.clip(soft * 255, 0, 255).astype(np.uint8))
