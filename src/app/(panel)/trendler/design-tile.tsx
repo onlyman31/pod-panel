@@ -7,6 +7,7 @@ import { deleteDesign, setDesignQueued, setDesignSaved } from "../actions";
 import type { SeoResult } from "@/lib/seo";
 import { SeoButton } from "./seo-button";
 import { StudioActions } from "./studio-actions";
+import { OutlineBox } from "./outline-box";
 import { MockupPicker } from "./mockup-picker";
 import { EtsyBox } from "./etsy-box";
 import { AutoBox, StudioButton, VideoBox } from "./video-auto";
@@ -406,6 +407,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
         )}
       </div>
       {d.status === "ok" && <StudioActions id={d.id} isDarkVersion={!!d.darkOf || d.variant === "light"} hasDark={d.hasDark} onDarkMade={darkMade} />}
+      {d.status === "ok" && !d.darkOf && d.variant !== "light" && <OutlineBox id={d.id} view={d.view} />}
       {d.status === "ok" && !d.darkOf && d.variant !== "light" && d.showStudioBtn && !d.inStudio && <StudioButton id={d.id} />}
       {d.status === "ok" && !d.darkOf && d.variant !== "light" && d.automation && <AutoBox d={d} onChange={() => router.refresh()} />}
       {d.status === "ok" && d.saved && (d.darkOf || d.variant === "light") && (

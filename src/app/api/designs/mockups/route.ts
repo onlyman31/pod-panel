@@ -102,7 +102,9 @@ export async function POST(req: NextRequest) {
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();
-  if (aiDark?.storage_path) {
+  // elle eklenen koyu tişört konturu, varsa her şeyden önce gelir
+  const outlineDark = (d.prep_report as { dark?: { kind?: string } | null } | null)?.dark?.kind === "outline";
+  if (aiDark?.storage_path && !outlineDark) {
     const { data: fa } = await supabase.storage.from("designs").download(aiDark.storage_path as string);
     if (fa) {
       try {

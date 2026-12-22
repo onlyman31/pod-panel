@@ -45,6 +45,43 @@ def _fetch(url: str) -> bytes:
         return r.read()
 
 
+OUTLINE_RGB = (238, 230, 214)   # krem: saf beyaz degil, baskida yumusak durur
+
+
+def _outline_layer(design: Image.Image, width_frac: float) -> Image.Image:
+    """Tasarimin KOYU parcalarinin disina ince, yumusak kenarli krem kontur katmani.
+    Agir isler yarim cozunurlukte; sonuc tam boya buyutulur (kenar puruzsuz)."""
+    from scipy import ndimage
+    W, H = design.size
+    f = max(1, int(np.ceil(max(W, H) / 2000.0)))
+    sm = design.resize((max(1, W // f), max(1, H // f)), Image.LANCZOS) if f > 1 else design
+    arr = np.asarray(sm).astype(np.float32) / 255.0
+    a = arr[..., 3]
+    lum = arr[..., 0] * 0.2126 + arr[..., 1] * 0.7152 + arr[..., 2] * 0.0722
+    dark = (a > 0.45) & (lum < 0.30)
+    # kumlanma/lekeler kontur almasin: cok kucuk koyu parcalar atilir
+    lab, n = ndimage.label(dark)
+    if n:
+        sizes = ndimage.sum(dark, lab, np.arange(1, n + 1))
+        keep = np.zeros(n + 1, bool)
+        keep[1:] = sizes >= (max(sm.size) * 0.006) ** 2
+        dark = keep[lab]
+    if not dark.any():
+        return Image.new("RGBA", (W, H), OUTLINE_RGB + (0,))
+    # kenar yumusatma: maske hafif bulanik esiklenir (merdiven kenar olmaz)
+    dark = ndimage.gaussian_filter(dark.astype(np.float32), 1.0) > 0.5
+    dist = ndimage.distance_transform_edt(~dark).astype(np.float32)
+    r = max(1.5, max(sm.size) * width_frac)
+    oa = np.clip(r + 0.75 - dist, 0.0, 1.0)
+    oa = ndimage.gaussian_filter(oa, 0.6)
+    al = Image.fromarray((oa * 255).astype(np.uint8))
+    if f > 1:
+        al = al.resize((W, H), Image.BICUBIC)
+    lay = Image.new("RGBA", (W, H), OUTLINE_RGB + (0,))
+    lay.putalpha(al)
+    return lay
+
+
 class handler(BaseHTTPRequestHandler):
     def _send(self, code, body: bytes, ctype="application/json", extra=None):
         self.send_response(code)
@@ -65,6 +102,13 @@ class handler(BaseHTTPRequestHandler):
         try:
             n = int(self.headers.get("Content-Length", "0"))
             req = json.loads(self.rfile.read(min(n, 200_000)) or b"{}")
+            if req.get("outline"):
+                # koyu tisort konturu: sadece kontur katmani doner (krem renk + seffaflik); tasarimin kendisine dokunulmaz
+                design = Image.open(io.BytesIO(_fetch(str(req.get("design_url", ""))))).convert("RGBA")
+                lay = _outline_layer(design, float(req.get("width") or 0.005))
+                buf = io.BytesIO()
+                lay.save(buf, "PNG", compress_level=6)
+                return self._send(200, buf.getvalue(), "image/png")
             cfg = req.get("cfg") or {}
             design = Image.open(io.BytesIO(_fetch(str(req.get("design_url", ""))))).convert("RGBA")
             mock = Image.open(io.BytesIO(_fetch(str(req.get("template_url", "")))))

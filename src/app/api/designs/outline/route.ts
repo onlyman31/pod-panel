@@ -1,0 +1,100 @@
+import { NextResponse, type NextRequest } from "next/server";
+import sharp from "sharp";
+import { createClient } from "@/lib/supabase/server";
+
+export const maxDuration = 120;
+
+/**
+ * Koyu tişört konturu (elle, butonla):
+ *  make   → tasarımın koyu parçalarının dışına ince krem kontur çizilmiş KOYU SÜRÜM önizlemesi (henüz uygulanmaz)
+ *  apply  → önizleneni koyu tişört sürümü yapar (sadece Pepper/Espresso/Black… mockuplarında kullanılır)
+ *  remove → konturu kaldırır, önceki koyu sürüm (varsa) geri gelir
+ *  status → uygulanmış mı
+ * Tasarımın kendisine ve açık tişört sürümüne dokunulmaz.
+ */
+const WIDTH: Record<string, number> = { cep: 0.012, orta: 0.007, buyuk: 0.0045 };
+const THICK: Record<string, number> = { ince: 0.7, orta: 1, kalin: 1.5 };
+
+type Dark = { path?: string; kind?: string; at?: string } | null;
+
+export async function POST(req: NextRequest) {
+  const supabase = await createClient();
+  const { data: u } = await supabase.auth.getUser();
+  if (!u.user) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
+  const uid = u.user.id;
+  const body = (await req.json().catch(() => null)) as { id?: string; action?: string; thick?: string } | null;
+  const { data: d } = await supabase
+    .from("designs")
+    .select("id, storage_path, clean_path, print_path, print_status, prep_report")
+    .eq("id", String(body?.id ?? ""))
+    .maybeSingle();
+  if (!d) return NextResponse.json({ ok: false, error: "Tasarım bulunamadı." });
+  const rep = (d.prep_report ?? {}) as Record<string, unknown> & { dark?: Dark; dark_prev?: Dark; placement?: string };
+  const base = `${uid}/${d.id}-outline`;
+  const sign = async (p: string) => (await supabase.storage.from("designs").createSignedUrl(p, 900)).data?.signedUrl ?? null;
+  const dropDarkCache = () => supabase.storage.from("designs").remove([`${uid}/${d.id}-mock-dark.png`, `${uid}/${d.id}-mock-dark-s.png`]);
+  const action = String(body?.action ?? "status");
+
+  if (action === "status") {
+    const applied = rep.dark?.kind === "outline";
+    return NextResponse.json({ ok: true, applied, view: applied ? await sign(`${base}-s.png`) : null });
+  }
+
+  if (action === "make") {
+    const { data: sess } = await supabase.auth.getSession();
+    const jwt = sess.session?.access_token;
+    if (!jwt) return NextResponse.json({ ok: false, error: "Oturum bulunamadı, sayfayı yenile." }, { status: 401 });
+    const src = d.print_path && d.print_status !== "none" ? (d.print_path as string) : ((d.clean_path as string | null) ?? (d.storage_path as string));
+    const { data: f } = await supabase.storage.from("designs").download(src);
+    const srcUrl = await sign(src);
+    if (!f || !srcUrl) return NextResponse.json({ ok: false, error: "Tasarım dosyası okunamadı." });
+    const width = (WIDTH[rep.placement ?? "buyuk"] ?? WIDTH.buyuk) * (THICK[String(body?.thick)] ?? 1);
+    const res = await fetch(`${req.nextUrl.origin}/api/mockup`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
+      body: JSON.stringify({ outline: true, design_url: srcUrl, width }),
+      signal: AbortSignal.timeout(110000),
+    }).catch(() => null);
+    if (!res || !res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/png"))
+      return NextResponse.json({ ok: false, error: "Kontür çizilemedi, bir daha dene." });
+    const layer = Buffer.from(await res.arrayBuffer());
+    // kontur ALTTA, tasarım ÜSTTE: tasarımın tek pikseli değişmez
+    const out = await sharp(layer).composite([{ input: Buffer.from(await f.arrayBuffer()) }]).png({ compressionLevel: 6 }).toBuffer();
+    const small = await sharp(out).resize(1000, 1000, { fit: "inside", kernel: "lanczos3" }).png().toBuffer();
+    const a = await supabase.storage.from("designs").upload(`${base}-new.png`, out, { contentType: "image/png", upsert: true });
+    const b = await supabase.storage.from("designs").upload(`${base}-new-s.png`, small, { contentType: "image/png", upsert: true });
+    if (a.error || b.error) return NextResponse.json({ ok: false, error: "Kontür kaydedilemedi." });
+    return NextResponse.json({ ok: true, view: await sign(`${base}-new-s.png`) });
+  }
+
+  if (action === "apply") {
+    const c1 = await supabase.storage.from("designs").copy(`${base}-new.png`, `${base}.png`);
+    if (c1.error) {
+      await supabase.storage.from("designs").remove([`${base}.png`, `${base}-s.png`]);
+      const r1 = await supabase.storage.from("designs").copy(`${base}-new.png`, `${base}.png`);
+      if (r1.error) return NextResponse.json({ ok: false, error: "Önce kontürü önizle." });
+    }
+    await supabase.storage.from("designs").remove([`${base}-s.png`]);
+    await supabase.storage.from("designs").copy(`${base}-new-s.png`, `${base}-s.png`);
+    const next: Record<string, unknown> = { ...rep, dark: { path: `${base}.png`, kind: "outline", at: new Date().toISOString() } };
+    if (rep.dark && rep.dark.kind !== "outline") next.dark_prev = rep.dark;
+    const { error } = await supabase.from("designs").update({ prep_report: next }).eq("id", d.id);
+    if (error) return NextResponse.json({ ok: false, error: "Kaydedilemedi." });
+    await dropDarkCache();
+    return NextResponse.json({ ok: true, applied: true, view: await sign(`${base}-s.png`) });
+  }
+
+  if (action === "remove") {
+    const next: Record<string, unknown> = { ...rep };
+    if (rep.dark?.kind === "outline") {
+      if (rep.dark_prev) next.dark = rep.dark_prev;
+      else delete next.dark;
+      delete next.dark_prev;
+      const { error } = await supabase.from("designs").update({ prep_report: next }).eq("id", d.id);
+      if (error) return NextResponse.json({ ok: false, error: "Kaydedilemedi." });
+      await dropDarkCache();
+    }
+    return NextResponse.json({ ok: true, applied: false });
+  }
+  return NextResponse.json({ ok: false, error: "Bilinmeyen işlem." });
+}
