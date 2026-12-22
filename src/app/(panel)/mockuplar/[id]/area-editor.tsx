@@ -157,16 +157,36 @@ export function AreaEditor(props: {
     if (im && im.complete && im.naturalWidth && !nat) setNat({ w: im.naturalWidth, h: im.naturalHeight });
   }, [nat]);
   const router = useRouter();
+  // görünüm: fotoğraf + çerçevenin tamamı (taşan köşeler de hep görünür, tutulabilir); sürüklerken sabit kalır
+  const [vb, setVb] = useState<number[] | null>(null);
 
-  const pt = (e: React.PointerEvent) => {
-    const b = svg.current!.getBoundingClientRect();
-    return { x: ((e.clientX - b.left) / b.width) * nat!.w, y: ((e.clientY - b.top) / b.height) * nat!.h };
+  const toPhoto = (clientX: number, clientY: number) => {
+    const el = svg.current!;
+    const m = el.getScreenCTM();
+    if (!m) return { x: 0, y: 0 };
+    const q = new DOMPoint(clientX, clientY).matrixTransform(m.inverse());
+    return { x: q.x, y: q.y };
   };
+  const pt = (e: React.PointerEvent) => toPhoto(e.clientX, e.clientY);
   const hs = nat ? Math.max(nat.w, nat.h) * 0.018 : 20; // köşe tutamacı boyu
+  const autoView = (() => {
+    if (!nat) return null;
+    const pad = Math.max(nat.w, nat.h) * 0.04;
+    let x0 = 0, y0 = 0, x1 = nat.w, y1 = nat.h;
+    if (fill && corners) {
+      for (const [x, y] of corners) {
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+      }
+    }
+    x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
+    return [x0, y0, x1 - x0, y1 - y0].map((v) => Math.round(v));
+  })();
+  const view = vb ?? autoView;
 
 
   const down = (e: React.PointerEvent) => {
     if (!nat) return;
+    if (autoView) setVb(autoView);
     const p = pt(e);
     svg.current?.setPointerCapture(e.pointerId);
     if (fill && corners) {
@@ -312,6 +332,7 @@ export function AreaEditor(props: {
     else setRect([x0, y0, cx(x1 + dx), cy(y1 + dy)]);
   };
   const up = () => {
+    setVb(null);
     const wasFill = drag.current?.mode === "rot" || drag.current?.mode?.startsWith("c") || drag.current?.mode?.startsWith("e") || (fill && drag.current?.mode === "new");
     drag.current = null;
     if (fill && corners) {
@@ -394,8 +415,7 @@ export function AreaEditor(props: {
     const el = svg.current;
     if (!el || !fill || !corners || !nat) return;
     const onWheel = (e: WheelEvent) => {
-      const b = el.getBoundingClientRect();
-      const p = { x: ((e.clientX - b.left) / b.width) * nat.w, y: ((e.clientY - b.top) / b.height) * nat.h };
+      const p = toPhoto(e.clientX, e.clientY);
       if (!inPoly(p, corners)) return;
       e.preventDefault();
       const f = Math.exp(-Math.max(-300, Math.min(300, e.deltaY)) * (e.shiftKey ? 0.00025 : 0.001));
@@ -485,24 +505,24 @@ export function AreaEditor(props: {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <section className="flex flex-col gap-3 rounded-xl border border-line bg-white p-4">
-        {/* dış kutu: fotoğrafın dışına taşan tutamaçlar bu boşlukta görünür, düğmelerin üstüne binmez */}
-        <div className="overflow-hidden rounded-lg bg-[#e9ebef] p-[6%]">
+        <div className="overflow-hidden rounded-lg bg-[#e9ebef]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img ref={imgRef} src={props.src} alt="" className="hidden" onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
         <div
-          className="relative mx-auto w-full select-none bg-[#f2f3f5]"
-          style={nat ? { maxWidth: `calc((100vh - 460px) * ${(nat.w / nat.h).toFixed(4)})` } : undefined}
+          className="relative mx-auto w-full select-none"
+          style={view ? { maxWidth: `calc((100vh - 460px) * ${(view[2] / view[3]).toFixed(4)})`, aspectRatio: `${view[2]} / ${view[3]}` } : undefined}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img ref={imgRef} src={props.src} alt="şablon" className="block w-full" draggable={false} onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
-          {nat && (
+          {nat && view && (
             <svg
               ref={svg}
-              viewBox={`0 0 ${nat.w} ${nat.h}`}
-              className="absolute inset-0 h-full w-full cursor-crosshair touch-none overflow-visible"
+              viewBox={view.join(" ")}
+              className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
               onPointerDown={down}
               onPointerMove={move}
               onPointerUp={up}
               onPointerCancel={up}
             >
+              <image href={props.src} x={0} y={0} width={nat.w} height={nat.h} preserveAspectRatio="none" pointerEvents="none" />
               {fill && corners && (
                 <defs>
                   <clipPath id="frameClip" clipPathUnits="userSpaceOnUse">
