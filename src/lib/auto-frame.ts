@@ -6,10 +6,10 @@ import { askJson } from "@/lib/openai";
  * Yeni mockup fotoğrafı için baskı alanını (büyük) kendiliğinden çizer.
  * Yapay zekâ fotoğrafta 3 nokta bulur: yakanın ön alt ortası, koltuk altı hizasında tişörtün sol ve sağ kenarı.
  * Çerçeve bu noktalardan sabit kuralla çıkar (her şablonda aynı ölçü):
- *   genişlik = göğüs genişliğinin %56'sı (~12 inç), üst = yakanın 0,11 göğüs altı, boy = genişlik × 1,2, açı = tişörtün açısı.
+ *   genişlik = göğüs genişliğinin %68.i, üst = yakanın 0,10 göğüs altı, boy = genişlik × 1,2, açı = tişörtün açısı.
  * Minimalist ve cep yerleri bu çerçeveden motorda otomatik türetilir.
  */
-export const FRAME_RULE = { width: 0.56, topGap: 0.11, aspect: 1.2 };
+export const FRAME_RULE = { width: 0.68, topGap: 0.1, aspect: 1.2 };
 
 type Pt = { x: number; y: number };
 type Marks = { found: boolean; collar: Pt; left: Pt; right: Pt };
