@@ -174,7 +174,13 @@ function Card({
       const r = (deg * Math.PI) / 180, co = Math.cos(r), si = Math.sin(r);
       return c.map(([x, y]) => [cx + (x - cx) * co - (y - cy) * si, cy + (x - cx) * si + (y - cy) * co]);
     };
+    // tek kenarı genişlet (tasarım bozulmaz: motor tasarımı oranını koruyarak alana sığdırır)
+    const ext = (idx: number[], dx: number, dy: number) => c.map(([x, y], i) => (idx.includes(i) ? [x + dx, y + dy] : [x, y]));
     const n =
+      op === "gen_sag" ? ext([1, 2], ux * 0.03, uy * 0.03) :
+      op === "gen_sol" ? ext([0, 3], -ux * 0.03, -uy * 0.03) :
+      op === "gen_ust" ? ext([0, 1], -vx * 0.03, -vy * 0.03) :
+      op === "gen_alt" ? ext([2, 3], vx * 0.03, vy * 0.03) :
       op === "sol_don" ? rot(-1) : op === "sag_don" ? rot(1) :
       op === "buyut" ? sc(1.04) : op === "kucult" ? sc(1 / 1.04) : op === "yukari" ? mv(-vx * 0.02, -vy * 0.02) : op === "asagi" ? mv(vx * 0.02, vy * 0.02) : op === "sola" ? mv(-ux * 0.02, -uy * 0.02) : mv(ux * 0.02, uy * 0.02);
     setCorners(n);
@@ -274,6 +280,21 @@ function Card({
         </button>
         <button type="button" className={btn} onClick={() => nudge("sag_don")} title="Sağa döndür (1°)">
           ↻
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center gap-1 text-[11px]">
+        <span className="text-muted">Genişlet:</span>
+        <button type="button" className={btn} onClick={() => nudge("gen_sol")} title="Sol kenarı genişlet">
+          ⇤ Sol
+        </button>
+        <button type="button" className={btn} onClick={() => nudge("gen_sag")} title="Sağ kenarı genişlet">
+          Sağ ⇥
+        </button>
+        <button type="button" className={btn} onClick={() => nudge("gen_ust")} title="Üst kenarı genişlet">
+          ⤒ Üst
+        </button>
+        <button type="button" className={btn} onClick={() => nudge("gen_alt")} title="Alt kenarı genişlet">
+          ⤓ Alt
         </button>
       </div>
       <button
