@@ -731,7 +731,7 @@ def render(ctx, design, base=None):
                 if av is None:
                     av = avail
                 if av and av > 20:
-                    k = min(k, max(0.35, (av * 0.95) / float(nh_full)))
+                    k = min(k, max(0.35, (av * 0.995) / float(nh_full)))
                 nw = max(1, int(round(fw * k)))
                 nh = max(1, int(round(dh0 * nw / dw0)))
                 # CERCEVE = baski alaninin siniri: alt kenarindan asagi tasan kisim kesilir (asagi uzamaz)
