@@ -3,13 +3,14 @@ import { createClient } from "@/lib/supabase/server";
 import { ApproveGrid, type ApproveItem } from "./approve-grid";
 
 /** Şablonların yerleşimini bir kere onaylama ekranı: gerçek motor önizlemesi + tek tık ayar */
-export default async function ApprovePage() {
+export default async function ApprovePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const one = typeof (await searchParams).t === "string" ? ((await searchParams).t as string) : "";
   const supabase = await createClient();
   const { data: rows } = await supabase
     .from("mockup_templates")
     .select("id, name, color, kind, enabled, cfg, storage_path")
     .eq("product", "tshirt")
-    .eq("enabled", true)
+    .eq(one ? "id" : "enabled", one ? one : true)
     .order("sort")
     .order("name");
   const { data: ds } = await supabase
@@ -50,7 +51,17 @@ export default async function ApprovePage() {
           <b>✓ Onayla</b>. Üstteki seçimden yerleşimi (Büyük / Minimalist / Cep) ve deneme tasarımını değiştirebilirsin.
         </p>
       </header>
-      <ApproveGrid items={items} designs={(ds ?? []).map((d) => ({ id: d.id as string, label: String(d.concept ?? "").slice(0, 60) }))} />
+      {one && (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <Link href="/mockuplar/onay" className="font-semibold text-accent hover:underline">
+            Tüm şablonları göster →
+          </Link>
+          <Link href={`/mockuplar/${one}`} className="text-muted hover:text-ink">
+            (eski serbest düzenleyici)
+          </Link>
+        </div>
+      )}
+      <ApproveGrid single={!!one} items={items} designs={(ds ?? []).map((d) => ({ id: d.id as string, label: String(d.concept ?? "").slice(0, 60) }))} />
     </>
   );
 }

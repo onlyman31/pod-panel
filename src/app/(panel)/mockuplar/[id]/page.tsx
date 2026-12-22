@@ -46,6 +46,9 @@ export default async function TemplateEditPage({ params }: { params: Promise<{ i
             </Link>
           )}
         </div>
+        <Link href={`/mockuplar/onay?t=${t.id}`} className="w-fit rounded-lg bg-[#3fb27f] px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90">
+          ✓ Bu şablonu yeni ekranda ayarla (Büyük / Minimalist / Cep ayrı · ＋ Baskı alanı ekle)
+        </Link>
         <h1 className="font-display text-[26px] font-bold">
           Baskı alanı · {t.name} {t.color ? `· ${t.color}` : ""}
         </h1>

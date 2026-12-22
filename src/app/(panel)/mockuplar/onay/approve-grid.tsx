@@ -355,7 +355,7 @@ function Card({
   );
 }
 
-export function ApproveGrid({ items, designs }: { items: ApproveItem[]; designs: { id: string; label: string }[] }) {
+export function ApproveGrid({ items, designs, single }: { items: ApproveItem[]; designs: { id: string; label: string }[]; single?: boolean }) {
   const [list, setList] = useState(items);
   const [design, setDesign] = useState(designs[0]?.id ?? "");
   const [place, setPlace] = useState("buyuk");
@@ -401,7 +401,7 @@ export function ApproveGrid({ items, designs }: { items: ApproveItem[]; designs:
           <b>{done}</b> / {list.length} onaylı
         </span>
       </div>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
+      <div className={single ? "grid max-w-[560px] grid-cols-1 gap-3" : "grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3"}>
         {list.map((it) => (
           <Card key={it.id} it={it} design={design} place={place} ds={ds} onApproved={(id, v) => setList((l) => l.map((x) => (x.id === id ? { ...x, approved: v } : x)))} />
         ))}

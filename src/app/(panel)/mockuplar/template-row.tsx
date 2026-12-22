@@ -62,7 +62,7 @@ export function TemplateCard({ t, selected, onToggle }: { t: TemplateItem; selec
           <option value="duz">Düz serili</option>
         </select>
       </div>
-      <Link href={`/mockuplar/${t.id}`} className="flex h-8 items-center justify-center rounded border border-line-strong text-xs font-semibold hover:border-ink">
+      <Link href={`/mockuplar/onay?t=${t.id}`} className="flex h-8 items-center justify-center rounded border border-line-strong text-xs font-semibold hover:border-ink">
         ✏️ Baskı alanını düzenle
       </Link>
       <div className="flex gap-1">
