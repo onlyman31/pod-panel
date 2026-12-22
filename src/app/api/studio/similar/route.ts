@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
     placement === "orta" || placement === "cep"
       ? "\nIMPORTANT: The PLACEMENT rules below OVERRIDE the reference's layout, size and level of detail. Keep only the reference's color mood and drawing feel; simplify the subject heavily so it fits the placement. Do NOT make a full scene."
       : "";
-  const prompt = override + "\n" + (safe ? freePrompt(product, c.concept_en, a, custom) : variant === "style" ? stylePrompt(product, c.concept_en, a, custom) : freePrompt(product, c.concept_en, variant === "free" ? a : null, custom)) + placementPrompt(placement);
+  const prompt = override + "\n" + (safe || (variant === "style" && placement === "cep") ? freePrompt(product, c.concept_en, a, custom) : variant === "style" ? stylePrompt(product, c.concept_en, a, custom) : freePrompt(product, c.concept_en, variant === "free" ? a : null, custom)) + placementPrompt(placement);
 
   const { data: row, error } = await supabase
     .from("designs")
@@ -73,7 +73,8 @@ export async function POST(req: NextRequest) {
 
   try {
     let img;
-    if (variant === "style" && !safe) {
+    // Cep: referans görseli verilmez (verilince referansın büyük sahnesini kopyalıyor); stil yazıyla anlatılır
+    if (variant === "style" && !safe && placement !== "cep") {
       const { data: f } = await supabase.storage.from("designs").download(ref.storage_path as string);
       if (!f) throw new AiError("Referans görseli okunamadı.", "api");
       const { png } = await toDataUrl(Buffer.from(await f.arrayBuffer()));
