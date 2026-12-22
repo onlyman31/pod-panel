@@ -1,0 +1,139 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { approveTemplate, nudgeTemplate } from "../actions";
+
+export type ApproveItem = { id: string; name: string; color: string; kind: string; approved: boolean };
+const KIND: Record<string, string> = { katli: "Katlı", model: "Modelli", duz: "Düz" };
+const PLACES = [
+  ["buyuk", "Büyük"],
+  ["orta", "Minimalist"],
+  ["cep", "Cep"],
+] as const;
+
+function Card({ it, design, place, onApproved }: { it: ApproveItem; design: string; place: string; onApproved: (id: string, v: boolean) => void }) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [ver, setVer] = useState(0);
+  const [err, setErr] = useState(false);
+  const old = useRef<string | null>(null);
+
+  useEffect(() => {
+    let dead = false;
+    fetch("/api/mockups/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ templateId: it.id, designId: design, cache: true, placement: place }),
+    })
+      .then(async (r) => {
+        if (dead) return;
+        if (r.ok && (r.headers.get("content-type") ?? "").startsWith("image/")) {
+          const u = URL.createObjectURL(await r.blob());
+          if (old.current) URL.revokeObjectURL(old.current);
+          old.current = u;
+          setSrc(u);
+          setErr(false);
+        } else setErr(true);
+      })
+      .catch(() => !dead && setErr(true))
+      .finally(() => !dead && setBusy(false));
+    return () => {
+      dead = true;
+    };
+  }, [it.id, design, place, ver]);
+
+  const nudge = async (op: string) => {
+    setBusy(true);
+    const r = await nudgeTemplate(it.id, op);
+    if (r.ok) {
+      onApproved(it.id, false);
+      setVer((v) => v + 1);
+    } else setBusy(false);
+  };
+  const btn = "h-8 min-w-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs font-semibold hover:border-ink disabled:opacity-40";
+  return (
+    <div className={"flex flex-col gap-2 rounded-xl border-2 bg-white p-2 " + (it.approved ? "border-[#3fb27f]" : "border-line")}>
+      <div className="relative aspect-square overflow-hidden rounded-lg bg-[#f2f3f5]">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {src && <img src={src} alt={it.name} className={"h-full w-full object-cover " + (busy ? "opacity-50" : "")} />}
+        {(busy || err) && (
+          <span className="absolute inset-x-3 top-1/2 -translate-y-1/2 rounded bg-white/90 py-1 text-center text-xs font-semibold">
+            {busy ? "⏳ Hazırlanıyor…" : "Olmadı"}
+          </span>
+        )}
+        {it.approved && <span className="absolute right-1.5 top-1.5 rounded bg-[#3fb27f] px-1.5 py-0.5 text-[11px] font-bold text-white">✓ Onaylı</span>}
+      </div>
+      <div className="text-xs font-semibold">
+        {it.color || it.name} <span className="font-normal text-muted">· {KIND[it.kind] ?? it.kind}</span>
+      </div>
+      <div className="flex flex-wrap gap-1">
+        <button type="button" disabled={busy} className={btn} onClick={() => nudge("buyut")}>
+          Büyüt
+        </button>
+        <button type="button" disabled={busy} className={btn} onClick={() => nudge("kucult")}>
+          Küçült
+        </button>
+        <button type="button" disabled={busy} className={btn} onClick={() => nudge("yukari")} title="Yukarı">
+          ↑
+        </button>
+        <button type="button" disabled={busy} className={btn} onClick={() => nudge("asagi")} title="Aşağı">
+          ↓
+        </button>
+        <button type="button" disabled={busy} className={btn} onClick={() => nudge("sola")} title="Sola">
+          ←
+        </button>
+        <button type="button" disabled={busy} className={btn} onClick={() => nudge("saga")} title="Sağa">
+          →
+        </button>
+      </div>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={async () => {
+          const v = !it.approved;
+          const r = await approveTemplate(it.id, v);
+          if (r.ok) onApproved(it.id, v);
+        }}
+        className={"h-9 cursor-pointer rounded-lg text-sm font-semibold disabled:opacity-50 " + (it.approved ? "border border-line-strong bg-white" : "bg-[#3fb27f] text-white")}
+      >
+        {it.approved ? "Onayı kaldır" : "✓ Onayla"}
+      </button>
+    </div>
+  );
+}
+
+export function ApproveGrid({ items, designs }: { items: ApproveItem[]; designs: { id: string; label: string }[] }) {
+  const [list, setList] = useState(items);
+  const [design, setDesign] = useState(designs[0]?.id ?? "");
+  const [place, setPlace] = useState("buyuk");
+  const done = list.filter((x) => x.approved).length;
+  if (!designs.length) return <p className="text-sm text-muted">Önce baskıya hazırlanmış bir tişört tasarımı lazım (deneme için).</p>;
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white p-3">
+        <select value={design} onChange={(e) => setDesign(e.target.value)} className="h-9 max-w-[320px] rounded-lg border border-line-strong px-2 text-sm">
+          {designs.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.label}
+            </option>
+          ))}
+        </select>
+        <div className="flex h-9 items-center gap-1 rounded-lg border border-line-strong px-1 text-sm">
+          {PLACES.map(([k, l]) => (
+            <button key={k} type="button" onClick={() => setPlace(k)} className={"cursor-pointer rounded px-2 py-1 " + (place === k ? "bg-ink text-white" : "hover:bg-[#f2f3f5]")}>
+              {l}
+            </button>
+          ))}
+        </div>
+        <span className="ml-auto text-sm">
+          <b>{done}</b> / {list.length} onaylı
+        </span>
+      </div>
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
+        {list.map((it) => (
+          <Card key={it.id} it={it} design={design} place={place} onApproved={(id, v) => setList((l) => l.map((x) => (x.id === id ? { ...x, approved: v } : x)))} />
+        ))}
+      </div>
+    </div>
+  );
+}

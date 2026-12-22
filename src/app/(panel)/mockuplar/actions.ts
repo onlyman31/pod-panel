@@ -213,3 +213,44 @@ export async function deleteChart(path: string) {
   revalidatePath("/tasarimlarim");
   return { error: error?.message };
 }
+
+/**
+ * Şablon onay ekranı: sürükleme yok, tek tıkla ince ayar.
+ * op: "buyut" | "kucult" (üst-ortadan %5) · "yukari" | "asagi" | "sola" | "saga" (çerçeve boyunun/eninin %3'ü)
+ */
+export async function nudgeTemplate(id: string, op: string): Promise<{ ok: boolean; corners?: number[][] }> {
+  const { supabase } = await sb();
+  const { data: t } = await supabase.from("mockup_templates").select("cfg").eq("id", id).maybeSingle();
+  const cfg = (t?.cfg ?? null) as { areas?: Record<string, unknown>[] } & Record<string, unknown>;
+  const a = cfg?.areas?.[0];
+  const c = a?.corners as number[][] | undefined;
+  if (!cfg || !a || !Array.isArray(c) || c.length !== 4) return { ok: false };
+  const ux = c[1][0] - c[0][0], uy = c[1][1] - c[0][1];
+  const vx = c[3][0] - c[0][0], vy = c[3][1] - c[0][1];
+  let n = c.map((p) => [...p]);
+  const top = [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2];
+  const sc = (f: number) => (n = c.map(([x, y]) => [top[0] + (x - top[0]) * f, top[1] + (y - top[1]) * f]));
+  const mv = (dx: number, dy: number) => (n = c.map(([x, y]) => [x + dx, y + dy]));
+  if (op === "buyut") sc(1.05);
+  else if (op === "kucult") sc(1 / 1.05);
+  else if (op === "yukari") mv(-vx * 0.03, -vy * 0.03);
+  else if (op === "asagi") mv(vx * 0.03, vy * 0.03);
+  else if (op === "sola") mv(-ux * 0.03, -uy * 0.03);
+  else if (op === "saga") mv(ux * 0.03, uy * 0.03);
+  else return { ok: false };
+  n = n.map(([x, y]) => [Math.round(x), Math.round(y)]);
+  const areas = [...(cfg.areas ?? [])];
+  areas[0] = { ...a, corners: n, rect: rectOf(n) };
+  const { error } = await supabase.from("mockup_templates").update({ cfg: { ...cfg, areas, approved: false } }).eq("id", id);
+  return error ? { ok: false } : { ok: true, corners: n };
+}
+
+/** Şablonun yerleşimini onayla (bir kere) — onaylı şablonlar listede ✓ ile görünür */
+export async function approveTemplate(id: string, approved: boolean): Promise<{ ok: boolean }> {
+  const { supabase } = await sb();
+  const { data: t } = await supabase.from("mockup_templates").select("cfg").eq("id", id).maybeSingle();
+  if (!t) return { ok: false };
+  const { error } = await supabase.from("mockup_templates").update({ cfg: { ...((t.cfg as object) ?? {}), approved } }).eq("id", id);
+  revalidatePath("/mockuplar");
+  return { ok: !error };
+}

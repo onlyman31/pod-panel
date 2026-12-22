@@ -1,0 +1,44 @@
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import { ApproveGrid, type ApproveItem } from "./approve-grid";
+
+/** Şablonların yerleşimini bir kere onaylama ekranı: gerçek motor önizlemesi + tek tık ayar */
+export default async function ApprovePage() {
+  const supabase = await createClient();
+  const { data: rows } = await supabase
+    .from("mockup_templates")
+    .select("id, name, color, kind, enabled, cfg")
+    .eq("product", "tshirt")
+    .eq("enabled", true)
+    .order("sort")
+    .order("name");
+  const { data: ds } = await supabase
+    .from("designs")
+    .select("id, concept")
+    .eq("print_status", "ready")
+    .eq("product_type", "tshirt")
+    .order("created_at", { ascending: false })
+    .limit(15);
+  const items: ApproveItem[] = (rows ?? []).map((r) => ({
+    id: r.id as string,
+    name: r.name as string,
+    color: (r.color as string) ?? "",
+    kind: (r.kind as string) ?? "",
+    approved: !!(r.cfg as { approved?: boolean } | null)?.approved,
+  }));
+  return (
+    <>
+      <header className="flex flex-col gap-1.5">
+        <Link href="/mockuplar" className="text-sm text-muted hover:text-ink">
+          ← Mockup şablonları
+        </Link>
+        <h1 className="font-display text-[30px] font-bold">Şablon onayı</h1>
+        <p className="text-sm text-muted">
+          Her şablonu bir kere onaylarsın, sonra her tasarım oraya kendiliğinden oturur. Sürükleme yok: beğenmezsen <b>Büyüt / Küçült / ↑ ↓ ← →</b> ile düzelt, beğenince{" "}
+          <b>✓ Onayla</b>. Üstteki seçimden yerleşimi (Büyük / Minimalist / Cep) ve deneme tasarımını değiştirebilirsin.
+        </p>
+      </header>
+      <ApproveGrid items={items} designs={(ds ?? []).map((d) => ({ id: d.id as string, label: String(d.concept ?? "").slice(0, 60) }))} />
+    </>
+  );
+}

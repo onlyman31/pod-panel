@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { createClient, getAuth } from "@/lib/supabase/server";
 import { listCharts } from "@/lib/charts";
 import { Charts } from "./charts";
@@ -37,7 +38,12 @@ export default async function MockupsPage() {
   return (
     <>
       <header className="flex flex-col gap-1.5">
-        <h1 className="font-display text-[30px] font-bold">Mockup şablonları</h1>
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="font-display text-[30px] font-bold">Mockup şablonları</h1>
+          <Link href="/mockuplar/onay" className="rounded-lg bg-[#3fb27f] px-3 py-1.5 text-sm font-semibold text-white hover:opacity-90">
+            ✓ Şablon onayı (yerleşimi bir kere onayla)
+          </Link>
+        </div>
         <p className="text-sm text-muted">
           Mockup Studio&apos;nun motoru. Mockup fotoğraflarını klasörden topluca ekleyip baskı alanını burada çizebilirsin. Baskıya hazır tasarımda &quot;🖼 Mockup üret&quot;e basınca tasarım bu şablonların hepsine yerleşir.
           Sıra numarası en küçük olan kapak görselidir.
