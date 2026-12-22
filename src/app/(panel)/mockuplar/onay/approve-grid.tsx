@@ -77,12 +77,13 @@ function QuickOne({ q, k, src, place, mark, stretch, thumb, w, h }: { q: number[
           <image href={src} x={ox} y={0} width={dw} height={dh} preserveAspectRatio={par} />
         </mask>
       </defs>
-      <image href={src} x={ox} y={0} width={dw} height={dh} preserveAspectRatio={par} />
-      {/* kumaş dokusu: kırışık gölgeleri ve ışık tasarımın üstüne işlenir (gerçek baskı gibi) */}
-      <g mask={`url(#${mid})`}>
+      {/* kumaş dokusu: kırışık gölgeleri ve ışık tasarımın üstüne işlenir (gerçek baskı gibi);
+          tasarım + doku aynı grupta karışır, grup tasarımın şekliyle kırpılır */}
+      <g mask={`url(#${mid})`} style={{ isolation: "isolate" }}>
+        <image href={src} x={ox} y={0} width={dw} height={dh} preserveAspectRatio={par} />
         <g transform={inv}>
-          <image href={thumb} x={0} y={0} width={w} height={h} style={{ mixBlendMode: "soft-light" }} opacity={0.9} />
-          <image href={thumb} x={0} y={0} width={w} height={h} style={{ mixBlendMode: "multiply" }} opacity={0.35} />
+          <image href={thumb} x={0} y={0} width={w} height={h} style={{ mixBlendMode: "soft-light" }} opacity={0.85} />
+          <image href={thumb} x={0} y={0} width={w} height={h} style={{ mixBlendMode: "multiply" }} opacity={0.25} />
         </g>
       </g>
       {mark && <rect x={0} y={0} width={fw} height={fh} fill="none" stroke="#3fb27f" strokeWidth={3} strokeDasharray="10 6" />}
