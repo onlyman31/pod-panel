@@ -66,11 +66,23 @@ async function prepById(supabase: Sb, uid: string, id: string): Promise<{ ok: bo
         print_path: `${base}-print.png`,
         print_status: "clean",
         drive_todo_id: driveTodoId,
-        prep_report: { ...(((d.prep_report as { placement?: string } | null)?.placement ? { placement: (d.prep_report as { placement: string }).placement } : {})), ...report, classicScale: Math.round(scale * 100) / 100, preparedAt: new Date().toISOString(), drive: driveNote },
+        prep_report: { ...(((d.prep_report as { placement?: string } | null)?.placement ? { placement: (d.prep_report as { placement: string }).placement } : {})), ...keepOnPrep(d.prep_report), ...report, classicScale: Math.round(scale * 100) / 100, preparedAt: new Date().toISOString(), drive: driveNote },
       })
       .eq("id", d.id);
     return { ok: true, report, scale };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Hazırlanamadı." };
   }
+}
+
+/** Temizlemede korunanlar: elle eklenen koyu tişört konturu/yazı rengi ve tek seferlik şablon ayarı */
+function keepOnPrep(pr: unknown): Record<string, unknown> {
+  const r = (pr ?? {}) as Record<string, unknown> & { dark?: { kind?: string } | null };
+  const out: Record<string, unknown> = {};
+  if (r.dark?.kind === "outline") {
+    out.dark = r.dark;
+    if (r.dark_prev) out.dark_prev = r.dark_prev;
+  }
+  if (r.tpl_override) out.tpl_override = r.tpl_override;
+  return out;
 }

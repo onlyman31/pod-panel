@@ -25,6 +25,9 @@ export async function GET(req: NextRequest) {
         color: (t.color as string) ?? "",
         kind: (t.kind as string) ?? "",
         url: url.get(t.storage_path as string) ?? null,
+        // tek tasarıma özel ayar için: tüm alanlar (büyük / minimalist / cep çerçeveleri) ve fotoğraf boyu
+        areas: ((t.cfg as { areas?: Record<string, unknown>[] } | null)?.areas ?? []).map((x) => ({ corners: x.corners ?? null, place_corners: x.place_corners ?? null, stretch: !!x.stretch, place_stretch: x.place_stretch ?? null })),
+        size: (t.cfg as { size?: number[] } | null)?.size ?? null,
         area: {
           fill: !!a.fill,
           corners: Array.isArray(a.corners) && (a.corners as unknown[]).length === 4 ? (a.corners as number[][]) : null,

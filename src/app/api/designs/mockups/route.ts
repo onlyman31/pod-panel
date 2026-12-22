@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
+import { applyOverride, type TplOverride } from "@/lib/tpl-override";
 import { DARK_SHIRTS, LIGHT_SHIRTS, cleanDesign, darkShirtVersion, fitToPrint, lightShirtVersion } from "@/lib/print-prep";
 import { accessToken, createFolder, deleteFile, uploadFile } from "@/lib/drive-oauth";
 
@@ -222,8 +223,11 @@ export async function POST(req: NextRequest) {
 
   const origin = req.nextUrl.origin;
   const placement = (d.prep_report as { placement?: string } | null)?.placement ?? "buyuk";
+  // "Mockup seç"te bu tasarıma özel (tek seferlik) yapılan şablon ayarı: sadece bu üretimde kullanılır
+  const overrides = ((d.prep_report as { tpl_override?: Record<string, TplOverride> } | null)?.tpl_override ?? {}) as Record<string, TplOverride>;
   const wideCfg = (t: Tpl) => {
-    const c = structuredClone(t.cfg) as { areas?: Record<string, unknown>[] };
+    const ov = overrides[t.id];
+    const c = structuredClone(ov && ov.place === placement ? applyOverride(t.cfg, ov) : t.cfg) as { areas?: Record<string, unknown>[] };
     for (const a of c.areas ?? []) {
       if (wide) a.top_gap = t.kind === "katli" ? 0.16 : 0.18;
       a.placement = placement; // Büyük / Minimalist (göğüs ortası) / Cep
@@ -305,7 +309,7 @@ export async function POST(req: NextRequest) {
     .from("designs")
     .update({
       prep_report: {
-        ...((d.prep_report as object) ?? {}),
+        ...Object.fromEntries(Object.entries((d.prep_report as Record<string, unknown>) ?? {}).filter(([k]) => next !== null || k !== "tpl_override")),
         mockupFolder: driveFolder ?? undefined,
         mockupDrive: driveNote,
         mockupsAt: new Date().toISOString(),

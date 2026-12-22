@@ -154,7 +154,7 @@ function useShade(url: string | null) {
 const DARK = ["Black", "Pepper", "Graphite", "Navy", "Espresso", "Blue Spruce", "Moss", "Midnight", "Hemp", "Grey", "Brown", "Crimson"];
 
 /** Anında görünüm: şablon fotoğrafı + tasarım çerçevenin içine düz yerleştirilmiş (gerçek önizleme gelene kadar) */
-function Quick({ it, quads, ds, place, active, occ, stretch }: { it: ApproveItem; quads: number[][][]; ds: { light: string | null; dark: string | null }; place?: string; active?: number; occ?: string | null; stretch?: boolean[] }) {
+export function Quick({ it, quads, ds, place, active, occ, stretch }: { it: ApproveItem; quads: number[][][]; ds: { light: string | null; dark: string | null }; place?: string; active?: number; occ?: string | null; stretch?: boolean[] }) {
   const shade = useShade(it.thumb);
   const srcEarly = (DARK.some((d) => it.color.includes(d)) && ds.dark) || ds.light;
   const trim = useTrim(srcEarly);

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
 import { DARK_SHIRTS } from "@/lib/print-prep";
+import { applyOverride, type TplOverride } from "@/lib/tpl-override";
 
 export const maxDuration = 120;
 
@@ -16,7 +17,7 @@ export async function POST(req: NextRequest) {
   const jwt = sess.session?.access_token;
   if (!jwt) return NextResponse.json({ ok: false, error: "Oturum bulunamadı, sayfayı yenile." }, { status: 401 });
 
-  const body = (await req.json().catch(() => null)) as { templateId?: string; designId?: string; cfg?: unknown; color?: string; cache?: boolean; occluder?: boolean; placement?: string; quads?: number[][][] } | null;
+  const body = (await req.json().catch(() => null)) as { templateId?: string; designId?: string; cfg?: unknown; color?: string; cache?: boolean; occluder?: boolean; placement?: string; quads?: number[][][]; override?: TplOverride } | null;
   const { data: t } = await supabase.from("mockup_templates").select("id, storage_path, color, cfg").eq("id", String(body?.templateId ?? "")).maybeSingle();
   if (!t) return NextResponse.json({ ok: false, error: "Şablon bulunamadı." });
   const { data: d } = await supabase
@@ -29,7 +30,8 @@ export async function POST(req: NextRequest) {
   if (!d || (raw && !(d.status === "ok" && d.storage_path))) return NextResponse.json({ ok: false, error: "Denemek için hazırlanmış bir tasarım seç." });
 
   // "Mockup seç" penceresi: kayıtlı ayarla gerçek motor çıktısı; şablon ayarı değişmedikçe saklanan kopya kullanılır
-  const baseCfg = (body?.cfg ?? t.cfg) as { areas?: Record<string, unknown>[] } | null;
+  // "Mockup seç" büyütme penceresi: bu tasarıma özel, kaydedilmemiş tek seferlik ayar (şablona yazılmaz)
+  const baseCfg = applyOverride((body?.cfg ?? t.cfg) as { areas?: Record<string, unknown>[] } | null, body?.override && !body?.cache ? body.override : null);
   // yerleşim: istekte yoksa tasarımın kayıtlı seçimi (Büyük / Minimalist / Cep)
   const placement = ["buyuk", "orta", "cep"].includes(String(body?.placement)) ? String(body?.placement) : ((d.prep_report as { placement?: string } | null)?.placement ?? "buyuk");
   const cfg = baseCfg ? structuredClone(baseCfg) : baseCfg;

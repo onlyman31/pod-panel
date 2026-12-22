@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { setDesignPlacement, setDesignSaved } from "../actions";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { setDesignPlacement, setDesignSaved, setMockOverride } from "../actions";
+import { nudgeQuad, placeQuad, placeStretch } from "@/lib/tpl-override";
+import { Quick, type ApproveItem } from "../mockuplar/onay/approve-grid";
 
 const PLACES: { id: string; label: string; hint: string }[] = [
   { id: "buyuk", label: "Büyük", hint: "Ön yüzün tamamı" },
@@ -10,7 +12,9 @@ const PLACES: { id: string; label: string; hint: string }[] = [
 ];
 
 type Area = { fill: boolean; corners: number[][] | null; rect: number[] | null; angle: number; print_scale: number };
-type Tpl = { id: string; name: string; color: string; kind: string; url: string | null; area: Area };
+type TArea = { corners: number[][] | null; place_corners: Record<string, number[][]> | null; stretch: boolean; place_stretch: Record<string, boolean> | null };
+type Tpl = { id: string; name: string; color: string; kind: string; url: string | null; area: Area; areas?: TArea[]; size?: number[] | null };
+type Ov = { quads: number[][][]; stretch: boolean[] };
 
 const KIND_TR: Record<string, string> = { katli: "Katlı", manken: "Manken", model: "Modelli", duz: "Düz" };
 
@@ -20,6 +24,7 @@ function TplCard(props: {
   state: "" | "wait" | "run" | "err";
   on: boolean;
   made: boolean;
+  custom?: boolean;
   toggle: () => void;
   retry: () => void;
   zoom: (src: string, label: string, id: string) => void;
@@ -75,7 +80,11 @@ function TplCard(props: {
         <span className={"absolute left-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded border text-[11px] font-bold " + (props.on ? "border-accent bg-accent text-white" : "border-line-strong bg-white/90")}>
           {props.on ? "✓" : ""}
         </span>
-        {props.made && <span className="absolute right-1.5 top-1.5 rounded bg-ok-bg px-1.5 py-0.5 text-[10px] font-semibold text-ok">üretildi</span>}
+        {props.custom ? (
+          <span className="absolute right-1.5 top-1.5 rounded bg-[#5b3cc4] px-1.5 py-0.5 text-[10px] font-semibold text-white" title="Bu tasarıma özel ayar (tek seferlik)">özel ayar</span>
+        ) : (
+          props.made && <span className="absolute right-1.5 top-1.5 rounded bg-ok-bg px-1.5 py-0.5 text-[10px] font-semibold text-ok">üretildi</span>
+        )}
       </div>
       <span className="line-clamp-1 text-[11px] font-semibold">
         {t.color || t.name}
@@ -106,6 +115,14 @@ export function MockupPicker(props: {
   const [busy, setBusy] = useState(false);
   const [place, setPlace] = useState(props.placement ?? "buyuk");
   const [big, setBig] = useState<{ src: string; label: string; id: string } | null>(null);
+  // tek tasarıma özel, tek seferlik şablon ayarı (şablon kütüphanesine yazılmaz; üretince silinir)
+  const [ov, setOv] = useState<Record<string, Ov>>({});
+  const [ai, setAi] = useState(0);
+  const [quickOn, setQuickOn] = useState(false);
+  const [rendering, setRendering] = useState(false);
+  const [tsize, setTsize] = useState<Record<string, number[]>>({});
+  const renderTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const renderSeq = useRef(0);
   useEffect(() => {
     if (!big) return;
     const k = (e: KeyboardEvent) => {
@@ -120,6 +137,7 @@ export function MockupPicker(props: {
   const pickPlace = async (p: string) => {
     if (p === place) return;
     setPlace(p);
+    setOv({});
     await setDesignPlacement(props.id, p);
     // önizlemeler yeni yerleşimle baştan
     setPrev({});
@@ -177,6 +195,65 @@ export function MockupPicker(props: {
     return (tpls ?? []).filter((t) => !s || `${t.name} ${t.color} ${KIND_TR[t.kind] ?? t.kind}`.toLocaleLowerCase("tr").includes(s));
   }, [tpls, q]);
 
+  const baseOv = (t: Tpl): Ov | null => {
+    const areas = (t.areas ?? []).length ? t.areas! : [{ corners: t.area.corners, place_corners: null, stretch: false, place_stretch: null }];
+    const quads = areas.map((a) => placeQuad(a, place) ?? []);
+    if (!quads.some((q) => q.length === 4)) return null;
+    return { quads, stretch: areas.map((a) => placeStretch(a, place)) };
+  };
+  const renderReal = (id: string, o: Ov | null, delay: number) => {
+    if (renderTimer.current) clearTimeout(renderTimer.current);
+    renderTimer.current = setTimeout(async () => {
+      const seq = ++renderSeq.current;
+      setRendering(true);
+      const r = await fetch("/api/mockups/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(o ? { templateId: id, designId: props.id, placement: place, override: { place, ...o } } : { templateId: id, designId: props.id, cache: true, placement: place }),
+      }).catch(() => null);
+      if (seq !== renderSeq.current) return;
+      setRendering(false);
+      if (r && r.ok && (r.headers.get("content-type") ?? "").startsWith("image/")) {
+        const u = URL.createObjectURL(await r.blob());
+        setPrev((p) => ({ ...p, [id]: { src: u, state: "" } }));
+        setBig((b) => (b && b.id === id ? { ...b, src: u } : b));
+        setQuickOn(false);
+      }
+    }, delay);
+  };
+  const nudge = (op: string) => {
+    if (!big) return;
+    const t = (tpls ?? []).find((x) => x.id === big.id);
+    if (!t) return;
+    const cur = ov[t.id] ?? baseOv(t);
+    if (!cur) return;
+    const q = cur.quads[ai];
+    if (!q || q.length !== 4) return;
+    const n: Ov = { quads: cur.quads.map((x, i) => (i === ai && op !== "oran" ? nudgeQuad(x, op) : x)), stretch: cur.stretch.map((x, i) => (i === ai && (op.startsWith("gen_") || op.startsWith("dar_")) ? true : op === "oran" && i === ai ? false : x)) };
+    setOv((p) => ({ ...p, [t.id]: n }));
+    setQuickOn(true);
+    renderReal(t.id, n, 900);
+  };
+  const resetOv = () => {
+    if (!big) return;
+    const id = big.id;
+    setOv((p) => {
+      const n = { ...p };
+      delete n[id];
+      return n;
+    });
+    setQuickOn(false);
+    renderReal(id, null, 0);
+  };
+  const bigT = big ? (tpls ?? []).find((x) => x.id === big.id) ?? null : null;
+  useEffect(() => {
+    const u = bigT?.url;
+    if (!u || !bigT || bigT.size || tsize[bigT.id]) return;
+    const im = new Image();
+    im.onload = () => setTsize((p) => ({ ...p, [bigT.id]: [im.naturalWidth, im.naturalHeight] }));
+    im.src = u;
+  }, [bigT, tsize]);
+
   const toggle = (id: string) =>
     setSel((p) => {
       const n = new Set(p);
@@ -191,6 +268,8 @@ export function MockupPicker(props: {
     setErr("");
     const ordered = (tpls ?? []).filter((t) => sel.has(t.id)).map((t) => t.id);
     if (props.unsaved) await setDesignSaved(props.id, true);
+    // bu tasarıma özel ayarlar: sadece bu üretimde kullanılır, sonra kendiliğinden silinir
+    await setMockOverride(props.id, Object.fromEntries(Object.entries(ov).filter(([k]) => sel.has(k)).map(([k, v]) => [k, { place, ...v }])));
     const r = (await fetch("/api/designs/flow", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -259,13 +338,18 @@ export function MockupPicker(props: {
                 <TplCard
                   key={t.id}
                   t={t}
-                  src={(tick > 0 ? null : madeView.get(t.name)) ?? prev[t.id]?.src ?? null}
+                  src={(tick > 0 || ov[t.id] ? null : madeView.get(t.name)) ?? prev[t.id]?.src ?? null}
                   state={prev[t.id]?.state ?? "wait"}
                   on={sel.has(t.id)}
                   made={madeView.has(t.name)}
+                  custom={!!ov[t.id]}
                   toggle={() => toggle(t.id)}
                   retry={() => setTick((x) => x + 1)}
-                  zoom={(src, label, id) => setBig({ src, label, id })}
+                  zoom={(src, label, id) => {
+                    setAi(0);
+                    setQuickOn(false);
+                    setBig({ src, label, id });
+                  }}
                 />
               ))}
             </div>
@@ -291,8 +375,85 @@ export function MockupPicker(props: {
                 ✕ Kapat
               </button>
             </div>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={big.src} alt={big.label} className="max-h-[calc(100vh-160px)] w-auto rounded-lg object-contain" />
+            <div className="relative self-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={big.src} alt={big.label} className="max-h-[calc(100vh-300px)] w-auto rounded-lg object-contain" />
+              {quickOn && bigT && ov[bigT.id] && (bigT.size ?? tsize[bigT.id]) && props.view && (
+                <div className="absolute inset-0 overflow-hidden rounded-lg">
+                  <Quick
+                    it={{ id: bigT.id, name: bigT.name, color: bigT.color, kind: bigT.kind, approved: true, thumb: bigT.url, size: (bigT.size ?? tsize[bigT.id])!, corners: null, placeCorners: {}, areas: [], approvedPlaces: {} } as ApproveItem}
+                    quads={ov[bigT.id].quads.filter((q) => q.length === 4)}
+                    ds={{ light: props.view, dark: props.view }}
+                    place={place}
+                    active={ai}
+                    stretch={ov[bigT.id].stretch}
+                  />
+                </div>
+              )}
+              {rendering && <span className="absolute left-2 top-2 rounded bg-white/90 px-2 py-0.5 text-[11px] font-semibold">⏳ Gerçek görünüm hazırlanıyor…</span>}
+            </div>
+            {bigT && baseOv(bigT) && (
+              <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-[#fafbfc] p-2 text-[11px]">
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="mr-1 font-semibold">Sadece bu tasarım için ayarla</span>
+                  {(ov[bigT.id] ?? baseOv(bigT))!.quads.length > 1 &&
+                    (ov[bigT.id] ?? baseOv(bigT))!.quads.map((_, i) => (
+                      <button key={i} type="button" onClick={() => setAi(i)} className={"h-7 cursor-pointer rounded-md border px-2 font-semibold " + (i === ai ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}>
+                        Alan {i + 1}
+                      </button>
+                    ))}
+                  <span className="ml-auto text-muted">Şablon kütüphanesi değişmez; mockuplar üretilince bu ayar silinir.</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1">
+                  {[
+                    ["buyut", "Büyüt"],
+                    ["kucult", "Küçült"],
+                    ["yukari", "↑"],
+                    ["asagi", "↓"],
+                    ["sola", "←"],
+                    ["saga", "→"],
+                    ["sol_don", "↺"],
+                    ["sag_don", "↻"],
+                  ].map(([k, t]) => (
+                    <button key={k} type="button" onClick={() => nudge(k)} className="h-8 min-w-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs font-semibold hover:border-ink">
+                      {t}
+                    </button>
+                  ))}
+                  <span className="ml-2 text-muted">Genişlet:</span>
+                  {[
+                    ["gen_sol", "⇤ Sol"],
+                    ["gen_sag", "Sağ ⇥"],
+                    ["gen_ust", "⤒ Üst"],
+                    ["gen_alt", "⤓ Alt"],
+                  ].map(([k, t]) => (
+                    <button key={k} type="button" onClick={() => nudge(k)} className="h-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs font-semibold hover:border-ink">
+                      {t}
+                    </button>
+                  ))}
+                  <span className="ml-2 text-muted">Daralt:</span>
+                  {[
+                    ["dar_sol", "Sol ⇥"],
+                    ["dar_sag", "⇤ Sağ"],
+                    ["dar_ust", "⤓ Üst"],
+                    ["dar_alt", "⤒ Alt"],
+                  ].map(([k, t]) => (
+                    <button key={k} type="button" onClick={() => nudge(k)} className="h-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs font-semibold hover:border-ink">
+                      {t}
+                    </button>
+                  ))}
+                  {ov[bigT.id]?.stretch[ai] && (
+                    <button type="button" onClick={() => nudge("oran")} className="h-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs font-semibold hover:border-ink">
+                      Oranı koru
+                    </button>
+                  )}
+                  {ov[bigT.id] && (
+                    <button type="button" onClick={resetOv} className="ml-auto h-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs hover:border-warn">
+                      ↺ Şablon ayarına dön
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => toggle(big.id)}
