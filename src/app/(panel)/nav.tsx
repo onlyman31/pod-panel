@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 
 const groups: { title: string | null; items: { href: string; label: string }[] }[] = [
@@ -31,6 +31,12 @@ const groups: { title: string | null; items: { href: string; label: string }[] }
   { title: null, items: [{ href: "/ayarlar", label: "⚙ Ayarlar" }] },
 ];
 
+/** Tıklanan menü öğesinde küçük "yükleniyor" işareti (sayfa boş ekrana dönmeden eski sayfa yerinde kalır) */
+function Pending() {
+  const { pending } = useLinkStatus();
+  return pending ? <span aria-hidden className="ml-auto h-3 w-3 animate-spin rounded-full border-2 border-[#c9ced8] border-t-transparent" /> : null;
+}
+
 export function Nav() {
   const path = usePathname();
   return (
@@ -49,6 +55,7 @@ export function Nav() {
                     className={"flex min-h-10 items-center rounded-lg px-3 text-sm " + (active ? "bg-[#2a303b] font-semibold text-white" : "text-[#c9ced8] hover:bg-[#232833]")}
                   >
                     {it.label}
+                    <Pending />
                   </Link>
                 </li>
               );
