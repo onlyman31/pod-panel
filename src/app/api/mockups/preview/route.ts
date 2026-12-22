@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
         delete a.place_corners;
       }
     });
-  const cachePath = body?.cache ? `${uid}/prev/${d.id}/${t.id}-${raw ? "raw-" : ""}${createHash("sha1").update("v5" + JSON.stringify(cfg ?? {})).digest("hex").slice(0, 10)}.jpg` : null;
+  const cachePath = body?.cache ? `${uid}/prev/${d.id}/${t.id}-${raw ? "raw-" : ""}${createHash("sha1").update((placement === "buyuk" ? "v5" : "v6net") + JSON.stringify(cfg ?? {})).digest("hex").slice(0, 10)}.jpg` : null;
   if (cachePath) {
     const { data: hit } = await supabase.storage.from("mockups").download(cachePath);
     if (hit) return new NextResponse(Buffer.from(await hit.arrayBuffer()), { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" } });
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
   // HIZ: "Mockup seç" önizlemesi küçük kopyalarla çalışır (şablon 1100 px JPEG, tasarım ~1000 px) — dosya indirme 10-20 kat az
   let ts: string | null | undefined = null;
   let cfgScale = 0;
-  if (body?.cache && !body?.occluder) {
+  if (body?.cache && !body?.occluder && placement === "buyuk") {
     try {
       const thumbPath = `${t.storage_path as string}.p1100.jpg`;
       const tcfg = (t.cfg ?? {}) as { size?: number[] } & Record<string, unknown>;
@@ -117,7 +117,7 @@ export async function POST(req: NextRequest) {
   const res = await fetch(`${req.nextUrl.origin}/api/mockup`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-    body: JSON.stringify({ design_url: ds, template_url: ts, cfg, quality: 85, occluder: !!body?.occluder, ...(cfgScale ? { cfg_scale: cfgScale } : { max_side: body?.cache ? 1100 : 1600 }) }),
+    body: JSON.stringify({ design_url: ds, template_url: ts, cfg, quality: 85, occluder: !!body?.occluder, ...(cfgScale ? { cfg_scale: cfgScale } : { max_side: body?.cache && placement === "buyuk" ? 1100 : 1600 }) }),
     signal: AbortSignal.timeout(110000),
   }).catch(() => null);
   if (body?.occluder && res && res.ok && (res.headers.get("content-type") ?? "").startsWith("image/png")) {
@@ -129,7 +129,9 @@ export async function POST(req: NextRequest) {
   }
   const jpg = Buffer.from(await res.arrayBuffer());
   if (cachePath) {
-    const small = await sharp(jpg).resize(900, 900, { fit: "inside" }).jpeg({ quality: 82 }).toBuffer();
+    // minimalist/cep küçük basılır: önizleme büyük ve net saklanır ki yazı okunsun
+    const net = placement !== "buyuk";
+    const small = await sharp(jpg).resize(net ? 1600 : 900, net ? 1600 : 900, { fit: "inside" }).jpeg({ quality: net ? 90 : 82 }).toBuffer();
     await supabase.storage.from("mockups").upload(cachePath, small, { contentType: "image/jpeg", upsert: true });
     return new NextResponse(small, { headers: { "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=3600" } });
   }
