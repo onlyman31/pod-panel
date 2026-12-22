@@ -173,7 +173,7 @@ export function AreaEditor(props: {
       const p = { x: ((e.clientX - b.left) / b.width) * nat.w, y: ((e.clientY - b.top) / b.height) * nat.h };
       if (!inPoly(p, corners)) return;
       e.preventDefault();
-      const f = Math.pow(e.deltaY < 0 ? 1.02 : 1 / 1.02, e.shiftKey ? 0.25 : 1);
+      const f = Math.exp(-Math.max(-300, Math.min(300, e.deltaY)) * (e.shiftKey ? 0.00025 : 0.001));
       setCorners((c) => {
         if (!c) return c;
         const a = [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2];
@@ -436,7 +436,7 @@ export function AreaEditor(props: {
         <div className="overflow-hidden rounded-lg bg-[#e9ebef] p-[6%]">
         <div
           className="relative mx-auto w-full select-none bg-[#f2f3f5]"
-          style={nat ? { maxWidth: `calc((100vh - 300px) * ${(nat.w / nat.h).toFixed(4)})` } : undefined}
+          style={nat ? { maxWidth: `calc((100vh - 460px) * ${(nat.w / nat.h).toFixed(4)})` } : undefined}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img ref={imgRef} src={props.src} alt="şablon" className="block w-full" draggable={false} onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
