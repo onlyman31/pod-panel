@@ -150,6 +150,12 @@ export function AreaEditor(props: {
   const [saving, start] = useTransition();
   const drag = useRef<Drag | null>(null);
   const svg = useRef<SVGSVGElement | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  // fotoğraf sayfa hazır olmadan önbellekten yüklendiyse onLoad kaçar: boyutu elle al
+  useEffect(() => {
+    const im = imgRef.current;
+    if (im && im.complete && im.naturalWidth && !nat) setNat({ w: im.naturalWidth, h: im.naturalHeight });
+  }, [nat]);
   const router = useRouter();
 
   const pt = (e: React.PointerEvent) => {
@@ -433,7 +439,7 @@ export function AreaEditor(props: {
           style={nat ? { maxWidth: `calc((100vh - 300px) * ${(nat.w / nat.h).toFixed(4)})` } : undefined}
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={props.src} alt="şablon" className="block w-full" draggable={false} onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
+          <img ref={imgRef} src={props.src} alt="şablon" className="block w-full" draggable={false} onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
           {nat && (
             <svg
               ref={svg}
