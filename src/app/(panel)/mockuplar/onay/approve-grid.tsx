@@ -315,6 +315,11 @@ function Card({
   return (
     <div className={"flex flex-col gap-2 rounded-xl border-2 bg-white p-2 " + (it.approved ? "border-[#3fb27f]" : "border-line")}>
       <div className="relative aspect-square overflow-hidden rounded-lg bg-[#f2f3f5]">
+        {/* önizleme gelene kadar şablon fotoğrafı görünür (boş beyaz kutu yok) */}
+        {!src && it.thumb && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={it.thumb} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        )}
         {/* eslint-disable-next-line @next/next/no-img-element */}
         {src && (
           <img

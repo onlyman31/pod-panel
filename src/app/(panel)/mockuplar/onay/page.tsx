@@ -1,3 +1,4 @@
+import { signedUrls } from "@/lib/signed-cache";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { ApproveGrid, type ApproveItem } from "./approve-grid";
@@ -23,7 +24,11 @@ export default async function ApprovePage({ searchParams }: { searchParams: Prom
     .order("created_at", { ascending: false })
     .limit(15);
   const thumbs = (rows ?? []).length
-    ? ((await supabase.storage.from("mockups").createSignedUrls((rows ?? []).map((r) => `${r.storage_path as string}.p1100.jpg`), 3600)).data ?? [])
+    ? await signedUrls(
+        supabase,
+        "mockups",
+        (rows ?? []).map((r) => `${r.storage_path as string}.p1100.jpg`),
+      )
     : [];
   const items: ApproveItem[] = (rows ?? []).map((r, i) => ({
     id: r.id as string,
