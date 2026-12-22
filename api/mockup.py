@@ -106,6 +106,9 @@ def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
     else:
         dark = solid & (lum < 0.36)
     lightfill = solid & ~dark
+    if light_mode:
+        # harf kenarindaki biraz koyu (yari ton) pikseller baska bir dolgu sayilmaz; sadece belirgin koyu figurler
+        lightfill = solid & (lum < 0.42)
     ys, xs = np.nonzero(solid)
     if not len(ys):
         return None, None
