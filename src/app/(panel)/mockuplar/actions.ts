@@ -263,3 +263,19 @@ export async function quickDesignUrls(designId: string): Promise<{ light: string
   const ok = async (u?: string | null) => (u && (await fetch(u, { method: "HEAD" }).then((r) => r.ok).catch(() => false)) ? u : null);
   return { light: await ok(data?.[0]?.signedUrl), dark: await ok(data?.[1]?.signedUrl) };
 }
+
+/** Onay ekranı: ekranda ayarlanan çerçeveyi kaydet ve onayla (tek seferde) */
+export async function saveApproveTemplate(id: string, corners: number[][]): Promise<{ ok: boolean }> {
+  if (!Array.isArray(corners) || corners.length !== 4 || corners.some((p) => !Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite)))
+    return { ok: false };
+  const { supabase } = await sb();
+  const { data: t } = await supabase.from("mockup_templates").select("cfg").eq("id", id).maybeSingle();
+  const cfg = (t?.cfg ?? null) as { areas?: Record<string, unknown>[] } & Record<string, unknown>;
+  if (!cfg?.areas?.[0]) return { ok: false };
+  const n = corners.map(([x, y]) => [Math.round(x), Math.round(y)]);
+  const areas = [...cfg.areas];
+  areas[0] = { ...areas[0], corners: n, rect: rectOf(n) };
+  const { error } = await supabase.from("mockup_templates").update({ cfg: { ...cfg, areas, approved: true } }).eq("id", id);
+  revalidatePath("/mockuplar");
+  return { ok: !error };
+}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { approveTemplate, nudgeTemplate, quickDesignUrls } from "../actions";
+import { approveTemplate, quickDesignUrls, saveApproveTemplate } from "../actions";
 
 export type ApproveItem = {
   id: string;
@@ -88,7 +88,7 @@ function Card({
 
   useEffect(() => {
     let dead = false;
-    const wait = ver ? new Promise((r) => setTimeout(r, 700)) : Promise.resolve();
+    const wait = Promise.resolve();
     wait.then(() => !dead && slot(() => {
       if (!dead) setBusy(true);
       return fetch("/api/mockups/preview", {
@@ -116,19 +116,22 @@ function Card({
   }, [it.id, design, place, ver]);
 
   const [saving, setSaving] = useState(false);
-  const nudge = async (op: string) => {
-    setSaving(true);
-    const r = await nudgeTemplate(it.id, op);
-    setSaving(false);
-    if (r.ok && r.corners) {
-      setCorners(r.corners);
-      if (place === "buyuk") setQuick(true);
-      setBusy(true);
-      onApproved(it.id, false);
-      setVer((v) => v + 1);
-    }
+  // ayar ekranda anında yapılır; kaydetme ve gerçek önizleme "Onayla"da
+  const nudge = (op: string) => {
+    if (!corners) return;
+    const c = corners;
+    const ux = c[1][0] - c[0][0], uy = c[1][1] - c[0][1];
+    const vx = c[3][0] - c[0][0], vy = c[3][1] - c[0][1];
+    const top = [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2];
+    const sc = (f: number) => c.map(([x, y]) => [top[0] + (x - top[0]) * f, top[1] + (y - top[1]) * f]);
+    const mv = (dx: number, dy: number) => c.map(([x, y]) => [x + dx, y + dy]);
+    const n =
+      op === "buyut" ? sc(1.04) : op === "kucult" ? sc(1 / 1.04) : op === "yukari" ? mv(-vx * 0.02, -vy * 0.02) : op === "asagi" ? mv(vx * 0.02, vy * 0.02) : op === "sola" ? mv(-ux * 0.02, -uy * 0.02) : mv(ux * 0.02, uy * 0.02);
+    setCorners(n);
+    setQuick(true);
+    if (it.approved) onApproved(it.id, false);
   };
-  const showQuick = quick && place === "buyuk" && corners && it.thumb && it.size && (ds.light || ds.dark);
+  const showQuick = quick && corners && it.thumb && corners && it.thumb && it.size && (ds.light || ds.dark);
   const view = (cls: string) =>
     showQuick ? (
       <div className={"relative " + cls}>
@@ -145,22 +148,22 @@ function Card({
   const controls = (
     <>
       <div className="flex flex-wrap gap-1">
-        <button type="button" disabled={saving} className={btn} onClick={() => nudge("buyut")}>
+        <button type="button" className={btn} onClick={() => nudge("buyut")}>
           Büyüt
         </button>
-        <button type="button" disabled={saving} className={btn} onClick={() => nudge("kucult")}>
+        <button type="button" className={btn} onClick={() => nudge("kucult")}>
           Küçült
         </button>
-        <button type="button" disabled={saving} className={btn} onClick={() => nudge("yukari")} title="Yukarı">
+        <button type="button" className={btn} onClick={() => nudge("yukari")} title="Yukarı">
           ↑
         </button>
-        <button type="button" disabled={saving} className={btn} onClick={() => nudge("asagi")} title="Aşağı">
+        <button type="button" className={btn} onClick={() => nudge("asagi")} title="Aşağı">
           ↓
         </button>
-        <button type="button" disabled={saving} className={btn} onClick={() => nudge("sola")} title="Sola">
+        <button type="button" className={btn} onClick={() => nudge("sola")} title="Sola">
           ←
         </button>
-        <button type="button" disabled={saving} className={btn} onClick={() => nudge("saga")} title="Sağa">
+        <button type="button" className={btn} onClick={() => nudge("saga")} title="Sağa">
           →
         </button>
       </div>
@@ -168,13 +171,25 @@ function Card({
         type="button"
         disabled={busy || saving}
         onClick={async () => {
-          const v = !it.approved;
-          const r = await approveTemplate(it.id, v);
-          if (r.ok) onApproved(it.id, v);
+          setSaving(true);
+          if (it.approved) {
+            const r = await approveTemplate(it.id, false);
+            if (r.ok) onApproved(it.id, false);
+          } else {
+            const r = corners ? await saveApproveTemplate(it.id, corners) : { ok: false };
+            if (r.ok) {
+              onApproved(it.id, true);
+              if (quick) {
+                setBusy(true);
+                setVer((v) => v + 1);
+              }
+            }
+          }
+          setSaving(false);
         }}
         className={"h-9 cursor-pointer rounded-lg text-sm font-semibold disabled:opacity-50 " + (it.approved ? "border border-line-strong bg-white" : "bg-[#3fb27f] text-white")}
       >
-        {it.approved ? "Onayı kaldır" : "✓ Onayla"}
+        {saving ? "Kaydediliyor…" : it.approved ? "Onayı kaldır" : quick ? "✓ Onayla (kaydet)" : "✓ Onayla"}
       </button>
     </>
   );
@@ -201,7 +216,7 @@ function Card({
             {busy ? "⏳ Hazırlanıyor…" : "Olmadı"}
           </span>
         )}
-        {showQuick && <span className="absolute bottom-1.5 left-1.5 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold">⚡ hızlı görünüm · gerçeği geliyor</span>}
+        {showQuick && <span className="absolute bottom-1.5 left-1.5 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold">⚡ ayar görünümü · Onayla deyince kaydedilir</span>}
         {it.approved && <span className="absolute right-1.5 top-1.5 rounded bg-[#3fb27f] px-1.5 py-0.5 text-[11px] font-bold text-white">✓ Onaylı</span>}
       </div>
       <div className="text-xs font-semibold">
@@ -213,7 +228,7 @@ function Card({
           <div className="flex max-h-full flex-col gap-2 rounded-xl bg-white p-3" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-3 text-sm font-semibold">
               <span>
-                {it.color || it.name} · {KIND[it.kind] ?? it.kind} {busy && <span className="font-normal text-muted">· {showQuick ? "⚡ hızlı görünüm, gerçek önizleme geliyor…" : "⏳ yenileniyor…"}</span>}
+                {it.color || it.name} · {KIND[it.kind] ?? it.kind} {(busy || showQuick) && <span className="font-normal text-muted">· {showQuick ? "⚡ ayar görünümü" : "⏳ yenileniyor…"}</span>}
               </span>
               <button type="button" onClick={() => setZoom(false)} className="cursor-pointer rounded-md border border-line-strong px-2 py-0.5">
                 ✕ Kapat
@@ -241,7 +256,7 @@ export function ApproveGrid({ items, designs }: { items: ApproveItem[]; designs:
   useEffect(() => {
     let dead = false;
     if (!design) return;
-    const t = setTimeout(() => quickDesignUrls(design).then((r) => !dead && setDs(r)), 4000);
+    const t = setTimeout(() => quickDesignUrls(design).then((r) => !dead && setDs(r)), 1500);
     return () => {
       dead = true;
       clearTimeout(t);
