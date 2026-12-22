@@ -80,3 +80,12 @@ export async function bulkRefs(ids: string[], op: "archive" | "delete"): Promise
   revalidatePath("/tasarimlarim");
   return { ok: !error, n: error ? 0 : (data ?? []).length };
 }
+
+/** Arşivden geri al */
+export async function unarchiveRefs(ids: string[]): Promise<{ ok: boolean }> {
+  const supabase = await createClient();
+  const list = [...new Set(ids.map(String))].slice(0, 500);
+  const { error } = list.length ? await supabase.from("design_refs").update({ archived: false }).in("id", list) : { error: null };
+  revalidatePath("/studyo");
+  return { ok: !error };
+}

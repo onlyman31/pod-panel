@@ -7,17 +7,24 @@ import { AutomationBar } from "./automation-bar";
 import { DesignsTab } from "../trendler/designs-tab";
 import { RefAdd } from "./ref-add";
 import { RefCard, type RefItem } from "./ref-card";
+import { ArchiveList } from "./archive-list";
 
 export default async function StudioPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
-  const tab = sp.sekme === "tasarim" ? "tasarim" : "ref";
+  const tab = sp.sekme === "tasarim" ? "tasarim" : sp.sekme === "arsiv" ? "arsiv" : "ref";
   const me = await getAuth();
   const supabase = await createClient();
   const { data: auto } = await supabase.from("automation").select("status, note, done").maybeSingle();
-  const [{ data: refs }, { data: shops }] = await Promise.all([
+  const [{ data: refs }, { data: shops }, { data: arch }] = await Promise.all([
     supabase.from("design_refs").select("id, storage_path, product_type, title, analysis, ip_status, created_at").eq("archived", false).order("created_at", { ascending: false }).limit(60),
     supabase.from("shops").select("id, name").order("created_at", { ascending: true }),
+    supabase.from("design_refs").select("id, storage_path, title").eq("archived", true).order("created_at", { ascending: false }).limit(100),
   ]);
+  const archItems = (await signedUrls(supabase, "designs", (arch ?? []).map((r) => r.storage_path as string))).map((x, i) => ({
+    id: (arch ?? [])[i].id as string,
+    title: ((arch ?? [])[i].title as string | null) ?? null,
+    view: x.signedUrl,
+  }));
   const rows = refs ?? [];
   const { data: signed } = rows.length ? await signedUrls(supabase, "designs", rows.map((r) => r.storage_path as string)).then((data) => ({ data })) : { data: [] };
   const view = new Map((signed ?? []).map((s) => [s.path, s.signedUrl]));
@@ -45,6 +52,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
         {[
           { k: "ref", t: `Referanslar · ${items.length}`, href: "/studyo" },
           { k: "tasarim", t: "Oluşturulan tasarımlar", href: "/studyo?sekme=tasarim" },
+          { k: "arsiv", t: `🗄 Arşiv · ${archItems.length}`, href: "/studyo?sekme=arsiv" },
         ].map((x) => (
           <Link
             key={x.k}
@@ -58,7 +66,9 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
           </Link>
         ))}
       </nav>
-      {tab === "ref" ? (
+      {tab === "arsiv" ? (
+        <ArchiveList items={archItems} />
+      ) : tab === "ref" ? (
         items.length ? (
           <BulkProvider allIds={items.map((r) => r.id)} kind="ref">
             <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-4">
