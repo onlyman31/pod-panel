@@ -125,7 +125,13 @@ function Card({
     const top = [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2];
     const sc = (f: number) => c.map(([x, y]) => [top[0] + (x - top[0]) * f, top[1] + (y - top[1]) * f]);
     const mv = (dx: number, dy: number) => c.map(([x, y]) => [x + dx, y + dy]);
+    const rot = (deg: number) => {
+      const cx = (c[0][0] + c[1][0] + c[2][0] + c[3][0]) / 4, cy = (c[0][1] + c[1][1] + c[2][1] + c[3][1]) / 4;
+      const r = (deg * Math.PI) / 180, co = Math.cos(r), si = Math.sin(r);
+      return c.map(([x, y]) => [cx + (x - cx) * co - (y - cy) * si, cy + (x - cx) * si + (y - cy) * co]);
+    };
     const n =
+      op === "sol_don" ? rot(-1) : op === "sag_don" ? rot(1) :
       op === "buyut" ? sc(1.04) : op === "kucult" ? sc(1 / 1.04) : op === "yukari" ? mv(-vx * 0.02, -vy * 0.02) : op === "asagi" ? mv(vx * 0.02, vy * 0.02) : op === "sola" ? mv(-ux * 0.02, -uy * 0.02) : mv(ux * 0.02, uy * 0.02);
     setCorners(n);
     setQuick(true);
@@ -165,6 +171,12 @@ function Card({
         </button>
         <button type="button" className={btn} onClick={() => nudge("saga")} title="Sağa">
           →
+        </button>
+        <button type="button" className={btn} onClick={() => nudge("sol_don")} title="Sola döndür (1°)">
+          ↺
+        </button>
+        <button type="button" className={btn} onClick={() => nudge("sag_don")} title="Sağa döndür (1°)">
+          ↻
         </button>
       </div>
       <button
