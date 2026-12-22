@@ -104,8 +104,15 @@ function BulkBar({ allIds, kind }: { allIds: string[]; kind: "design" | "ref" })
             onClick={async () => {
               setBusy("save");
               await setDesignsSaved(ids, true);
+              // tek tek "Sakla" gibi: temizlik → mockup → SEO hemen başlar (arka planda sürer)
+              let n = 0;
+              for (const id of ids) {
+                await fetch("/api/designs/flow", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, prep: true, mock: true, seo: true }) }).catch(() => null);
+                setMsg(`♥ Saklandı, işler başlatılıyor… ${++n}/${ids.length}`);
+              }
               setBusy("");
-              setMsg(`♥ ${ids.length} tasarım saklandı.`);
+              c.clear();
+              setMsg(`♥ ${ids.length} tasarım saklandı; temizlik, mockup ve SEO başladı.`);
               router.refresh();
             }}
           >
