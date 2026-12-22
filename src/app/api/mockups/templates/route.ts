@@ -11,7 +11,8 @@ export async function GET(req: NextRequest) {
     supabase.from("mockup_templates").select("id, name, color, kind, storage_path, cfg, product").eq("product", p).eq("enabled", true).order("sort", { ascending: true }).order("name", { ascending: true });
   let { data: rows } = await q(product);
   if (!rows?.length && ["longsleeve", "sweatshirt"].includes(product)) rows = (await q("tshirt")).data;
-  const list = rows ?? [];
+  // tişört şablonlarından yalnız "Şablon onayı"nda onaylananlar gösterilir
+  const list = (rows ?? []).filter((t) => t.product !== "tshirt" || !!(t.cfg as { approved?: boolean } | null)?.approved);
   const { data: sig } = list.length ? await supabase.storage.from("mockups").createSignedUrls(list.map((t) => t.storage_path as string), 3600) : { data: [] };
   const url = new Map((sig ?? []).map((s) => [s.path, s.signedUrl]));
   return NextResponse.json({

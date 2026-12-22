@@ -9,7 +9,7 @@ export const maxDuration = 300;
 const COLOR_SLUG = (s: string) => s.replace(/[^A-Za-z0-9]+/g, "") || "x";
 const safeName = (s: string) => s.replace(/[^A-Za-z0-9]+/g, "") || "Genel";
 
-type Tpl = { id: string; name: string; color: string; kind: string; storage_path: string; cfg: unknown; sort: number };
+type Tpl = { id: string; name: string; color: string; kind: string; storage_path: string; cfg: unknown; sort: number; product?: string };
 
 /** Baskıya hazır tasarımı, Mockup Studio motoruyla tüm şablonlara yerleştirir */
 export async function POST(req: NextRequest) {
@@ -34,7 +34,7 @@ export async function POST(req: NextRequest) {
 
   const { data: tplRows } = await supabase
     .from("mockup_templates")
-    .select("id, name, color, kind, storage_path, cfg, sort")
+    .select("id, name, color, kind, storage_path, cfg, sort, product")
     .eq("product", d.product_type)
     .eq("enabled", true)
     .order("sort", { ascending: true })
@@ -44,13 +44,15 @@ export async function POST(req: NextRequest) {
   if (!allTpls.length && ["longsleeve", "sweatshirt"].includes(d.product_type as string)) {
     const { data: tee } = await supabase
       .from("mockup_templates")
-      .select("id, name, color, kind, storage_path, cfg, sort")
+      .select("id, name, color, kind, storage_path, cfg, sort, product")
       .eq("product", "tshirt")
       .eq("enabled", true)
       .order("sort", { ascending: true })
       .order("name", { ascending: true });
     allTpls = (tee ?? []) as Tpl[];
   }
+  // tişört şablonlarından yalnız onaylılar kullanılır (Şablon onayı ekranı)
+  allTpls = allTpls.filter((t) => t.product !== "tshirt" || !!(t.cfg as { approved?: boolean } | null)?.approved);
   // "Mockup seç" ile seçilen şablonlar: gelirse kaydedilir; kayıtlı seçim varsa sadece onlar üretilir
   let sel = (d.mock_tpls as string[] | null) ?? null;
   if (Array.isArray(body?.tpls)) {
