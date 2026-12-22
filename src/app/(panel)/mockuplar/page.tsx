@@ -1,3 +1,4 @@
+import { signedUrls } from "@/lib/signed-cache";
 import Link from "next/link";
 import { createClient, getAuth } from "@/lib/supabase/server";
 import { listCharts } from "@/lib/charts";
@@ -19,14 +20,15 @@ export default async function MockupsPage() {
     .order("name");
   const rows = data ?? [];
   const { data: signed } = rows.length
-    ? await supabase.storage.from("mockups").createSignedUrls(
+    ? await signedUrls(
+        supabase,
+        "mockups",
         rows.map((r) => r.storage_path as string),
-        3600,
-      )
+      ).then((data) => ({ data }))
     : { data: [] };
   const view = new Map((signed ?? []).map((s) => [s.path, s.signedUrl]));
   const charts = me ? await listCharts(supabase, me.id) : [];
-  const { data: chartSigned } = charts.length ? await supabase.storage.from("mockups").createSignedUrls(charts.map((c) => c.path), 3600) : { data: [] };
+  const { data: chartSigned } = charts.length ? await signedUrls(supabase, "mockups", charts.map((c) => c.path)).then((data) => ({ data })) : { data: [] };
   const chartView = new Map((chartSigned ?? []).map((s) => [s.path, s.signedUrl]));
   const groups = new Map<string, TemplateItem[]>();
   for (const r of rows) {

@@ -1,3 +1,4 @@
+import { signedUrls } from "@/lib/signed-cache";
 import Link from "next/link";
 import { listCharts } from "@/lib/charts";
 import { createClient, getAuth } from "@/lib/supabase/server";
@@ -46,13 +47,13 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
         .eq("status", "ok")
     : { data: [] };
   const colorPaths = (colorRows ?? []).map((c) => c.storage_path as string).filter(Boolean);
-  const { data: colorSigned } = colorPaths.length ? await supabase.storage.from("designs").createSignedUrls(colorPaths, 3600) : { data: [] };
+  const { data: colorSigned } = colorPaths.length ? await signedUrls(supabase, "designs", colorPaths).then((data) => ({ data })) : { data: [] };
   const colorView = new Map((colorSigned ?? []).map((x) => [x.path, x.signedUrl]));
   // Referans görselleri (büyütünce yan yana)
   const refIds = [...new Set(rows.map((r) => r.ref_id as string | null).filter((x): x is string => !!x))];
   const { data: refRows } = refIds.length ? await supabase.from("design_refs").select("id, storage_path, title").in("id", refIds) : { data: [] };
   const { data: refSigned } = (refRows ?? []).length
-    ? await supabase.storage.from("designs").createSignedUrls((refRows ?? []).map((x) => x.storage_path as string), 3600)
+    ? await signedUrls(supabase, "designs", (refRows ?? []).map((x) => x.storage_path as string)).then((data) => ({ data }))
     : { data: [] };
   const refPathView = new Map((refSigned ?? []).map((x) => [x.path, x.signedUrl]));
   const refView = new Map((refRows ?? []).map((x) => [x.id as string, refPathView.get(x.storage_path as string) ?? null]));
@@ -73,8 +74,8 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
   ];
   const [view, dl] = paths.length
     ? await Promise.all([
-        supabase.storage.from("designs").createSignedUrls(paths, 3600),
-        supabase.storage.from("designs").createSignedUrls(paths, 3600, { download: true }),
+        signedUrls(supabase, "designs", paths).then((data) => ({ data })),
+        signedUrls(supabase, "designs", paths, { download: true }).then((data) => ({ data })),
       ])
     : [{ data: [] }, { data: [] }];
   const ids = rows.filter((r) => r.print_status && r.print_status !== "none").map((r) => r.id);
@@ -84,13 +85,13 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
   const mpaths = (mrows ?? []).map((m) => m.storage_path as string);
   const [mv, md] = mpaths.length
     ? await Promise.all([
-        supabase.storage.from("mockups").createSignedUrls(mpaths, 3600),
-        supabase.storage.from("mockups").createSignedUrls(mpaths, 3600, { download: true }),
+        signedUrls(supabase, "mockups", mpaths).then((data) => ({ data })),
+        signedUrls(supabase, "mockups", mpaths, { download: true }).then((data) => ({ data })),
       ])
     : [{ data: [] }, { data: [] }];
   const mvMap = new Map((mv.data ?? []).map((v) => [v.path, v.signedUrl]));
   const vpaths = rows.map((r) => (r.video as { path?: string } | null)?.path).filter((x): x is string => !!x);
-  const { data: vs } = vpaths.length ? await supabase.storage.from("mockups").createSignedUrls(vpaths, 3600) : { data: [] };
+  const { data: vs } = vpaths.length ? await signedUrls(supabase, "mockups", vpaths).then((data) => ({ data })) : { data: [] };
   const videoView = new Map((vs ?? []).map((v) => [v.path, v.signedUrl]));
   const mdMap = new Map((md.data ?? []).map((v) => [v.path, v.signedUrl]));
   const mockMap = new Map<string, DesignItem["mockups"]>();

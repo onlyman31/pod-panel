@@ -1,3 +1,4 @@
+import { signedUrls } from "@/lib/signed-cache";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getAuth } from "@/lib/supabase/server";
@@ -17,7 +18,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
     supabase.from("shops").select("id, name").order("created_at", { ascending: true }),
   ]);
   const rows = refs ?? [];
-  const { data: signed } = rows.length ? await supabase.storage.from("designs").createSignedUrls(rows.map((r) => r.storage_path as string), 3600) : { data: [] };
+  const { data: signed } = rows.length ? await signedUrls(supabase, "designs", rows.map((r) => r.storage_path as string)).then((data) => ({ data })) : { data: [] };
   const view = new Map((signed ?? []).map((s) => [s.path, s.signedUrl]));
   const items: RefItem[] = rows.map((r) => ({
     id: r.id as string,
