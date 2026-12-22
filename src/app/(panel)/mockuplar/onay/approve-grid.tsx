@@ -91,6 +91,55 @@ function shadeMaps(url: string): Promise<{ dark: string; light: string } | null>
     );
   return shadeCache.get(url)!;
 }
+// Motor tasarımın etrafındaki şeffaf boşluğu kırpıp öyle yerleştiriyor; ayar görünümü de aynısını yapsın
+const trimCache = new Map<string, Promise<{ x: number; y: number; w: number; h: number; W: number; H: number } | null>>();
+function trimBox(url: string) {
+  if (!trimCache.has(url))
+    trimCache.set(
+      url,
+      new Promise((resolve) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+          try {
+            const W = img.naturalWidth, H = img.naturalHeight;
+            const cv = document.createElement("canvas");
+            cv.width = W;
+            cv.height = H;
+            const cx = cv.getContext("2d")!;
+            cx.drawImage(img, 0, 0);
+            const d = cx.getImageData(0, 0, W, H).data;
+            let x0 = W, y0 = H, x1 = -1, y1 = -1;
+            for (let y = 0; y < H; y++)
+              for (let x = 0; x < W; x++)
+                if (d[(y * W + x) * 4 + 3] > 8) {
+                  if (x < x0) x0 = x;
+                  if (x > x1) x1 = x;
+                  if (y < y0) y0 = y;
+                  if (y > y1) y1 = y;
+                }
+            resolve(x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, W, H });
+          } catch {
+            resolve(null);
+          }
+        };
+        img.onerror = () => resolve(null);
+        img.src = url;
+      }),
+    );
+  return trimCache.get(url)!;
+}
+function useTrim(url: string | null) {
+  const [t, setT] = useState<{ x: number; y: number; w: number; h: number; W: number; H: number } | null>(null);
+  useEffect(() => {
+    let dead = false;
+    if (url) trimBox(url).then((r) => !dead && setT(r));
+    return () => {
+      dead = true;
+    };
+  }, [url]);
+  return t;
+}
 function useShade(url: string | null) {
   const [m, setM] = useState<{ dark: string; light: string } | null>(null);
   useEffect(() => {
@@ -107,6 +156,8 @@ const DARK = ["Black", "Pepper", "Graphite", "Navy", "Espresso", "Blue Spruce", 
 /** Anında görünüm: şablon fotoğrafı + tasarım çerçevenin içine düz yerleştirilmiş (gerçek önizleme gelene kadar) */
 function Quick({ it, quads, ds, place, active, occ, stretch }: { it: ApproveItem; quads: number[][][]; ds: { light: string | null; dark: string | null }; place?: string; active?: number; occ?: string | null; stretch?: boolean[] }) {
   const shade = useShade(it.thumb);
+  const srcEarly = (DARK.some((d) => it.color.includes(d)) && ds.dark) || ds.light;
+  const trim = useTrim(srcEarly);
   if (!it.thumb || !it.size) return null;
   const [W, H] = it.size;
   const k = Math.min(1, 1100 / Math.max(W, H));
@@ -118,14 +169,14 @@ function Quick({ it, quads, ds, place, active, occ, stretch }: { it: ApproveItem
     <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
       <image href={it.thumb} x={0} y={0} width={w} height={h} />
       {quads.map((q, i) => (
-        <QuickOne key={i} q={q} k={k} src={src} place={place} mark={quads.length > 1 && i === active} stretch={!!stretch?.[i]} thumb={it.thumb!} w={w} h={h} shade={shade} />
+        <QuickOne key={i} q={q} k={k} src={src} place={place} mark={quads.length > 1 && i === active} stretch={!!stretch?.[i]} thumb={it.thumb!} w={w} h={h} shade={shade} trim={trim} />
       ))}
       {/* kolye, saç, takı: tasarımın ÜSTÜNDE kalır (gerçek önizlemedeki gibi) */}
       {occ && <image href={occ} x={0} y={0} width={w} height={h} preserveAspectRatio="none" />}
     </svg>
   );
 }
-function QuickOne({ q, k, src, place, mark, stretch, thumb, w, h, shade }: { q: number[][]; k: number; src: string; place?: string; mark?: boolean; stretch?: boolean; thumb: string; w: number; h: number; shade?: { dark: string; light: string } | null }) {
+function QuickOne({ q, k, src, place, mark, stretch, thumb, w, h, shade, trim }: { q: number[][]; k: number; src: string; place?: string; mark?: boolean; stretch?: boolean; thumb: string; w: number; h: number; shade?: { dark: string; light: string } | null; trim?: { x: number; y: number; w: number; h: number; W: number; H: number } | null }) {
   const mid = useId().replace(/:/g, "");
   const c = q.map(([x, y]) => [x * k, y * k]);
   const ux = c[1][0] - c[0][0], uy = c[1][1] - c[0][1];
@@ -133,7 +184,7 @@ function QuickOne({ q, k, src, place, mark, stretch, thumb, w, h, shade }: { q: 
   const fw = Math.hypot(ux, uy), fh = Math.hypot(vx, vy);
   // tasarım (1050x1200) çerçeveye en-boy korunarak, üstten ortalı sığar
   // tasarımın kendi oranı bilinmiyor: büyükte dikey, minimalistte yatay şerit, cepte kare varsay
-  const da = place === "orta" ? 3 : place === "cep" ? 1 : 1050 / 1200;
+  const da = trim ? trim.w / trim.h : place === "orta" ? 3 : place === "cep" ? 1 : 1050 / 1200;
   let dw = fw, dh = fw / da;
   if (dh > fh) (dh = fh), (dw = fh * da);
   if (stretch) (dw = fw), (dh = fh);
@@ -148,13 +199,17 @@ function QuickOne({ q, k, src, place, mark, stretch, thumb, w, h, shade }: { q: 
     <g transform={m}>
       <defs>
         <mask id={mid} maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" style={{ maskType: "alpha" }}>
-          <image href={src} x={ox} y={0} width={dw} height={dh} preserveAspectRatio={par} />
+          <svg x={ox} y={0} width={dw} height={dh} viewBox={trim ? `${trim.x} ${trim.y} ${trim.w} ${trim.h}` : undefined} preserveAspectRatio={par} overflow="hidden">
+            {trim ? <image href={src} x={0} y={0} width={trim.W} height={trim.H} /> : <image href={src} x={0} y={0} width={dw} height={dh} preserveAspectRatio={par} />}
+          </svg>
         </mask>
       </defs>
       {/* kumaş dokusu: kırışık gölgeleri ve ışık tasarımın üstüne işlenir (gerçek baskı gibi);
           tasarım + doku aynı grupta karışır, grup tasarımın şekliyle kırpılır */}
       <g mask={`url(#${mid})`} style={{ isolation: "isolate" }}>
-        <image href={src} x={ox} y={0} width={dw} height={dh} preserveAspectRatio={par} />
+        <svg x={ox} y={0} width={dw} height={dh} viewBox={trim ? `${trim.x} ${trim.y} ${trim.w} ${trim.h}` : undefined} preserveAspectRatio={par} overflow="hidden">
+            {trim ? <image href={src} x={0} y={0} width={trim.W} height={trim.H} /> : <image href={src} x={0} y={0} width={dw} height={dh} preserveAspectRatio={par} />}
+          </svg>
         <g transform={inv}>
           {shade ? (
             <>
