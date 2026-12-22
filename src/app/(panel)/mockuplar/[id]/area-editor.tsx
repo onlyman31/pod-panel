@@ -373,6 +373,14 @@ export function AreaEditor(props: {
     return { u0, u1: 1 - u0, v0: 0, v1: (nhFull * k) / fh };
   })();
   const liveQuad = live && corners ? innerQuad(corners, live) : null;
+  // tasarım seçilince turuncu çerçeve tasarımın kendisine oturur (çerçeve = tasarım, arada boşluk kalmaz)
+  useEffect(() => {
+    if (drag.current || !live || !corners) return;
+    if (!(live.u0 > 0.003 || live.v1 < 0.997)) return;
+    const id = requestAnimationFrame(() => setCorners(innerQuad(corners, live)));
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [live?.u0, live?.v1, dimg?.url]);
 
   const runPreview = async () => {
     if (!ok) return setMsg("Önce baskı alanını çiz.");
@@ -389,7 +397,16 @@ export function AreaEditor(props: {
       if ((res.headers.get("content-type") ?? "").startsWith("image/")) {
         const fh = res.headers.get("x-mockup-fill");
         try {
-          setFillInfo(fh && corners ? { f: JSON.parse(fh) as FillInfo, at: JSON.stringify(corners), d: design } : null);
+          const f = fh ? (JSON.parse(fh) as FillInfo) : null;
+          if (f && corners && (f.u0 > 0.003 || f.v1 < 0.997 || f.v0 > 0.003)) {
+            // motor tasarımı çerçeveden küçük yerleştirdiyse (tişörtün altı vb.) turuncu çerçeve tasarımın
+            // gerçek yerine oturur: ekranda gördüğün = baskı, Kaydet'e basınca da bu kaydedilir
+            const nc = innerQuad(corners, f);
+            setCorners(nc);
+            setFillInfo({ f: { u0: 0, u1: 1, v0: 0, v1: 1 }, at: JSON.stringify(nc), d: design });
+          } else {
+            setFillInfo(f && corners ? { f, at: JSON.stringify(corners), d: design } : null);
+          }
         } catch {
           setFillInfo(null);
         }
