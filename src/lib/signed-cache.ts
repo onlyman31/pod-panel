@@ -15,7 +15,9 @@ export async function signedUrls(
   opts?: { download?: boolean },
 ): Promise<{ path: string; signedUrl: string | null }[]> {
   // görüntüleme adresleri: sabit /api/img adresi (tarayıcı önbelleği her sunucu örneğinde çalışır)
-  if (!opts?.download) return paths.map((p) => ({ path: p, signedUrl: p ? `/api/img?b=${bucket}&p=${encodeURIComponent(p)}` : null }));
+  // sunucuda imza beklemeden anında döner (indirme bağlantıları da &d=1 ile aynı yoldan)
+  if (bucket === "designs" || bucket === "mockups")
+    return paths.map((p) => ({ path: p, signedUrl: p ? `/api/img?b=${bucket}&p=${encodeURIComponent(p)}${opts?.download ? "&d=1" : ""}` : null }));
   const now = Date.now();
   const key = (p: string) => `${bucket}|${opts?.download ? "d" : "v"}|${p}`;
   const miss = [...new Set(paths.filter((p) => p && !((cache.get(key(p))?.until ?? 0) - now > MIN_LEFT)))];

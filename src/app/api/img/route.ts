@@ -15,7 +15,8 @@ export async function GET(req: NextRequest) {
   const supabase = await createClient();
   const { data: u } = await supabase.auth.getUser();
   if (!u.user) return new NextResponse("auth", { status: 401 });
-  const { data } = await supabase.storage.from(b).createSignedUrl(p, 3600);
+  const dl = req.nextUrl.searchParams.get("d") === "1";
+  const { data } = await supabase.storage.from(b).createSignedUrl(p, 3600, dl ? { download: true } : undefined);
   if (!data?.signedUrl) return new NextResponse("yok", { status: 404 });
   return new NextResponse(null, {
     status: 302,

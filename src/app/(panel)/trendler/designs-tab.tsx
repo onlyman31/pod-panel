@@ -39,19 +39,26 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
   const isColorVersion = (r: { dark_of?: unknown; variant?: unknown; parent_id?: unknown }) => !!r.dark_of || (r.variant === "light" && !!r.parent_id);
   const rows = (data ?? []).filter((r) => !isColorVersion(r));
   const parentIds = rows.map((r) => r.id as string);
-  const { data: colorRows } = parentIds.length
-    ? await supabase
-        .from("designs")
-        .select("id, parent_id, dark_of, variant, storage_path, status")
-        .or(`dark_of.in.(${parentIds.join(",")}),and(variant.eq.light,parent_id.in.(${parentIds.join(",")}))`)
-        .eq("status", "ok")
-    : { data: [] };
+  // renk sürümleri, referanslar ve mockup satırları tek seferde (paralel)
+  const refIds = [...new Set(rows.map((r) => r.ref_id as string | null).filter((x): x is string => !!x))];
+  const ids = rows.filter((r) => r.print_status && r.print_status !== "none").map((r) => r.id);
+  const [{ data: colorRows }, { data: refRows }, { data: mrows }] = await Promise.all([
+    parentIds.length
+      ? supabase
+          .from("designs")
+          .select("id, parent_id, dark_of, variant, storage_path, status")
+          .or(`dark_of.in.(${parentIds.join(",")}),and(variant.eq.light,parent_id.in.(${parentIds.join(",")}))`)
+          .eq("status", "ok")
+      : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+    refIds.length ? supabase.from("design_refs").select("id, storage_path, title").in("id", refIds) : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+    ids.length
+      ? supabase.from("design_mockups").select("design_id, template_name, storage_path, sort").in("design_id", ids).order("sort")
+      : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+  ]);
   const colorPaths = (colorRows ?? []).map((c) => c.storage_path as string).filter(Boolean);
   const { data: colorSigned } = colorPaths.length ? await signedUrls(supabase, "designs", colorPaths).then((data) => ({ data })) : { data: [] };
   const colorView = new Map((colorSigned ?? []).map((x) => [x.path, x.signedUrl]));
   // Referans görselleri (büyütünce yan yana)
-  const refIds = [...new Set(rows.map((r) => r.ref_id as string | null).filter((x): x is string => !!x))];
-  const { data: refRows } = refIds.length ? await supabase.from("design_refs").select("id, storage_path, title").in("id", refIds) : { data: [] };
   const { data: refSigned } = (refRows ?? []).length
     ? await signedUrls(supabase, "designs", (refRows ?? []).map((x) => x.storage_path as string)).then((data) => ({ data }))
     : { data: [] };
@@ -78,10 +85,6 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
         signedUrls(supabase, "designs", paths, { download: true }).then((data) => ({ data })),
       ])
     : [{ data: [] }, { data: [] }];
-  const ids = rows.filter((r) => r.print_status && r.print_status !== "none").map((r) => r.id);
-  const { data: mrows } = ids.length
-    ? await supabase.from("design_mockups").select("design_id, template_name, storage_path, sort").in("design_id", ids).order("sort")
-    : { data: [] };
   const mpaths = (mrows ?? []).map((m) => m.storage_path as string);
   const [mv, md] = mpaths.length
     ? await Promise.all([
