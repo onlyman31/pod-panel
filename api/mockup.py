@@ -102,7 +102,7 @@ def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
     if light_mode:
         # ACIK TISORT: beyaz / cok acik (renksiz) yazilar koyulasir
         chroma = arr[..., :3].max(-1) - arr[..., :3].min(-1)
-        dark = solid & (lum > 0.78) & (chroma < 0.14)
+        dark = solid & (lum > 0.60) & (chroma < 0.32)
     else:
         dark = solid & (lum < 0.36)
     lightfill = solid & ~dark
@@ -132,6 +132,36 @@ def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
         rn = int(ring.sum())
         if rn and float((lightfill[y0:y1, x0:x1] & ring).sum()) / rn < 0.25:
             sel[i] = True
+    if light_mode and sel.any():
+        # acik renkli yildiz, kivilcim, cizgi parcalari siyaha donmesin: sadece YAZI SATIRI olusturan parcalar
+        # (ayni hizada, benzer boyda en az 3 parca = harfler)
+        cand = [i for i in range(1, n + 1) if sel[i]]
+        boxes = {i: (objs[i - 1][0].start, objs[i - 1][0].stop, objs[i - 1][1].start, objs[i - 1][1].stop) for i in cand}
+        # komsu harfler zinciri: ayni hizada, benzer boyda, yakin duran parcalar birlesir; 3+ parcalik zincir = yazi
+        par = {i: i for i in cand}
+
+        def root(i):
+            while par[i] != i:
+                par[i] = par[par[i]]
+                i = par[i]
+            return i
+
+        for ii, i in enumerate(cand):
+            y0, y1, x0, x1 = boxes[i]
+            h = max(1, y1 - y0)
+            for j in cand[ii + 1:]:
+                a0, a1, b0, b1 = boxes[j]
+                hj = max(1, a1 - a0)
+                ci, cj = (y0 + y1) / 2.0, (a0 + a1) / 2.0
+                gap = max(b0 - x1, x0 - b1, 0)
+                if abs(ci - cj) <= 0.35 * max(h, hj) and 0.4 <= hj / h <= 2.5 and gap <= 1.0 * max(h, hj):
+                    par[root(i)] = root(j)
+        size = {}
+        for i in cand:
+            size[root(i)] = size.get(root(i), 0) + 1
+        for i in cand:
+            if size[root(i)] < 3:
+                sel[i] = False
     if not sel.any():
         return None, None
     mask = sel[lab]
