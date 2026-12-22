@@ -223,6 +223,16 @@ export function DesignTile({ d }: { d: DesignItem }) {
       </div>
       {d.status === "ok" && (
         <div className="flex flex-wrap items-center gap-1">
+          {d.placement && !d.darkOf && (
+            <span
+              className={
+                "rounded px-1.5 py-0.5 text-[10px] font-bold " +
+                (d.placement === "cep" ? "bg-[#fde8d7] text-[#a04a00]" : d.placement === "orta" ? "bg-[#e3f1fb] text-[#155a8a]" : "bg-[#e9e5fb] text-[#4a2fa6]")
+              }
+            >
+              {d.placement === "cep" ? "👕 Cep" : d.placement === "orta" ? "➖ Minimalist" : "⬛ Büyük"}
+            </span>
+          )}
           {(d.variant || d.darkOf) && (
             <span className={"rounded px-1.5 py-0.5 text-[10px] font-semibold " + (d.darkOf ? "bg-[#2b2f36] text-white" : "bg-[#eef0f3]")}>
               {d.darkOf ? "🌙 Koyu sürüm" : VARIANT_TR[d.variant ?? ""] ?? d.variant}
