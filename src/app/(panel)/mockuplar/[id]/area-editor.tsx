@@ -158,6 +158,26 @@ export function AreaEditor(props: {
   };
   const hs = nat ? Math.max(nat.w, nat.h) * 0.018 : 20; // köşe tutamacı boyu
 
+  // fare tekerleği çerçevenin üstündeyken: tasarım üst-orta noktasından büyür/küçülür (oran korunur)
+  useEffect(() => {
+    const el = svg.current;
+    if (!el || !fill || !corners || !nat) return;
+    const onWheel = (e: WheelEvent) => {
+      const b = el.getBoundingClientRect();
+      const p = { x: ((e.clientX - b.left) / b.width) * nat.w, y: ((e.clientY - b.top) / b.height) * nat.h };
+      if (!inPoly(p, corners)) return;
+      e.preventDefault();
+      const f = Math.pow(e.deltaY < 0 ? 1.02 : 1 / 1.02, e.shiftKey ? 0.25 : 1);
+      setCorners((c) => {
+        if (!c) return c;
+        const a = [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2];
+        return c.map(([x, y]) => [a[0] + (x - a[0]) * f, a[1] + (y - a[1]) * f]);
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [fill, corners, nat]);
+
   const down = (e: React.PointerEvent) => {
     if (!nat) return;
     const p = pt(e);
@@ -406,14 +426,17 @@ export function AreaEditor(props: {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <section className="flex flex-col gap-3 rounded-xl border border-line bg-white p-4">
-        <div className="relative w-full select-none overflow-hidden rounded-lg bg-[#f2f3f5]">
+        <div
+          className="relative mx-auto w-full select-none rounded-lg bg-[#f2f3f5]"
+          style={nat ? { maxWidth: `calc((100vh - 230px) * ${(nat.w / nat.h).toFixed(4)})` } : undefined}
+        >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={props.src} alt="şablon" className="block w-full" draggable={false} onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} />
           {nat && (
             <svg
               ref={svg}
               viewBox={`0 0 ${nat.w} ${nat.h}`}
-              className="absolute inset-0 h-full w-full cursor-crosshair touch-none"
+              className="absolute inset-0 h-full w-full cursor-crosshair touch-none overflow-visible"
               onPointerDown={down}
               onPointerMove={move}
               onPointerUp={up}
@@ -504,7 +527,7 @@ export function AreaEditor(props: {
         <p className="text-xs text-muted">
           <b>Turuncu çerçeve = baskı alanı.</b> Tasarım çerçevenin <b>içine sığdırılır</b>: oranı korunur, üstten ve ortadan hizalanır, hiç kesilmez.
           Tutunca çerçeve tasarımın kendisine oturur ve tasarım gibi davranır: hangi kenarı ya da köşeyi çekersen tasarım o yöne büyür/küçülür, karşı taraf yerinde kalır.
-          Ortadan tutunca taşınır, üstteki <b>↻</b> ile çevrilir. Tasarım hiçbir zaman sündürülmez.
+          Ortadan tutunca taşınır, üstteki <b>↻</b> ile çevrilir, fare tekerleği tasarımı üstten büyütür/küçültür (Shift ile ince). Tasarım hiçbir zaman sündürülmez.
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <select value={design} onChange={(e) => setDesign(e.target.value)} className="h-10 max-w-[260px] rounded-lg border border-line-strong bg-white px-2 text-sm">
