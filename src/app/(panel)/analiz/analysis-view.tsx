@@ -8,18 +8,22 @@ import { finishSync, syncListingsPage } from "./actions";
 
 type Props = { rows: ListingRow[]; lastSync: string; period: string; base: Record<number, { v: number; f: number }> | null; baseDay: string | null; firstSnap: string | null };
 
-const QUICK = [
+const QUICK: { id: string; emoji: string; label: string; test: (r: Row) => boolean; soon?: boolean }[] = [
+  { id: "tum", emoji: "📋", label: "Tüm ilanlar", test: () => true },
+  { id: "satis", emoji: "💰", label: "Satış alanlar", test: () => false, soon: true },
   { id: "olu", emoji: "😴", label: "30+ gün, hiç görüntülenme ve favori yok", test: (r: Row) => r.state === "active" && r.age >= 30 && r.views === 0 && r.favorites === 0 },
   { id: "fav", emoji: "💔", label: "30+ gün, hiç favori yok", test: (r: Row) => r.state === "active" && r.age >= 30 && r.favorites === 0 },
   { id: "seo", emoji: "📝", label: "Zayıf başlık / etiket", test: (r: Row) => r.state === "active" && r.score < 50 },
   { id: "taslak", emoji: "🗂", label: "Taslaklar", test: (r: Row) => r.state === "draft" },
-] as const;
+];
 
 const FCOL: Record<string, { bg: string; border: string; solid: string }> = {
   olu: { bg: "#fff1ea", border: "#f6cdb8", solid: "#d9542b" },
   fav: { bg: "#fdeef3", border: "#f4c4d4", solid: "#c2416e" },
   seo: { bg: "#fff7e0", border: "#f1dc9c", solid: "#b7860b" },
   taslak: { bg: "#eef1f6", border: "#d5dbe6", solid: "#4b5563" },
+  tum: { bg: "#edf3fe", border: "#c7d7f6", solid: "#2f6fdb" },
+  satis: { bg: "#e9f7ef", border: "#bfe3cf", solid: "#0f7a4a" },
 };
 
 type SortKey = "age" | "views" | "favorites" | "score";
@@ -42,7 +46,7 @@ function downloadCsv(name: string, csv: string) {
 export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap }: Props) {
   const router = useRouter();
   const [tab, setTab] = useState<"ilan" | "kelime" | "reklam">("ilan");
-  const [quick, setQuick] = useState<string | null>("olu");
+  const [quick, setQuick] = useState<string | null>("tum");
   const [q, setQ] = useState("");
   const [minAge, setMinAge] = useState("");
   const [maxViews, setMaxViews] = useState("");
@@ -230,19 +234,19 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
 
           {/* Özet */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
-            <Kpi label="Aktif ilan" value={nf.format(active.length)} sub={`+ ${drafts} taslak`} />
-            <Kpi label={`Görüntülenme · ${periodLabel}`} value={nf.format(sumViews)} sub={`ilan başı ${active.length ? (sumViews / active.length).toFixed(1) : 0}`} />
-            <Kpi label={`Favori · ${periodLabel}`} value={nf.format(sumFavs)} sub={`ilan başı ${active.length ? (sumFavs / active.length).toFixed(2) : 0}`} />
-            <Kpi label="Ortalama SEO puanı" value={String(avgScore)} sub={`${counts.seo} ilan 50'nin altında`} warn={avgScore < 50} />
-            <Kpi label={`Sipariş · ${periodLabel}`} value="—" sub="İstatistik sayfasından gelecek" pending />
-            <Kpi label={`Gelir · ${periodLabel}`} value="—" sub="İstatistik sayfasından gelecek" pending />
+            <Kpi icon="🛍" color="#2f6fdb" label="Aktif ilan" value={nf.format(active.length)} sub={`+ ${drafts} taslak`} />
+            <Kpi icon="👁" color="#7c4ddb" label={`Görüntülenme · ${periodLabel}`} value={nf.format(sumViews)} sub={`ilan başı ${active.length ? (sumViews / active.length).toFixed(1) : 0}`} />
+            <Kpi icon="♥" color="#d6336c" label={`Favori · ${periodLabel}`} value={nf.format(sumFavs)} sub={`ilan başı ${active.length ? (sumFavs / active.length).toFixed(2) : 0}`} />
+            <Kpi icon="✦" color={avgScore >= 70 ? "#0f9d58" : "#d97706"} label="Ortalama SEO puanı" value={String(avgScore)} sub={`${counts.seo} ilan 50'nin altında`} warn={avgScore < 50} />
+            <Kpi icon="📦" color="#0d9488" label={`Sipariş · ${periodLabel}`} value="—" sub="İstatistik sayfasından gelecek" pending />
+            <Kpi icon="$" color="#16a34a" label={`Gelir · ${periodLabel}`} value="—" sub="İstatistik sayfasından gelecek" pending />
           </div>
 
           {tab === "ilan" && (
             <>
               <div className="flex flex-col gap-2">
                 <div className="text-[11px] font-bold uppercase tracking-wide text-muted">Hazır filtreler · tıkla, liste süzülsün</div>
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
                   {QUICK.map((f) => {
                     const on = quick === f.id;
                     const c = FCOL[f.id];
@@ -250,21 +254,23 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                       <button
                         key={f.id}
                         type="button"
+                        disabled={f.soon}
+                        title={f.soon ? "Sipariş verisi Etsy İstatistik sayfasından köprüyle gelince çalışacak" : undefined}
                         onClick={() => {
                           setQuick(on ? null : f.id);
                           setPage(0);
                         }}
                         style={on ? { background: c.solid, borderColor: c.solid } : { background: c.bg, borderColor: c.border }}
-                        className={"group flex cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md " + (on ? "text-white" : "text-ink")}
+                        className={"group flex cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 disabled:hover:shadow-sm " + (on ? "text-white" : "text-ink")}
                       >
                         <span className={"flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-xl " + (on ? "bg-white/20" : "bg-white")}>{f.emoji}</span>
                         <span className="min-w-0 flex-1">
                           <span className="block text-[13px] font-semibold leading-snug">{f.label}</span>
                           <span className="mt-0.5 block text-xl font-bold">
-                            {nf.format(counts[f.id] ?? 0)} <span className={"text-xs font-medium " + (on ? "text-white/80" : "text-muted")}>ilan</span>
+                            {f.soon ? "—" : nf.format(counts[f.id] ?? 0)} <span className={"text-xs font-medium " + (on ? "text-white/80" : "text-muted")}>ilan</span>
                           </span>
                         </span>
-                        <span className={"shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold " + (on ? "bg-white/25 text-white" : "bg-white text-muted group-hover:text-ink")}>{on ? "✓ Seçili" : "Göster →"}</span>
+                        <span className={"shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold " + (on ? "bg-white/25 text-white" : "bg-white text-muted group-hover:text-ink")}>{f.soon ? "Yakında" : on ? "✓ Seçili" : "Göster →"}</span>
                       </button>
                     );
                   })}
@@ -272,8 +278,8 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
               </div>
 
               <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
-                <div className="overflow-hidden rounded-2xl border border-line bg-white">
-                  <div className="flex flex-wrap items-center gap-2 border-b border-line px-3.5 py-3">
+                <div className="overflow-hidden rounded-2xl border border-line bg-white shadow-[0_1px_3px_rgba(16,24,40,.06)]">
+                  <div className="flex flex-wrap items-center gap-2 border-b border-line bg-[#fcfcfd] px-4 py-3">
                     <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder="Başlık, etiket ya da SKU ara" className="h-9 w-60 rounded-lg border border-line-strong px-3 text-sm outline-none focus:border-accent" />
                     <label className="flex items-center gap-1.5 text-[13px] text-muted">
                       Yaş ≥ <input value={minAge} onChange={(e) => { setMinAge(e.target.value.replace(/\D/g, "")); setPage(0); }} className="h-9 w-16 rounded-lg border border-line-strong px-2 text-sm text-ink outline-none focus:border-accent" placeholder="0" /> gün
@@ -293,9 +299,9 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                   </div>
                   <div className="overflow-x-auto">
                     <table className="w-full border-separate border-spacing-0 text-sm">
-                      <thead className="bg-[#fafbfc]">
+                      <thead className="bg-[#f8f9fb]">
                         <tr>
-                          <th className="px-3.5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted">İlan</th>
+                          <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-muted">İlan</th>
                           {sortTh("age", "Yaş")}
                           {sortTh("views", "Görüntülenme")}
                           {sortTh("favorites", "Favori")}
@@ -313,32 +319,32 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                           const v = r.pViews ?? r.views;
                           const f = r.pFavs ?? r.favorites;
                           return (
-                            <tr key={r.listing_id} onClick={() => { setSel(r.listing_id); setDrawerTab("neden"); }} className={"cursor-pointer " + (on ? "bg-[#edf3fe]" : "hover:bg-[#fafcff]")}>
-                              <td className={"border-b border-line px-3.5 py-2.5 " + (on ? "shadow-[inset_3px_0_0_#2f6fdb]" : "")}>
-                                <div className="flex min-w-0 items-center gap-2.5">
+                            <tr key={r.listing_id} onClick={() => { setSel(r.listing_id); setDrawerTab("neden"); }} className={"group cursor-pointer transition-colors " + (on ? "bg-[#edf3fe]" : "hover:bg-[#f6f9ff]")}>
+                              <td className={"border-b border-line px-4 py-3 " + (on ? "shadow-[inset_4px_0_0_#2f6fdb]" : "")}>
+                                <div className="flex min-w-0 items-center gap-3">
                                   {r.image_url ? (
                                     // eslint-disable-next-line @next/next/no-img-element
-                                    <img src={r.image_url} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" loading="lazy" />
+                                    <img src={r.image_url} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover ring-1 ring-black/5 transition group-hover:scale-105" loading="lazy" />
                                   ) : (
-                                    <div className="h-10 w-10 shrink-0 rounded-lg bg-[#eef0f4]" />
+                                    <div className="h-12 w-12 shrink-0 rounded-xl bg-[#eef0f4]" />
                                   )}
                                   <div className="min-w-0">
-                                    <div className="max-w-[340px] truncate font-semibold">{r.title}</div>
-                                    <div className="text-xs text-muted">{r.sku ?? `#${r.listing_id}`}</div>
+                                    <div className="max-w-[340px] truncate font-semibold text-ink group-hover:text-accent">{r.title}</div>
+                                    <div className="mt-0.5 font-mono text-[11px] text-muted">{r.sku ?? `#${r.listing_id}`}</div>
                                   </div>
                                 </div>
                               </td>
-                              <td className="border-b border-line px-3 text-right tabular-nums">{r.age} g</td>
-                              <td className={"border-b border-line px-3 text-right tabular-nums " + (v === 0 ? "font-bold text-warn" : "")}>{nf.format(v)}</td>
-                              <td className={"border-b border-line px-3 text-right tabular-nums " + (f === 0 ? "font-bold text-warn" : "")}>{nf.format(f)}</td>
+                              <td className="border-b border-line px-3 text-right tabular-nums text-muted">{r.age} gün</td>
+                              <td className="border-b border-line px-3 text-right tabular-nums"><Num n={v} /></td>
+                              <td className="border-b border-line px-3 text-right tabular-nums"><Num n={f} /></td>
                               <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="İstatistik sayfasından gelecek">—</td>
                               <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="İstatistik sayfasından gelecek">—</td>
                               <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="İstatistik sayfasından gelecek">—</td>
                               <td className="border-b border-line px-3 text-right">
-                                <span className={"inline-flex h-6 min-w-9 items-center justify-center rounded-md px-1.5 text-xs font-bold " + (r.score >= 70 ? tone.ok : r.score >= 50 ? tone.mid : tone.warn)}>{r.score}</span>
+                                <Ring score={r.score} />
                               </td>
                               <td className="border-b border-line px-3">
-                                <span className={"whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold " + tone[st.tone]}>{st.label}</span>
+                                <span className={"inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold " + tone[st.tone]}><i className="h-1.5 w-1.5 rounded-full bg-current" />{st.label}</span>
                               </td>
                             </tr>
                           );
@@ -363,7 +369,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                 </div>
 
                 {/* Sağ panel */}
-                <div className="sticky top-4 max-h-[calc(100vh-32px)] overflow-auto rounded-2xl border border-line bg-white">
+                <div className="sticky top-4 max-h-[calc(100vh-32px)] overflow-auto rounded-2xl border border-line bg-white shadow-[0_4px_16px_rgba(16,24,40,.08)]">
                   {!cur ? (
                     <div className="px-6 py-16 text-center text-sm text-muted">
                       <div className="mb-2 text-3xl">👈</div>
@@ -409,12 +415,23 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
   );
 }
 
-function Kpi({ label, value, sub, warn, pending }: { label: string; value: string; sub: string; warn?: boolean; pending?: boolean }) {
+function Kpi({ label, value, sub, warn, pending, icon, color }: { label: string; value: string; sub: string; warn?: boolean; pending?: boolean; icon: string; color: string }) {
   return (
-    <div className={"rounded-2xl border px-4 py-3.5 " + (pending ? "border-dashed border-line-strong bg-[#fafbfc]" : "border-line bg-white")} title={pending ? "Ziyaret, sipariş ve gelir Etsy İstatistik sayfasından köprüyle çekilecek" : undefined}>
-      <div className="text-xs font-medium text-muted">{label}</div>
-      <div className={"mt-1.5 text-2xl font-bold tracking-tight " + (warn ? "text-warn" : pending ? "text-[#c4c9d2]" : "")}>{value}</div>
-      <div className="mt-0.5 text-xs text-muted">{sub}</div>
+    <div
+      className={"relative overflow-hidden rounded-2xl border bg-white px-4 py-4 shadow-[0_1px_2px_rgba(16,24,40,.05)] " + (pending ? "border-dashed border-line-strong" : "border-line")}
+      title={pending ? "Ziyaret, sipariş ve gelir Etsy İstatistik sayfasından köprüyle çekilecek" : undefined}
+    >
+      <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full opacity-[0.09]" style={{ background: color }} />
+      <div className="flex items-center gap-2.5">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base font-bold text-white shadow-sm" style={{ background: pending ? "#cbd2dc" : `linear-gradient(135deg, ${color}, ${color}cc)` }}>
+          {icon}
+        </span>
+        <span className="text-[12px] font-semibold leading-tight text-muted">{label}</span>
+      </div>
+      <div className={"mt-3 text-[26px] font-bold leading-none tracking-tight " + (warn ? "text-warn" : pending ? "text-[#c4c9d2]" : "text-ink")}>{value}</div>
+      <div className="mt-1.5 text-xs font-medium" style={{ color: pending ? undefined : color }}>
+        <span className={pending ? "text-muted" : ""}>{sub}</span>
+      </div>
     </div>
   );
 }
@@ -425,37 +442,43 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Ma
   const norm = (s: string) => s.toLowerCase().trim().replace(/\s+/g, " ");
   return (
     <div>
-      <div className="flex gap-3 border-b border-line p-4">
-        {r.image_url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={r.image_url} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" />
-        ) : (
-          <div className="h-14 w-14 shrink-0 rounded-xl bg-[#eef0f4]" />
-        )}
-        <div className="min-w-0">
-          <div className="text-[14.5px] font-semibold leading-snug">{r.title}</div>
-          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
-            <span className={"rounded-full px-2 py-0.5 font-semibold " + tone[st.tone]}>{st.label}</span>
-            {r.age} gündür yayında
+      <div className="relative overflow-hidden border-b border-line bg-gradient-to-br from-[#eef3fd] via-white to-[#f6f0ff] p-4">
+        <div className="flex gap-3.5">
+          {r.image_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={r.image_url} alt="" className="h-20 w-20 shrink-0 rounded-2xl object-cover shadow-md ring-2 ring-white" />
+          ) : (
+            <div className="h-20 w-20 shrink-0 rounded-2xl bg-[#eef0f4]" />
+          )}
+          <div className="min-w-0">
+            <div className="text-[15px] font-bold leading-snug text-ink">{r.title}</div>
+            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
+              <span className={"inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 font-semibold " + tone[st.tone]}>
+                <i className="h-1.5 w-1.5 rounded-full bg-current" />
+                {st.label}
+              </span>
+              <span className="rounded-full bg-white/80 px-2.5 py-1 font-medium text-muted ring-1 ring-line">{r.age} gündür yayında</span>
+              {r.sku && <span className="rounded-full bg-white/80 px-2.5 py-1 font-mono text-[11px] text-muted ring-1 ring-line">{r.sku}</span>}
+            </div>
             {r.url && (
-              <a href={r.url} target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">
+              <a href={r.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline">
                 Etsy&apos;de aç ↗
               </a>
             )}
           </div>
         </div>
-      </div>
-      <div className="flex gap-1 border-b border-line px-3 pt-1">
-        {(
-          [
-            ["neden", "Neden & düzeltme"],
-            ["etiket", "Etiketler"],
-          ] as const
-        ).map(([id, label]) => (
-          <button key={id} type="button" onClick={() => setTab(id)} className={"-mb-px cursor-pointer border-b-2 px-3 py-2 text-[13px] font-semibold " + (tab === id ? "border-accent text-ink" : "border-transparent text-muted")}>
-            {label}
-          </button>
-        ))}
+        <div className="mt-4 inline-flex w-full rounded-xl bg-white/70 p-1 ring-1 ring-line">
+          {(
+            [
+              ["neden", "🩺 Neden & düzeltme"],
+              ["etiket", "🏷 Etiketler"],
+            ] as const
+          ).map(([id, label]) => (
+            <button key={id} type="button" onClick={() => setTab(id)} className={"flex-1 cursor-pointer rounded-lg px-3 py-2 text-[13px] font-semibold transition " + (tab === id ? "bg-accent text-white shadow-sm" : "text-muted hover:text-ink")}>
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
       <div className="flex flex-col gap-3 p-4">
         <div className="grid grid-cols-3 gap-2 text-center">
@@ -464,8 +487,8 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Ma
           <PendingMini label="gelir" />
           <Mini label="görüntülenme" v={r.views} p={r.pViews} periodLabel={periodLabel} />
           <Mini label="favori" v={r.favorites} p={r.pFavs} periodLabel={periodLabel} />
-          <div className="rounded-xl bg-[#f7f8fa] px-1 py-2.5">
-            <b className={"block text-lg " + (r.score < 50 ? "text-warn" : "")}>{r.score}</b>
+          <div className={"rounded-xl px-1 py-2.5 " + (r.score >= 70 ? "bg-ok-bg" : r.score >= 50 ? "bg-[#fff6dc]" : "bg-warn-bg")}>
+            <b className={"block text-lg " + (r.score >= 70 ? "text-ok" : r.score >= 50 ? "text-[#92650a]" : "text-warn")}>{r.score}</b>
             <span className="text-[11px] text-muted">SEO puanı</span>
           </div>
         </div>
@@ -565,9 +588,28 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Ma
   );
 }
 
+function Num({ n }: { n: number }) {
+  return n === 0 ? (
+    <span className="inline-flex h-6 min-w-7 items-center justify-center rounded-md bg-warn-bg px-1.5 text-xs font-bold text-warn">0</span>
+  ) : (
+    <span className="font-semibold text-ink">{nf.format(n)}</span>
+  );
+}
+
+function Ring({ score }: { score: number }) {
+  const c = score >= 70 ? "#16a34a" : score >= 50 ? "#d99a00" : "#dc4c1f";
+  return (
+    <span className="inline-flex h-9 w-9 items-center justify-center rounded-full" style={{ background: `conic-gradient(${c} ${score * 3.6}deg, #eceef2 0)` }} title={`SEO puanı ${score}/100`}>
+      <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-[11px] font-bold" style={{ color: c }}>
+        {score}
+      </span>
+    </span>
+  );
+}
+
 function PendingMini({ label }: { label: string }) {
   return (
-    <div className="rounded-xl border border-dashed border-line-strong px-1 py-2.5" title="İstatistik sayfasından gelecek">
+    <div className="rounded-xl border border-dashed border-line-strong bg-[#fafbfc] px-1 py-2.5" title="İstatistik sayfasından gelecek">
       <b className="block text-lg text-[#c4c9d2]">—</b>
       <span className="text-[11px] text-muted">{label}</span>
     </div>
@@ -576,8 +618,8 @@ function PendingMini({ label }: { label: string }) {
 
 function Mini({ label, v, p, periodLabel }: { label: string; v: number; p: number | null; periodLabel: string }) {
   return (
-    <div className="rounded-xl bg-[#f7f8fa] px-1 py-2.5">
-      <b className={"block text-lg " + ((p ?? v) === 0 ? "text-warn" : "")}>{nf.format(p ?? v)}</b>
+    <div className={"rounded-xl px-1 py-2.5 " + (label === "favori" ? "bg-[#fdeef3]" : "bg-[#f1ecfd]")}>
+      <b className={"block text-lg " + ((p ?? v) === 0 ? "text-warn" : label === "favori" ? "text-[#c2416e]" : "text-[#6d4ad8]")}>{nf.format(p ?? v)}</b>
       <span className="text-[11px] text-muted">{label}</span>
       {p != null && <span className="block text-[10.5px] text-muted">toplam {nf.format(v)} · {periodLabel}</span>}
     </div>
