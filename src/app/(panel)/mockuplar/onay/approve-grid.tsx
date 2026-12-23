@@ -560,7 +560,6 @@ function Card({
         <button
           type="button"
           disabled={busy || saving || quick || sizeBusy}
-          title={quick ? "Önce bu alanı kaydet" : ""}
           onClick={async () => {
             const name = place === "cep" ? "cep" : place === "orta" ? "minimalist" : "büyük";
             const kime = place === "buyuk" ? `aynı çekim türündeki (${KIND[it.kind] ?? it.kind}) bütün şablonlara` : "diğer bütün şablonlara";
@@ -572,10 +571,10 @@ function Card({
             window.alert(r.ok ? `${r.count} şablona uygulandı${r.skipped ? `, ${r.skipped} onaylı şablona dokunulmadı` : ""}. Sayfa yenileniyor.` : r.message ?? "Olmadı");
             if (r.ok) window.location.reload();
           }}
-          title={place === "buyuk" ? "Bu şablonun büyük alanının boy ve konumunu aynı çekim türündeki şablonlara uygular" : "Bu şablonun alanının boy ve konumunu diğer şablonlara uygular"}
-          className="h-8 w-full cursor-pointer truncate rounded-lg border border-dashed border-accent px-1 text-xs font-semibold text-accent hover:bg-[#eef4ff] disabled:opacity-40"
+          title={quick ? "Önce bu alanı kaydet" : place === "buyuk" ? "Bu şablonun büyük alanının boy ve konumunu aynı çekim türündeki şablonlara uygular" : "Bu şablonun alanının boy ve konumunu diğer şablonlara uygular"}
+          className="h-8 w-full cursor-pointer whitespace-nowrap rounded-lg border border-[#2f6fdb] bg-[#2f6fdb] px-2 text-[11px] font-semibold text-white hover:bg-[#2459b8] disabled:cursor-default disabled:border-[#c9d6ee] disabled:bg-[#e9eef8] disabled:text-[#7d8aa3]"
         >
-          {sizeBusy ? "Uygulanıyor…" : "⇲ Boy ve konumu diğerlerine uygula"}
+          {sizeBusy ? "Uygulanıyor…" : "⇲ Hepsine uygula (boy + konum)"}
         </button>
         <label className="flex self-start cursor-pointer items-center gap-1 text-[11px] text-muted" title="İşaretliyse onaylı şablonlar da değişir; işaretsizse onaylılara dokunulmaz">
           <input type="checkbox" checked={inclApproved} onChange={(e) => setInclApproved(e.target.checked)} className="h-3.5 w-3.5" />
