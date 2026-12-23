@@ -3,6 +3,7 @@ import { createClient, getAuth } from "@/lib/supabase/server";
 import { signOut } from "./actions";
 import { Nav } from "./nav";
 import { Warmup } from "./warmup";
+import { ThemeToggle } from "./theme-toggle";
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const user = await getAuth();
@@ -27,6 +28,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
         <Nav />
         <Warmup />
         <div className="min-h-6 flex-grow" />
+        <ThemeToggle />
         <form action={signOut}>
           <button
             type="submit"

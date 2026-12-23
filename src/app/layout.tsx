@@ -11,7 +11,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="tr" className="h-full antialiased">
+    <html lang="tr" className="h-full antialiased" suppressHydrationWarning>
+      <head>
+        {/* Koyu mod: sayfa çizilmeden önce uygula (beyaz parlama olmasın) */}
+        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("podTema")==="koyu")document.documentElement.classList.add("dark")}catch(e){}` }} />
+      </head>
       <body className="min-h-full">{children}</body>
     </html>
   );

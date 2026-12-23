@@ -63,6 +63,28 @@ export function statusOf(r: Row): { label: string; tone: "warn" | "mid" | "ok" |
   return { label: "Normal", tone: "ok" };
 }
 
+/** Durum etiketinin üstüne gelince çıkan açıklama: ne demek + ne yapmalı */
+export function statusHelp(r: Row): { title: string; meaning: string; advice: string } {
+  const st = statusOf(r);
+  const v = r.all ? `${r.all.visits} ziyaret, ${r.all.favorites} favori, ${r.all.orders} sipariş (tüm zamanlar)` : `${r.views} görüntülenme, ${r.favorites} favori`;
+  switch (st.label) {
+    case "Ölü ilan":
+      return { title: st.label, meaning: `${r.age} gündür yayında ama hiç ziyaret ve favori almamış. Etsy bu ilanı aramalarda neredeyse hiç göstermiyor.`, advice: "Başlık ve etiketleri eRank'te aranan kelimelerle yenile; kelime havuzundaki çalışan etiketleri ekle. Düzelmezse ilanı yenile ya da kaldır." };
+    case "Görünüyor, ilgi yok":
+      return { title: st.label, meaning: `Aramalarda görünüyor ama kimse favoriye eklememiş (${v}). Müşteri görüyor, tıklamıyor ya da beğenmiyor.`, advice: "Büyük ihtimalle kapak mockup'ı: katlı Ivory ya da manken mockup'ı dene, tasarım küçük görsellerde okunuyor mu bak. Fiyatı benzerleriyle karşılaştır." };
+    case "Zayıf SEO":
+      return { title: st.label, meaning: `Başlık/etiket puanı düşük (${r.score}/100). Etsy ilanı doğru aramalarla eşleştiremiyor.`, advice: "Düzelt sayfasında başlıktaki tekrarları çıkar, 13 etiketi uzun kuyruk kelimelerle doldur, ana kelimeyi başa al." };
+    case "Satış yapıyor":
+      return { title: st.label, meaning: `Bu ilan satış yapmış (${v}).`, advice: "Kazanan ilan: ana görseline dokunma. Aynı tasarımın başka renk/ürün çeşitlerini ve benzerlerini çıkar." };
+    case "Taslak":
+      return { title: st.label, meaning: "Henüz yayında değil.", advice: "Mockup ve SEO hazırsa yayınla." };
+    case "Yeni":
+      return { title: st.label, meaning: `${r.age} günlük yeni ilan; karar vermek için erken.`, advice: "En az 30 gün bekle, sonra rakamlarına bak." };
+    default:
+      return { title: st.label, meaning: `Belirgin bir sorun yok (${v}).`, advice: "Favori alıyor; satışa çevirmek için fiyatı, kargo süresini ve kapak görselini kontrol et." };
+  }
+}
+
 /** Neden çalışmıyor? + düzeltme fikirleri (kurallarla, para harcamadan) */
 export function diagnose(r: Row, swaps: SwapForListing[]): { why: string[]; fix: string[] } {
   const why: string[] = [];

@@ -22,3 +22,23 @@ body {
   color: var(--color-ink);
   font-family: var(--font-sans);
 }
+
+/* Koyu mod: tüm sayfayı ters çevirir (renk tonları korunur); görseller, videolar ve koyu kenar menüsü
+   tekrar ters çevrilerek gerçek renklerinde kalır. Açık modda hiçbir şey değişmez. */
+html.dark {
+  filter: invert(1) hue-rotate(180deg);
+  background: #f5f6f8;
+}
+html.dark img,
+html.dark video,
+html.dark canvas,
+html.dark iframe,
+html.dark picture,
+html.dark [style*="background-image"],
+html.dark nav[aria-label="Ana menü"],
+html.dark .tema-koru {
+  filter: invert(1) hue-rotate(180deg);
+}
+html.dark nav[aria-label="Ana menü"] img {
+  filter: none;
+}
