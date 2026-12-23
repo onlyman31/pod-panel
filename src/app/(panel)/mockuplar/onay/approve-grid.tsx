@@ -661,12 +661,15 @@ function Card({
                 ✕ Kapat
               </button>
             </div>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {showQuick ? (
-              view("aspect-square h-[calc(100vh-400px)] max-w-full overflow-hidden rounded-lg")
-            ) : (
-              <img src={src!} alt={it.name} className={"max-h-[calc(100vh-400px)] w-auto rounded-lg object-contain " + (busy ? "opacity-60" : "")} />
-            )}
+            {/* Görüntü kutusu hep aynı boyda: ayar görünümü ile gerçek önizleme arasında pencere büyüyüp küçülmez, düğmeler yerinden oynamaz */}
+            <div className="relative aspect-square h-[calc(100vh-420px)] max-w-full self-center overflow-hidden rounded-lg bg-[#f2f3f5]">
+              {showQuick ? (
+                view("absolute inset-0")
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={src!} alt={it.name} className={"h-full w-full object-contain " + (busy ? "opacity-60" : "")} />
+              )}
+            </div>
             <div className="flex flex-col gap-2">{controls}</div>
           </div>
         </div>
