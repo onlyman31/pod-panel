@@ -69,8 +69,11 @@ function fetchPage(shopId, range, offset) {
 function fetchCarts(shopId, range) {
   const day = 86400;
   const now = new Date();
-  const t0 = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 1000);
-  const span = { yesterday: [t0 - day, t0], last_7: [t0 - 7 * day, t0 + day], last_30: [t0 - 30 * day, t0 + day] }[range];
+  const loc = new Date(now);
+  loc.setHours(0, 0, 0, 0);
+  const l0 = Math.floor(loc.getTime() / 1000);
+  const u0 = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 1000);
+  const span = { yesterday: [l0 - day, l0], last_7: [u0 - 6 * day, u0 + day], last_30: [u0 - 29 * day, u0 + day] }[range];
   const q = new URLSearchParams({ start_ts: String(span[0]), end_ts: String(span[1]), date_range: range });
   q.append("insight_types[]", "abandoned_carts");
   return fetch(`/api/v3/ajax/shop/${shopId}/customer-insights/stats-summary?${q}`, {
@@ -89,10 +92,14 @@ async function fetchTotals(shopId, range) {
     return m ? m[1] : null;
   };
   let favorites = null;
+  // Etsy'nin kendi pencereleri: bugün/dün yerel gece yarısından, 7/30 gün UTC gün sınırından
   const day = 86400;
   const now = new Date();
-  const t0 = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 1000);
-  const span = { today: [t0, t0 + day], yesterday: [t0 - day, t0], last_7: [t0 - 7 * day, t0 + day], last_30: [t0 - 30 * day, t0 + day] }[range];
+  const loc = new Date(now);
+  loc.setHours(0, 0, 0, 0);
+  const l0 = Math.floor(loc.getTime() / 1000);
+  const u0 = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 1000);
+  const span = { today: [l0, Math.floor(now.getTime() / 1000)], yesterday: [l0 - day, l0], last_7: [u0 - 6 * day, u0 + day], last_30: [u0 - 29 * day, u0 + day] }[range];
   if (span) {
     const q = new URLSearchParams({ start_ts: String(span[0]), end_ts: String(span[1]), date_range: range });
     q.append("insight_types[]", "favorited_items");

@@ -273,7 +273,13 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
             <Kpi icon="♥" color="#d6336c" label={`Favori · ${periodLabel}`} value={nf.format(sumFavs)} sub={`ilan başı ${active.length ? (sumFavs / active.length).toFixed(2) : 0}`} />
             <Kpi icon="✦" color={avgScore >= 70 ? "#0f9d58" : "#d97706"} label="Ortalama SEO puanı" value={String(avgScore)} sub={`${counts.seo} ilan 50'nin altında`} warn={avgScore < 50} />
             {sumOrders != null ? (
-              <Kpi icon="📦" color="#0d9488" label={`Sipariş · ${periodLabel}`} value={nf.format(sumOrders)} sub={`dönüşüm %${totals?.conversion != null ? totals.conversion.toFixed(1) : sumVisits ? ((sumOrders / sumVisits) * 100).toFixed(1) : "0"}${soldCount ? ` · ${nf.format(soldCount)} satış (ürün)` : totals ? " · Etsy toplamı" : ""}`} />
+              <Kpi
+                icon="📦"
+                color="#0d9488"
+                label={soldCount ? "Satış · tüm zamanlar" : `Sipariş · ${periodLabel}`}
+                value={nf.format(soldCount ?? sumOrders)}
+                sub={`${soldCount ? `${nf.format(sumOrders)} sipariş · ` : ""}dönüşüm %${totals?.conversion != null ? totals.conversion.toFixed(1) : sumVisits ? ((sumOrders / sumVisits) * 100).toFixed(1) : "0"}${!soldCount && totals ? " · Etsy toplamı" : ""}`}
+              />
             ) : (
               <Kpi icon="📦" color="#0d9488" label={`Sipariş · ${periodLabel}`} value="—" sub="Köprü çekince gelir" pending />
             )}
