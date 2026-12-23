@@ -339,6 +339,7 @@ function Card({
 
   const [saving, setSaving] = useState(false);
   const [sizeBusy, setSizeBusy] = useState(false);
+  const [inclApproved, setInclApproved] = useState(false);
   // önizleme yüklenirken ayar düğmesine basıldıysa, geç gelen eski önizleme ayar görünümünü kapatmasın
   const nudges = useRef(0);
   // ayar ekranda anında yapılır; kaydetme ve gerçek önizleme "Onayla"da
@@ -550,6 +551,7 @@ function Card({
                 : "✓ Onayla"}
       </button>
       {ai === 0 && (
+        <div className="flex items-center gap-1.5">
         <button
           type="button"
           disabled={busy || saving || quick || sizeBusy}
@@ -557,17 +559,23 @@ function Card({
           onClick={async () => {
             const name = place === "cep" ? "cep" : place === "orta" ? "minimalist" : "büyük";
             const kime = place === "buyuk" ? `aynı çekim türündeki (${KIND[it.kind] ?? it.kind}) bütün şablonlara` : "diğer bütün şablonlara";
-            if (!window.confirm(`Bu şablondaki ${name} alanının BOYU ve KONUMU ${kime} uygulansın mı? Onların mevcut ${name} ayarı bununla değişir (eski hali yedekte saklanır); sonra farklı duranları tek tek düzeltirsin.`)) return;
+            const onayli = inclApproved ? "ONAYLILAR DAHİL" : "onaylılar hariç";
+            if (!window.confirm(`Bu şablondaki ${name} alanının BOYU ve KONUMU ${kime} (${onayli}) uygulansın mı? Onların mevcut ${name} ayarı bununla değişir (eski hali yedekte saklanır); sonra farklı duranları tek tek düzeltirsin.`)) return;
             setSizeBusy(true);
-            const r = await applyPlaceSizeToAll(it.id, place);
+            const r = await applyPlaceSizeToAll(it.id, place, inclApproved);
             setSizeBusy(false);
-            window.alert(r.ok ? `${r.count} şablona uygulandı. Sayfa yenileniyor.` : r.message ?? "Olmadı");
+            window.alert(r.ok ? `${r.count} şablona uygulandı${r.skipped ? `, ${r.skipped} onaylı şablona dokunulmadı` : ""}. Sayfa yenileniyor.` : r.message ?? "Olmadı");
             if (r.ok) window.location.reload();
           }}
-          className="h-8 cursor-pointer rounded-lg border border-dashed border-accent text-xs font-semibold text-accent hover:bg-[#eef4ff] disabled:opacity-40"
+          className="h-8 min-w-0 flex-1 cursor-pointer rounded-lg border border-dashed border-accent px-1 text-xs font-semibold text-accent hover:bg-[#eef4ff] disabled:opacity-40"
         >
-          {sizeBusy ? "Uygulanıyor…" : (place === "buyuk" ? "⇲ Boy ve konumu aynı türdeki şablonlara uygula" : "⇲ Boy ve konumu tüm şablonlara uygula")}
+          {sizeBusy ? "Uygulanıyor…" : (place === "buyuk" ? "⇲ Boy ve konumu aynı türdekilere uygula" : "⇲ Boy ve konumu tüm şablonlara uygula")}
         </button>
+        <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-muted" title="İşaretliyse onaylı şablonlar da değişir; işaretsizse onaylılara dokunulmaz">
+          <input type="checkbox" checked={inclApproved} onChange={(e) => setInclApproved(e.target.checked)} className="h-3.5 w-3.5" />
+          onaylılar da
+        </label>
+        </div>
       )}
     </>
   );

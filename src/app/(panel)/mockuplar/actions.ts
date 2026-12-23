@@ -333,7 +333,7 @@ export async function removeTemplateArea(id: string, idx: number): Promise<{ ok:
  * - Büyük: fotoğraf boyutuna oranla, yalnız aynı çekim türündeki şablonlara (katlı → katlı, modelli → modelli).
  * Eski alanlar *_before_copy içinde yedeklenir.
  */
-export async function applyPlaceSizeToAll(sourceId: string, place: string): Promise<{ ok: boolean; count?: number; message?: string }> {
+export async function applyPlaceSizeToAll(sourceId: string, place: string, includeApproved = false): Promise<{ ok: boolean; count?: number; skipped?: number; message?: string }> {
   if (place !== "orta" && place !== "cep" && place !== "buyuk") return { ok: false };
   const { supabase } = await sb();
   const { data: src } = await supabase.from("mockup_templates").select("id, product, kind, cfg").eq("id", sourceId).maybeSingle();
@@ -369,9 +369,16 @@ export async function applyPlaceSizeToAll(sourceId: string, place: string): Prom
   if (place === "buyuk") q = q.eq("kind", src.kind);
   const { data: all } = await q;
   let count = 0;
+  let skipped = 0;
   for (const tp of all ?? []) {
     const cfg = (tp.cfg ?? null) as { areas?: Record<string, unknown>[]; size?: number[] } & Record<string, unknown>;
     const a0 = cfg?.areas?.[0];
+    // Onaylı olanlara, kutu işaretli değilse dokunma
+    const approved = place === "buyuk" ? cfg?.approved === true : (cfg?.approved_places as Record<string, boolean> | undefined)?.[place] === true;
+    if (approved && !includeApproved) {
+      skipped++;
+      continue;
+    }
     const TF = cfg ? frameOf(cfg) : null;
     if (!cfg || !a0 || !TF || TF.length !== 4) continue;
     const to = TF[0], tu = sub(TF[1], TF[0]), tv = sub(TF[3], TF[0]);
@@ -391,5 +398,5 @@ export async function applyPlaceSizeToAll(sourceId: string, place: string): Prom
     if (!error) count++;
   }
   revalidatePath("/mockuplar");
-  return { ok: true, count };
+  return { ok: true, count, skipped };
 }
