@@ -25,10 +25,12 @@ export default async function PanelLayout({ children }: { children: React.ReactN
           <br />
           <strong className="text-sm text-white">{company}</strong>
         </div>
+        <div className="mx-3 mb-3">
+          <ThemeToggle />
+        </div>
         <Nav />
         <Warmup />
         <div className="min-h-6 flex-grow" />
-        <ThemeToggle />
         <form action={signOut}>
           <button
             type="submit"
