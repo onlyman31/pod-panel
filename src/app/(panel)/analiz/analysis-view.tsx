@@ -229,11 +229,13 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
           </div>
 
           {/* Özet */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
             <Kpi label="Aktif ilan" value={nf.format(active.length)} sub={`+ ${drafts} taslak`} />
             <Kpi label={`Görüntülenme · ${periodLabel}`} value={nf.format(sumViews)} sub={`ilan başı ${active.length ? (sumViews / active.length).toFixed(1) : 0}`} />
             <Kpi label={`Favori · ${periodLabel}`} value={nf.format(sumFavs)} sub={`ilan başı ${active.length ? (sumFavs / active.length).toFixed(2) : 0}`} />
             <Kpi label="Ortalama SEO puanı" value={String(avgScore)} sub={`${counts.seo} ilan 50'nin altında`} warn={avgScore < 50} />
+            <Kpi label={`Sipariş · ${periodLabel}`} value="—" sub="İstatistik sayfasından gelecek" pending />
+            <Kpi label={`Gelir · ${periodLabel}`} value="—" sub="İstatistik sayfasından gelecek" pending />
           </div>
 
           {tab === "ilan" && (
@@ -297,6 +299,9 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                           {sortTh("age", "Yaş")}
                           {sortTh("views", "Görüntülenme")}
                           {sortTh("favorites", "Favori")}
+                          <th title="İstatistik sayfasından gelecek" className="whitespace-nowrap px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-muted">Ziyaret</th>
+                          <th title="İstatistik sayfasından gelecek" className="whitespace-nowrap px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-muted">Sipariş</th>
+                          <th title="İstatistik sayfasından gelecek" className="whitespace-nowrap px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-muted">Gelir</th>
                           {sortTh("score", "SEO")}
                           <th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted">Durum</th>
                         </tr>
@@ -326,6 +331,9 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                               <td className="border-b border-line px-3 text-right tabular-nums">{r.age} g</td>
                               <td className={"border-b border-line px-3 text-right tabular-nums " + (v === 0 ? "font-bold text-warn" : "")}>{nf.format(v)}</td>
                               <td className={"border-b border-line px-3 text-right tabular-nums " + (f === 0 ? "font-bold text-warn" : "")}>{nf.format(f)}</td>
+                              <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="İstatistik sayfasından gelecek">—</td>
+                              <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="İstatistik sayfasından gelecek">—</td>
+                              <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="İstatistik sayfasından gelecek">—</td>
                               <td className="border-b border-line px-3 text-right">
                                 <span className={"inline-flex h-6 min-w-9 items-center justify-center rounded-md px-1.5 text-xs font-bold " + (r.score >= 70 ? tone.ok : r.score >= 50 ? tone.mid : tone.warn)}>{r.score}</span>
                               </td>
@@ -337,7 +345,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                         })}
                         {!shown.length && (
                           <tr>
-                            <td colSpan={6} className="px-4 py-10 text-center text-sm text-muted">Bu filtreye uyan ilan yok.</td>
+                            <td colSpan={9} className="px-4 py-10 text-center text-sm text-muted">Bu filtreye uyan ilan yok.</td>
                           </tr>
                         )}
                       </tbody>
@@ -401,11 +409,11 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
   );
 }
 
-function Kpi({ label, value, sub, warn }: { label: string; value: string; sub: string; warn?: boolean }) {
+function Kpi({ label, value, sub, warn, pending }: { label: string; value: string; sub: string; warn?: boolean; pending?: boolean }) {
   return (
-    <div className="rounded-2xl border border-line bg-white px-4 py-3.5">
+    <div className={"rounded-2xl border px-4 py-3.5 " + (pending ? "border-dashed border-line-strong bg-[#fafbfc]" : "border-line bg-white")} title={pending ? "Ziyaret, sipariş ve gelir Etsy İstatistik sayfasından köprüyle çekilecek" : undefined}>
       <div className="text-xs font-medium text-muted">{label}</div>
-      <div className={"mt-1.5 text-2xl font-bold tracking-tight " + (warn ? "text-warn" : "")}>{value}</div>
+      <div className={"mt-1.5 text-2xl font-bold tracking-tight " + (warn ? "text-warn" : pending ? "text-[#c4c9d2]" : "")}>{value}</div>
       <div className="mt-0.5 text-xs text-muted">{sub}</div>
     </div>
   );
@@ -451,6 +459,9 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Ma
       </div>
       <div className="flex flex-col gap-3 p-4">
         <div className="grid grid-cols-3 gap-2 text-center">
+          <PendingMini label="ziyaret" />
+          <PendingMini label="sipariş" />
+          <PendingMini label="gelir" />
           <Mini label="görüntülenme" v={r.views} p={r.pViews} periodLabel={periodLabel} />
           <Mini label="favori" v={r.favorites} p={r.pFavs} periodLabel={periodLabel} />
           <div className="rounded-xl bg-[#f7f8fa] px-1 py-2.5">
@@ -550,6 +561,15 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Ma
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+function PendingMini({ label }: { label: string }) {
+  return (
+    <div className="rounded-xl border border-dashed border-line-strong px-1 py-2.5" title="İstatistik sayfasından gelecek">
+      <b className="block text-lg text-[#c4c9d2]">—</b>
+      <span className="text-[11px] text-muted">{label}</span>
     </div>
   );
 }
