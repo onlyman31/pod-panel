@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { cleanStoreName, getRecentOrders, PodbulError, splitOptions, statusLabel, type PodbulOrder } from "@/lib/podbul";
 import { OrdersView, type OrderRow } from "./orders-view";
@@ -41,6 +42,24 @@ function toRow(o: PodbulOrder): OrderRow {
 
 export default async function OrdersPage({ searchParams }: PageProps<"/siparisler">) {
   const sp = await searchParams;
+  return (
+    <>
+      <header className="flex flex-col gap-1.5">
+        <h1 className="font-display text-[30px] font-bold">Siparişler</h1>
+        <p className="text-sm text-muted">
+          Podbul&apos;daki siparişlerin (en yeniler üstte). Eşleme bekleyenlerde hangi eşlemeyi seçeceğin, ödeme
+          bekleyenlerde &quot;Kargo seç ve öde&quot; düğmesi görünür. Hiçbir şey sen onaylamadan ödenmez.
+        </p>
+      </header>
+      {/* HIZ: sayfa hemen açılır; Podbul'dan gelen liste hazır olunca yerine oturur */}
+      <Suspense fallback={<div className="rounded-xl border border-line bg-white p-8 text-center text-sm text-muted">Siparişler Podbul&apos;dan alınıyor…</div>}>
+        <OrdersBody yenile={sp.yenile === "1"} durum={typeof sp.durum === "string" ? sp.durum : ""} magaza={typeof sp.magaza === "string" ? sp.magaza : ""} />
+      </Suspense>
+    </>
+  );
+}
+
+async function OrdersBody({ yenile, durum, magaza }: { yenile: boolean; durum: string; magaza: string }) {
   const supabase = await createClient();
   const [{ data: conn }, { data: rules }] = await Promise.all([
     supabase.from("podbul_connections").select("owner_id").maybeSingle(),
@@ -54,7 +73,7 @@ export default async function OrdersPage({ searchParams }: PageProps<"/siparisle
 
   if (conn) {
     try {
-      const r = await getRecentOrders({ force: sp.yenile === "1" });
+      const r = await getRecentOrders({ force: yenile });
       rows = r.items.map(toRow);
       truncated = r.truncated;
       fetchedAt = r.fetchedAt;
@@ -63,38 +82,19 @@ export default async function OrdersPage({ searchParams }: PageProps<"/siparisle
     }
   }
 
-  return (
-    <>
-      <header className="flex flex-col gap-1.5">
-        <h1 className="font-display text-[30px] font-bold">Siparişler</h1>
-        <p className="text-sm text-muted">
-          Podbul&apos;daki siparişlerin (en yeniler üstte). Eşleme bekleyenlerde hangi eşlemeyi seçeceğin, ödeme
-          bekleyenlerde &quot;Kargo seç ve öde&quot; düğmesi görünür. Hiçbir şey sen onaylamadan ödenmez.
-        </p>
-      </header>
-
-      {!conn ? (
-        <div className="rounded-xl border border-line bg-white p-8 text-center text-muted">
-          Podbul bağlı değil.{" "}
-          <Link href="/ayarlar" className="font-semibold text-accent underline">
-            Ayarlar&apos;dan API anahtarını gir
-          </Link>
-          .
-        </div>
-      ) : errorText ? (
-        <p role="alert" className="rounded-lg bg-warn-bg px-4 py-3 text-sm font-semibold text-warn">
-          {errorText}
-        </p>
-      ) : (
-        <OrdersView
-          rows={rows}
-          rules={rules ?? []}
-          truncated={truncated}
-          fetchedAt={fetchedAt}
-          initialStatus={typeof sp.durum === "string" ? sp.durum : ""}
-          initialStore={typeof sp.magaza === "string" ? sp.magaza : ""}
-        />
-      )}
-    </>
+  return !conn ? (
+    <div className="rounded-xl border border-line bg-white p-8 text-center text-muted">
+      Podbul bağlı değil.{" "}
+      <Link href="/ayarlar" className="font-semibold text-accent underline">
+        Ayarlar&apos;dan API anahtarını gir
+      </Link>
+      .
+    </div>
+  ) : errorText ? (
+    <p role="alert" className="rounded-lg bg-warn-bg px-4 py-3 text-sm font-semibold text-warn">
+      {errorText}
+    </p>
+  ) : (
+    <OrdersView rows={rows} rules={rules ?? []} truncated={truncated} fetchedAt={fetchedAt} initialStatus={durum} initialStore={magaza} />
   );
 }

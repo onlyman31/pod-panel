@@ -36,7 +36,29 @@ const PERIODS = [
 
 async function cardsContent(supabase: Awaited<ReturnType<typeof createClient>>, donem: string, shopParam: string | null) {
   const period = PERIODS.find((p) => p.id === donem) ?? PERIODS[1];
-  const { data: shopsData } = await supabase.from("shops").select("id, name, products").order("created_at", { ascending: true });
+  // HIZ: birbirine bağlı olmayan sorgular aynı anda (önceden sırayla 5 tur)
+  const since = new Date(Date.now() - period.hours * 3600_000).toISOString();
+  const [{ data: shopsData }, { data: ai }, { data: cards }, { data: last }, { data: designs }, { data: hotCards }, { data: feedRaw }] = await Promise.all([
+    supabase.from("shops").select("id, name, products").order("created_at", { ascending: true }),
+    supabase.from("openai_connections").select("owner_id").maybeSingle(),
+    supabase.from("trend_cards").select("*").gte("updated_at", since).is("feed_at", null).order("pod_score", { ascending: false }).limit(400),
+    supabase.from("trend_cards").select("updated_at").order("updated_at", { ascending: false }).limit(1),
+    supabase.from("designs").select("card_id").eq("status", "ok").not("card_id", "is", null),
+    supabase
+      .from("trend_cards")
+      .select("*")
+      .eq("hot", true)
+      .gte("updated_at", new Date(Date.now() - 24 * 3600_000).toISOString())
+      .order("trend_score", { ascending: false })
+      .limit(12),
+    supabase
+      .from("trend_cards")
+      .select("*")
+      .not("feed_at", "is", null)
+      .gte("feed_at", new Date(Date.now() - 48 * 3600_000).toISOString())
+      .order("feed_at", { ascending: false })
+      .limit(90),
+  ]);
   const shops = (shopsData ?? []) as { id: string; name: string; products: string[] }[];
   if (shops.length === 0) {
     return (
@@ -46,28 +68,7 @@ async function cardsContent(supabase: Awaited<ReturnType<typeof createClient>>, 
     );
   }
   const shop = shops.find((s) => s.id === shopParam) ?? shops[0];
-  const since = new Date(Date.now() - period.hours * 3600_000).toISOString();
-  const [{ data: ai }, { data: cards }, { data: last }, { data: designs }, { data: pickRow }] = await Promise.all([
-    supabase.from("openai_connections").select("owner_id").maybeSingle(),
-    supabase.from("trend_cards").select("*").gte("updated_at", since).is("feed_at", null).order("pod_score", { ascending: false }).limit(400),
-    supabase.from("trend_cards").select("updated_at").order("updated_at", { ascending: false }).limit(1),
-    supabase.from("designs").select("card_id").eq("status", "ok").not("card_id", "is", null),
-    supabase.from("daily_picks").select("created_at, items, context").eq("shop_id", shop.id).maybeSingle(),
-  ]);
-  const { data: hotCards } = await supabase
-    .from("trend_cards")
-    .select("*")
-    .eq("hot", true)
-    .gte("updated_at", new Date(Date.now() - 24 * 3600_000).toISOString())
-    .order("trend_score", { ascending: false })
-    .limit(12);
-  const { data: feedRaw } = await supabase
-    .from("trend_cards")
-    .select("*")
-    .not("feed_at", "is", null)
-    .gte("feed_at", new Date(Date.now() - 48 * 3600_000).toISOString())
-    .order("feed_at", { ascending: false })
-    .limit(90);
+  const { data: pickRow } = await supabase.from("daily_picks").select("created_at, items, context").eq("shop_id", shop.id).maybeSingle();
   // Yalnız son yazılan akış (en yeni feed_at'tan 3 saat içinde yazılanlar)
   const feedTop = feedRaw?.[0]?.feed_at ? new Date(feedRaw[0].feed_at as string).getTime() : 0;
   const feedCards = (feedRaw ?? []).filter((c) => feedTop - new Date(c.feed_at as string).getTime() < 3 * 3600_000) as CardRow[];
