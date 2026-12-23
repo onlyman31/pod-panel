@@ -1,7 +1,7 @@
 // POD Panel Köprü — Etsy İstatistik sayfasını kullanıcının kendi oturumuyla, arka planda ve insan hızında okur.
 // Sadece OKUR: Etsy'de hiçbir şey değiştirmez. Yazdığı tek yer POD Panel'dir.
 const PANEL = "https://pod-panel.vercel.app";
-const RANGES = ["yesterday", "last_7", "last_30", "all_time"];
+const RANGES = ["today", "yesterday", "last_7", "last_30", "all_time"];
 const VERSION = chrome.runtime.getManifest().version;
 
 const get = (k) => chrome.storage.local.get(k);
@@ -81,6 +81,30 @@ function fetchCarts(shopId, range) {
     .catch((e) => ({ status: 0, error: String(e) }));
 }
 
+// Etsy İstatistik sayfasının kendi toplamları (sayfadaki rakamla birebir) + o dönemin favori sayısı
+async function fetchTotals(shopId, range) {
+  const h = await fetch(`/your/shops/me/stats?date_range=${range}`, { credentials: "include" }).then((r) => (r.ok ? r.text() : ""));
+  const g = (k) => {
+    const m = h.match(new RegExp('"' + k + '":\\{"total":"([^"]*)"'));
+    return m ? m[1] : null;
+  };
+  let favorites = null;
+  const day = 86400;
+  const now = new Date();
+  const t0 = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 1000);
+  const span = { today: [t0, t0 + day], yesterday: [t0 - day, t0], last_7: [t0 - 7 * day, t0 + day], last_30: [t0 - 30 * day, t0 + day] }[range];
+  if (span) {
+    const q = new URLSearchParams({ start_ts: String(span[0]), end_ts: String(span[1]), date_range: range });
+    q.append("insight_types[]", "favorited_items");
+    const j = await fetch(`/api/v3/ajax/shop/${shopId}/customer-insights/stats-summary?${q}`, { credentials: "include", headers: { "x-requested-with": "XMLHttpRequest" } })
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    const f = j?.[0]?.favorited_items;
+    if (f && !f.unsupported_date_range) favorites = f.item_favorite_count ?? null;
+  }
+  return { ok: !!h, visits: g("visits"), orders: g("orders"), revenue: g("revenue"), conversion: g("conversion_rate"), favorites };
+}
+
 const num = (s) => Number(String(s ?? "0").replace(/[^0-9.\-]/g, "")) || 0;
 
 async function postPanel(body) {
@@ -129,6 +153,15 @@ async function runJob(ranges, why) {
         await sleep(jitter(delaySec)); // insan hızı: her sayfa arasında bekle
       }
       await postPanel({ token, action: "done", range, rowsCount: rows });
+    }
+    // mağaza toplamları (Etsy'deki rakamla birebir)
+    for (const range of ranges) {
+      const [{ result: t }] = await chrome.scripting.executeScript({ target: { tabId }, func: fetchTotals, args: [shopId, range] });
+      if (t?.ok && t.orders != null) {
+        await postPanel({ token, action: "totals", range, visits: num(t.visits), orders: num(t.orders), revenue: num(t.revenue), conversion: t.conversion == null ? null : num(t.conversion), favorites: t.favorites });
+      }
+      await progress({ state: "running", why, msg: `toplamlar: ${range}` });
+      await sleep(jitter(delaySec));
     }
     // sepette bırakılanlar: dün (gün kaydı), son 7 ve 30 gün
     for (const range of ["yesterday", "last_7", "last_30"]) {

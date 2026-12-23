@@ -5,7 +5,8 @@ import { AnalysisView } from "./analysis-view";
 export const dynamic = "force-dynamic";
 
 const PERIODS: Record<string, number> = { "7": 7, "30": 30 };
-const STAT_RANGE: Record<string, string> = { "7": "last_7", "30": "last_30", tum: "all_time" };
+const STAT_RANGE: Record<string, string> = { bugun: "today", "7": "last_7", "30": "last_30", tum: "all_time" };
+const TOTAL_RANGE: Record<string, string> = { bugun: "today", dun: "yesterday", "7": "last_7", "30": "last_30", tum: "all_time" };
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
@@ -22,7 +23,7 @@ async function fetchAll<T>(q: (from: number, to: number) => PromiseLike<{ data: 
 
 export default async function AnalysisPage({ searchParams }: { searchParams: Promise<{ donem?: string }> }) {
   const sp = await searchParams;
-  const period = sp.donem && (PERIODS[sp.donem] || sp.donem === "dun") ? sp.donem : "tum";
+  const period = sp.donem && (PERIODS[sp.donem] || sp.donem === "dun" || sp.donem === "bugun") ? sp.donem : "tum";
   const supabase = await createClient();
 
   const rows = await fetchAll<ListingRow & { synced_at: string }>((a, b) =>
@@ -76,6 +77,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
     const allRows = await fetchAll<SRow>((a, b) => supabase.from("listing_stats").select("listing_id, range, visits, favorites, orders, revenue").eq("range", "all_time").order("listing_id").range(a, b));
     for (const r of allRows) all[r.listing_id] = pick(r);
   }
+  const { data: tot } = await supabase.from("shop_totals").select("visits, orders, revenue, conversion, favorites, fetched_at").eq("range", TOTAL_RANGE[period] ?? "all_time").maybeSingle();
   const { data: carts } = await supabase.from("shop_carts").select("period, carts, listings, revenue");
   const { data: lastRun } = await supabase.from("kopru_runs").select("created_at").order("created_at", { ascending: false }).limit(1).maybeSingle();
   const hasStats = Object.keys(all).length > 0;
@@ -93,6 +95,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
       statDay={statDay}
       carts={(carts ?? []) as { period: string; carts: number; listings: number; revenue: number }[]}
       lastKopru={(lastRun?.created_at as string) ?? null}
+      totals={tot ? { visits: tot.visits as number, orders: tot.orders as number, revenue: Number(tot.revenue), conversion: tot.conversion == null ? null : Number(tot.conversion), favorites: (tot.favorites as number | null) ?? null } : null}
     />
   );
 }

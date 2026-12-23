@@ -22,8 +22,24 @@ export async function POST(req: NextRequest) {
     if (error) return NextResponse.json({ error: error.message.includes("yetkisiz") ? "yetkisiz" : "yazılamadı" }, { status: 400 });
     return NextResponse.json({ ok: true });
   }
+  if (body?.action === "totals") {
+    const t = body as unknown as { range?: string; visits?: number; orders?: number; revenue?: number; conversion?: number | null; favorites?: number | null };
+    const rg = String(t.range ?? "");
+    if (!["today", "yesterday", "last_7", "last_30", "all_time"].includes(rg)) return NextResponse.json({ error: "geçersiz dönem" }, { status: 400 });
+    const { error } = await sb.rpc("kopru_totals", {
+      p_token: token,
+      p_range: rg,
+      p_visits: Math.round(Number(t.visits) || 0),
+      p_orders: Math.round(Number(t.orders) || 0),
+      p_revenue: Number(t.revenue) || 0,
+      p_conversion: t.conversion == null ? null : Number(t.conversion),
+      p_favorites: t.favorites == null ? null : Math.round(Number(t.favorites)),
+    });
+    if (error) return NextResponse.json({ error: error.message.includes("yetkisiz") ? "yetkisiz" : "yazılamadı" }, { status: 400 });
+    return NextResponse.json({ ok: true });
+  }
   const range = String(body?.range ?? "");
-  if (!["yesterday", "last_7", "last_30", "all_time"].includes(range)) return NextResponse.json({ error: "geçersiz dönem" }, { status: 400 });
+  if (!["today", "yesterday", "last_7", "last_30", "all_time"].includes(range)) return NextResponse.json({ error: "geçersiz dönem" }, { status: 400 });
   if (body?.action === "ingest") {
     const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 200).map((r) => ({
       id: String(Math.trunc(Number(r.id) || 0)),

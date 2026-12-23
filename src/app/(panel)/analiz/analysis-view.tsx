@@ -20,6 +20,7 @@ type Props = {
   statDay: string | null;
   carts: Cart[];
   lastKopru: string | null;
+  totals: { visits: number; orders: number; revenue: number; conversion: number | null; favorites: number | null } | null;
 };
 
 const QUICK: { id: string; emoji: string; label: string; test: (r: Row) => boolean; soon?: boolean }[] = [
@@ -57,7 +58,7 @@ function downloadCsv(name: string, csv: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap, stats, all, statDay, carts, lastKopru }: Props) {
+export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap, stats, all, statDay, carts, lastKopru, totals }: Props) {
   const router = useRouter();
   const [tab, setTab] = useState<"ilan" | "kelime" | "reklam">("ilan");
   const [quick, setQuick] = useState<string | null>("tum");
@@ -99,13 +100,14 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
   const active = rows.filter((r) => r.state === "active");
   const drafts = rows.length - active.length;
   const sumViews = active.reduce((s, r) => s + (r.pViews ?? r.views), 0);
-  const sumFavs = active.reduce((s, r) => s + (r.st ? r.st.favorites : (r.pFavs ?? r.favorites)), 0);
-  const sumVisits = stats ? rows.reduce((s, r) => s + (r.st?.visits ?? 0), 0) : null;
-  const sumOrders = stats ? rows.reduce((s, r) => s + (r.st?.orders ?? 0), 0) : null;
-  const sumRevenue = stats ? rows.reduce((s, r) => s + (r.st?.revenue ?? 0), 0) : null;
+  // Üst kartlar: Etsy İstatistik sayfasının kendi toplamı varsa birebir o (Etsy'deki rakam), yoksa ilanların toplamı
+  const sumFavs = totals?.favorites ?? active.reduce((s, r) => s + (r.st ? r.st.favorites : (r.pFavs ?? r.favorites)), 0);
+  const sumVisits = totals ? totals.visits : stats ? rows.reduce((s, r) => s + (r.st?.visits ?? 0), 0) : null;
+  const sumOrders = totals ? totals.orders : stats ? rows.reduce((s, r) => s + (r.st?.orders ?? 0), 0) : null;
+  const sumRevenue = totals ? totals.revenue : stats ? rows.reduce((s, r) => s + (r.st?.revenue ?? 0), 0) : null;
   const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
   const avgScore = active.length ? Math.round(active.reduce((s, r) => s + r.score, 0) / active.length) : 0;
-  const periodLabel = period === "dun" ? "dün" : period === "tum" ? "tüm zamanlar" : base || stats ? `son ${period} gün` : "tüm zamanlar";
+  const periodLabel = period === "bugun" ? "bugün" : period === "dun" ? "dün" : period === "tum" ? "tüm zamanlar" : base || stats ? `son ${period} gün` : "tüm zamanlar";
 
   const filtered = useMemo(() => {
     const f = QUICK.find((x) => x.id === quick);
@@ -199,6 +201,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-xl bg-[#e9ebf0] p-1">
             {[
+              ["bugun", "Bugün"],
               ["dun", "Dün"],
               ["7", "7 gün"],
               ["30", "30 gün"],
@@ -262,14 +265,14 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
             <Kpi icon="🛍" color="#2f6fdb" label="Aktif ilan" value={nf.format(active.length)} sub={`+ ${drafts} taslak`} />
             <Kpi icon="👁" color="#7c4ddb" label={`Görüntülenme · ${periodLabel}`} value={nf.format(sumViews)} sub={`ilan başı ${active.length ? (sumViews / active.length).toFixed(1) : 0}`} />
             {sumVisits != null ? (
-              <Kpi icon="🚶" color="#2f6fdb" label={`Ziyaret · ${periodLabel}`} value={nf.format(sumVisits)} sub={`ilan başı ${rows.length ? (sumVisits / rows.length).toFixed(1) : 0}`} />
+              <Kpi icon="🚶" color="#2f6fdb" label={`Ziyaret · ${periodLabel}`} value={nf.format(sumVisits)} sub={totals ? "Etsy'deki mağaza toplamı" : `ilan başı ${rows.length ? (sumVisits / rows.length).toFixed(1) : 0}`} />
             ) : (
               <Kpi icon="🚶" color="#2f6fdb" label={`Ziyaret · ${periodLabel}`} value="—" sub="Köprü çekince gelir" pending />
             )}
             <Kpi icon="♥" color="#d6336c" label={`Favori · ${periodLabel}`} value={nf.format(sumFavs)} sub={`ilan başı ${active.length ? (sumFavs / active.length).toFixed(2) : 0}`} />
             <Kpi icon="✦" color={avgScore >= 70 ? "#0f9d58" : "#d97706"} label="Ortalama SEO puanı" value={String(avgScore)} sub={`${counts.seo} ilan 50'nin altında`} warn={avgScore < 50} />
             {sumOrders != null ? (
-              <Kpi icon="📦" color="#0d9488" label={`Sipariş · ${periodLabel}`} value={nf.format(sumOrders)} sub={`${nf.format(sumVisits ?? 0)} ziyaret · dönüşüm %${sumVisits ? ((sumOrders / sumVisits) * 100).toFixed(1) : "0"}`} />
+              <Kpi icon="📦" color="#0d9488" label={`Sipariş · ${periodLabel}`} value={nf.format(sumOrders)} sub={`dönüşüm %${totals?.conversion != null ? totals.conversion.toFixed(1) : sumVisits ? ((sumOrders / sumVisits) * 100).toFixed(1) : "0"}${totals ? " · Etsy toplamı" : ""}`} />
             ) : (
               <Kpi icon="📦" color="#0d9488" label={`Sipariş · ${periodLabel}`} value="—" sub="Köprü çekince gelir" pending />
             )}
