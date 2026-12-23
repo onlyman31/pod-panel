@@ -344,7 +344,12 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                                 <Ring score={r.score} />
                               </td>
                               <td className="border-b border-line px-3">
-                                <span className={"inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold " + tone[st.tone]}><i className="h-1.5 w-1.5 rounded-full bg-current" />{st.label}</span>
+                                <span className="flex items-center gap-2">
+                                  <span className={"inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold " + tone[st.tone]}><i className="h-1.5 w-1.5 rounded-full bg-current" />{st.label}</span>
+                                  <Link href={`/analiz/duzelt/${r.listing_id}`} onClick={(e) => e.stopPropagation()} className="whitespace-nowrap rounded-lg border border-line-strong bg-white px-2.5 py-1 text-xs font-semibold text-ink opacity-70 transition hover:border-accent hover:text-accent group-hover:opacity-100">
+                                    ✏️ Düzelt
+                                  </Link>
+                                </span>
                               </td>
                             </tr>
                           );
@@ -460,11 +465,16 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Ma
               <span className="rounded-full bg-white/80 px-2.5 py-1 font-medium text-muted ring-1 ring-line">{r.age} gündür yayında</span>
               {r.sku && <span className="rounded-full bg-white/80 px-2.5 py-1 font-mono text-[11px] text-muted ring-1 ring-line">{r.sku}</span>}
             </div>
-            {r.url && (
-              <a href={r.url} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline">
-                Etsy&apos;de aç ↗
-              </a>
-            )}
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              <Link href={`/analiz/duzelt/${r.listing_id}`} className="inline-flex h-8 items-center gap-1 rounded-lg bg-accent px-3 text-xs font-semibold text-white shadow-sm hover:brightness-105">
+                ✏️ Düzelt
+              </Link>
+              {r.url && (
+                <a href={r.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline">
+                  Etsy&apos;de aç ↗
+                </a>
+              )}
+            </div>
           </div>
         </div>
         <div className="mt-4 inline-flex w-full rounded-xl bg-white/70 p-1 ring-1 ring-line">
@@ -532,7 +542,7 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Ma
                 </div>
               ))}
             </div>
-            <p className="text-xs leading-relaxed text-muted">Yeni başlık önerisi eRank arama verisiyle hazırlanacak; Etsy&apos;de değişiklik sadece senin onayınla yapılır, satış yapmış ilanlara dokunulmaz.</p>
+            <p className="text-xs leading-relaxed text-muted">Düzeltmek için "✏️ Düzelt"e bas: başlık, etiket ve mockup orada değişir; Etsy&apos;de hiçbir şey senin onayın olmadan değişmez.</p>
           </>
         ) : (
           <>
@@ -706,7 +716,7 @@ function PoolView({ pool, groups, showListings }: { pool: Map<string, TagStat>; 
           </div>
         ))}
         {!groups.length && <p className="px-4 py-8 text-center text-sm text-muted">Şimdilik öneri yok.</p>}
-        <p className="border-t border-line px-4 py-2.5 text-xs text-muted">Uygulamadan önce her öneri eRank ile kontrol edilecek ve senin onayına sunulacak; satış yapmış ilanlara dokunulmaz.</p>
+        <p className="border-t border-line px-4 py-2.5 text-xs text-muted">Her öneri eRank ile kontrol edilir; Etsy&apos;de değişiklik sadece senin onayınla yapılır.</p>
       </div>
     </div>
   );
