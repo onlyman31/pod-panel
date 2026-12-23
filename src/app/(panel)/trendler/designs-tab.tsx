@@ -1,4 +1,5 @@
-import { BulkProvider, GroupSelect, TileSelect } from "./bulk";
+import { BulkProvider, TileSelect } from "./bulk";
+import { DatePick, DayGroup } from "./day-group";
 import { signedUrls } from "@/lib/signed-cache";
 import Link from "next/link";
 import { listCharts } from "@/lib/charts";
@@ -21,7 +22,7 @@ function isStale(status: string, createdAt: string) {
 
 const dayFmt = new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", year: "numeric", weekday: "long" });
 
-export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref, hideFinalize = false, byDate = false, onlyQueued = false, automation = false, source }: { source?: "ref" | "trend"; cardId: string | null; onlySaved: boolean; onlyQueued?: boolean; automation?: boolean; refOnly?: boolean; base?: string; savedHref?: string; hideFinalize?: boolean; byDate?: boolean }) {
+export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref, hideFinalize = false, byDate = false, onlyQueued = false, automation = false, source, day = null }: { day?: string | null; source?: "ref" | "trend"; cardId: string | null; onlySaved: boolean; onlyQueued?: boolean; automation?: boolean; refOnly?: boolean; base?: string; savedHref?: string; hideFinalize?: boolean; byDate?: boolean }) {
   const supabase = await createClient();
   // sayaçlar ve şablon listesi ana sorguyla aynı anda (sırayla beklemek sayfayı yavaşlatıyordu)
   const sidePromise = Promise.all([
@@ -42,6 +43,11 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
   if (source === "ref") qb = qb.not("ref_id", "is", null);
   if (source === "trend") qb = qb.is("ref_id", null);
   if (onlyQueued) qb = qb.not("queued_at", "is", null);
+  // Takvimden seçilen gün (Türkiye saatiyle)
+  if (day && /^\d{4}-\d{2}-\d{2}$/.test(day)) {
+    const from = new Date(day + "T00:00:00+03:00");
+    qb = qb.gte("created_at", from.toISOString()).lt("created_at", new Date(from.getTime() + 86400_000).toISOString());
+  }
   const { data } = await qb;
   // Renk sürümleri (koyu/açık tişört) ayrı kart değil: ana tasarımın kartına bağlanır (aynı ilan)
   const isColorVersion = (r: { dark_of?: unknown; variant?: unknown; parent_id?: unknown }) => !!r.dark_of || (r.variant === "light" && !!r.parent_id);
@@ -212,6 +218,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
                 {label}
               </Link>
             ))}
+            <DatePick base={base + (onlySaved ? "&saklanan=1" : "") + (source ? `&kaynak=${source}` : "")} day={day && /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null} />
           </>
         ) : (
           <>
@@ -241,22 +248,19 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
         <BulkProvider allIds={[...groups.values()].flatMap((g) => g.items.map((d) => d.id as string))}>
         {[...groups.values()].map((g) => (
           <section key={(g.cardId ?? "") + g.title} className="flex flex-col gap-3 rounded-xl border border-line bg-white p-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-3">
-                <h3 className="font-display text-base font-bold">{g.title}</h3>
-                <GroupSelect ids={g.items.map((d) => d.id as string)} />
-              </div>
-              <span className="text-xs text-muted">
-                {g.items.length} tasarım{byDate ? "" : ` · ${timeFmt.format(new Date(g.at))}`}
-              </span>
-            </div>
-            <ul className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
-              {g.items.map((d) => (
-                <TileSelect key={d.id} id={d.id as string}>
-                  <DesignTile d={d} />
-                </TileSelect>
-              ))}
-            </ul>
+            <DayGroup
+              header={<h3 className="font-display text-base font-bold">{g.title}</h3>}
+              count={`${g.items.length} tasarım${byDate ? "" : ` · ${timeFmt.format(new Date(g.at))}`}`}
+              tiles={g.items.map((d) => ({
+                key: d.id as string,
+                place: (d.placement as string | null) ?? null,
+                node: (
+                  <TileSelect id={d.id as string}>
+                    <DesignTile d={d} />
+                  </TileSelect>
+                ),
+              }))}
+            />
           </section>
         ))}
         </BulkProvider>

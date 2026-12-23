@@ -85,7 +85,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
       ) : (
         <>
           <AutomationBar status={(auto?.status as string) ?? "idle"} note={(auto?.note as string) ?? ""} done={(auto?.done as number) ?? 0} />
-          <DesignsTab cardId={null} onlySaved={sp.saklanan === "1"} source={sp.kaynak === "ref" || sp.kaynak === "trend" ? sp.kaynak : undefined} refOnly automation hideFinalize byDate base="/studyo?sekme=tasarim" savedHref="/studyo?sekme=tasarim&saklanan=1" />
+          <DesignsTab cardId={null} onlySaved={sp.saklanan === "1"} source={sp.kaynak === "ref" || sp.kaynak === "trend" ? sp.kaynak : undefined} day={typeof sp.tarih === "string" ? sp.tarih : null} refOnly automation hideFinalize byDate base="/studyo?sekme=tasarim" savedHref="/studyo?sekme=tasarim&saklanan=1" />
         </>
       )}
     </>
