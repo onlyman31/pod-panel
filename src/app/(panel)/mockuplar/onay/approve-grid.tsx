@@ -307,12 +307,24 @@ function Card({
   const [zoom, setZoom] = useState(false);
   const old = useRef<string | null>(null);
 
+  const shownKey = useRef("");
+  /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     let dead = false;
-    const wait = Promise.resolve();
     const n0 = nudges.current;
-    wait.then(() => !dead && slot(() => {
-      if (!dead) setBusy(true);
+    // Tasarım ya da yerleşim değiştiyse eski görüntüyü hemen kaldır (yanlış tasarım ekranda kalmasın)
+    const key = design + "|" + place;
+    if (shownKey.current && shownKey.current !== key) {
+      if (old.current) URL.revokeObjectURL(old.current);
+      old.current = null;
+      setSrc(null);
+    }
+    shownKey.current = key;
+    setBusy(true);
+    setErr(false);
+    // Sıra beklerken iptal olan (eski tasarımın) istekler hiç gönderilmez; sıra boşuna dolmaz
+    slot(() => {
+      if (dead) return Promise.resolve(null);
       return previewFetch({
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -320,9 +332,10 @@ function Card({
       });
     })
       .then(async (r) => {
-        if (dead) return;
+        if (dead || !r) return;
         if (r.ok && (r.headers.get("content-type") ?? "").startsWith("image/")) {
           const u = URL.createObjectURL(await r.blob());
+          if (dead) return URL.revokeObjectURL(u);
           if (old.current) URL.revokeObjectURL(old.current);
           old.current = u;
           setSrc(u);
@@ -331,11 +344,12 @@ function Card({
         } else setErr(true);
       })
       .catch(() => !dead && setErr(true))
-      .finally(() => !dead && setBusy(false)));
+      .finally(() => !dead && setBusy(false));
     return () => {
       dead = true;
     };
   }, [it.id, design, place, ver]);
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   const [saving, setSaving] = useState(false);
   const [sizeBusy, setSizeBusy] = useState(false);
