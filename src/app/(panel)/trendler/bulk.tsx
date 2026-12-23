@@ -177,7 +177,7 @@ export function TileSelect({ id, children }: { id: string; children: React.React
   if (!c) return <>{children}</>;
   const on = c.sel.has(id);
   return (
-    <div className={"relative rounded-xl " + (on ? "ring-2 ring-[#1a1d24] ring-offset-2" : "")}>
+    <div className={"relative h-full rounded-xl " + (on ? "ring-2 ring-[#1a1d24] ring-offset-2" : "")}>
       <label className="absolute left-2 top-2 z-10 flex h-7 w-7 cursor-pointer items-center justify-center rounded-md bg-white/95 shadow" title="Seç">
         <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[#1a1d24]" checked={on} onChange={() => c.toggle(id)} />
       </label>

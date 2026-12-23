@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { GroupSelect } from "./bulk";
 
@@ -54,9 +54,7 @@ export function DayGroup({
       </div>
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
         {shown.map((t) => (
-          <li key={t.key} className="contents">
-            {t.node}
-          </li>
+          <Fragment key={t.key}>{t.node}</Fragment>
         ))}
       </ul>
     </>

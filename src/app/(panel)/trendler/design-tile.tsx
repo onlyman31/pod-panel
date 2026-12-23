@@ -210,7 +210,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
 
   const ready = !missing.prep && !missing.mock && !missing.seo && (!seoNow?.partial || (seoNow.tags?.length ?? 0) >= 13) && d.mockups.length > 0;
   return (
-    <li className="flex flex-col gap-2 rounded-lg border border-line p-2">
+    <li className="flex h-full flex-col gap-2 rounded-lg border border-line p-2">
       <div className="relative aspect-[4/5] overflow-hidden rounded-md" style={dark ? { background: "#1b1e24" } : checker}>
         {d.status === "ok" && d.view ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -276,47 +276,51 @@ export function DesignTile({ d }: { d: DesignItem }) {
         </div>
       )}
       {d.status === "ok" && (
-        <div className="flex items-center gap-1">
-          {!d.saved ? (
-            <>
+        <div className="mt-auto flex flex-col gap-1.5">
+          {/* Üst satır: ana iş (Sakla / Devam et / Kuyruk…) tam genişlik */}
+          <div className="flex">
+            {!d.saved ? (
               <button type="button" disabled={pending} onClick={toggleSave} className="h-8 flex-1 cursor-pointer rounded-md bg-[#e8366b] text-xs font-semibold text-white hover:bg-[#cf2558]">
                 ♡ Sakla
               </button>
-              {d.hasTemplates && !d.darkOf && d.variant !== "light" && (
-                <button type="button" onClick={() => setPicker(true)} title="Saklamadan önce mockupta gör" className="h-8 cursor-pointer rounded-md border border-accent px-2 text-xs font-semibold text-accent hover:bg-[#fff6f1]">
-                  👁 Mockup
-                </button>
-              )}
-            </>
-          ) : d.darkOf || d.variant === "light" ? (
-            <span className="flex-1 text-[10px] text-muted">Ana tasarımın renk sürümü</span>
-          ) : step ? (
-            <span className="flex h-8 flex-1 items-center justify-center rounded-md bg-[#f0f2f5] text-xs font-semibold">⏳ Çalışıyor…</span>
-          ) : d.etsy?.listingId ? (
-            <a href={`https://www.etsy.com/your/shops/me/listing-editor/edit/${d.etsy.listingId}`} target="_blank" rel="noreferrer" className="flex h-8 flex-1 items-center justify-center rounded-md bg-[#fff3e8] text-xs font-semibold text-[#c2410c]">
-              🟠 Etsy&apos;de taslak ↗
-            </a>
-          ) : d.queuedAt ? (
-            <Link href="/kuyruk" className="flex h-8 flex-1 items-center justify-center rounded-md bg-[#efe9ff] text-xs font-semibold text-[#5b3cc4]">
-              📥 Kuyrukta
-            </Link>
-          ) : ready ? (
-            <button type="button" disabled={pending} onClick={() => start(() => setDesignQueued(d.id, true))} className="h-8 flex-1 cursor-pointer rounded-md bg-[#5b3cc4] text-xs font-semibold text-white hover:bg-[#4a2fa6] disabled:opacity-50">
-              📥 Kuyruğa ekle
+            ) : d.darkOf || d.variant === "light" ? (
+              <span className="flex-1 text-[10px] text-muted">Ana tasarımın renk sürümü</span>
+            ) : step ? (
+              <span className="flex h-8 flex-1 items-center justify-center rounded-md bg-[#f0f2f5] text-xs font-semibold">⏳ Çalışıyor…</span>
+            ) : d.etsy?.listingId ? (
+              <a href={`https://www.etsy.com/your/shops/me/listing-editor/edit/${d.etsy.listingId}`} target="_blank" rel="noreferrer" className="flex h-8 flex-1 items-center justify-center rounded-md bg-[#fff3e8] text-xs font-semibold text-[#c2410c]">
+                🟠 Etsy&apos;de taslak ↗
+              </a>
+            ) : d.queuedAt ? (
+              <Link href="/kuyruk" className="flex h-8 flex-1 items-center justify-center rounded-md bg-[#efe9ff] text-xs font-semibold text-[#5b3cc4]">
+                📥 Kuyrukta
+              </Link>
+            ) : ready ? (
+              <button type="button" disabled={pending} onClick={() => start(() => setDesignQueued(d.id, true))} className="h-8 flex-1 cursor-pointer rounded-md bg-[#5b3cc4] text-xs font-semibold text-white hover:bg-[#4a2fa6] disabled:opacity-50">
+                📥 Kuyruğa ekle
+              </button>
+            ) : (
+              <button type="button" onClick={() => runFlow(missing)} className="h-8 flex-1 cursor-pointer rounded-md bg-ink text-xs font-semibold text-white hover:bg-black">
+                ▶ Devam et
+              </button>
+            )}
+          </div>
+          {/* Alt satır: aynı boyda yardımcı düğmeler */}
+          <div className="grid grid-flow-col auto-cols-fr gap-1.5">
+            {!d.saved && d.hasTemplates && !d.darkOf && d.variant !== "light" && (
+              <button type="button" onClick={() => setPicker(true)} title="Saklamadan önce mockupta gör" className={"flex h-8 min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border border-line-strong bg-white px-1 text-[11px] font-semibold text-ink hover:border-ink disabled:opacity-50"}>
+                👁 Mockup
+              </button>
+            )}
+            {!d.darkOf && d.variant !== "light" && (
+              <button type="button" disabled={pending} onClick={duplicate} className={"flex h-8 min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border border-line-strong bg-white px-1 text-[11px] font-semibold text-ink hover:border-ink disabled:opacity-50"} title="Birebir kopyasını oluşturur (aynı görsel, aynı boyut, aynı renk). Değişikliği kopyada yaparsın, orijinal olduğu gibi kalır.">
+                ⧉ Kopyala
+              </button>
+            )}
+            <button type="button" onClick={() => setOpen(true)} className={"flex h-8 min-w-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md border border-line-strong bg-white px-1 text-[11px] font-semibold text-ink hover:border-ink disabled:opacity-50"} title="Tüm araçlar">
+              ⋯ Detay
             </button>
-          ) : (
-            <button type="button" onClick={() => runFlow(missing)} className="h-8 flex-1 cursor-pointer rounded-md bg-ink text-xs font-semibold text-white hover:bg-black">
-              ▶ Devam et
-            </button>
-          )}
-          {!d.darkOf && d.variant !== "light" && (
-            <button type="button" disabled={pending} onClick={duplicate} className="h-8 cursor-pointer rounded-md border border-line-strong px-2 text-xs font-semibold hover:border-ink disabled:opacity-50" title="Kopyasını oluştur (aynı görsel, aynı boyut, aynı renk). Düzenlemeyi kopyada yap, orijinal olduğu gibi kalır.">
-              ⧉
-            </button>
-          )}
-          <button type="button" onClick={() => setOpen(true)} className="h-8 cursor-pointer rounded-md border border-line-strong px-2.5 text-xs font-semibold hover:border-ink" title="Tüm araçlar">
-            ⋯ Detay
-          </button>
+          </div>
         </div>
       )}
       {d.status !== "ok" && (
