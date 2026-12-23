@@ -33,7 +33,7 @@ export default async function MockupsPage() {
   const groups = new Map<string, TemplateItem[]>();
   for (const r of rows) {
     const g = groups.get(r.product) ?? [];
-    g.push({ id: r.id, name: r.name, color: r.color, kind: r.kind, enabled: r.enabled, sort: r.sort, view: view.get(r.storage_path as string) ?? null, draft: !!(r.cfg as { draft?: boolean } | null)?.draft });
+    g.push({ id: r.id, name: r.name, color: r.color, kind: r.kind, enabled: r.enabled, sort: r.sort, view: view.get(r.storage_path as string) ?? null, draft: !!(r.cfg as { draft?: boolean } | null)?.draft, lists: ((r.cfg as { lists?: string[] } | null)?.lists ?? []) as string[] });
     groups.set(r.product, g);
   }
 

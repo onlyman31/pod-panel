@@ -400,3 +400,28 @@ export async function applyPlaceSizeToAll(sourceId: string, place: string, inclu
   revalidatePath("/mockuplar");
   return { ok: true, count, skipped };
 }
+
+/**
+ * Şablon listeleri ("Katlılar", "Kış" gibi): seçili şablonları listeye ekler ya da listeden çıkarır.
+ * Bir şablon birden çok listede olabilir; liste adı şablonun ayarında (cfg.lists) tutulur, yerleşim ayarlarına dokunulmaz.
+ */
+export async function setTemplateList(ids: string[], name: string, add: boolean): Promise<{ ok: boolean; n?: number; error?: string }> {
+  const { supabase } = await sb();
+  const list = name.trim().replace(/\s+/g, " ").slice(0, 40);
+  if (!list) return { ok: false, error: "Liste adı boş olamaz." };
+  const only = [...new Set(ids.filter((x) => typeof x === "string"))].slice(0, 500);
+  if (!only.length) return { ok: false, error: "Seçili şablon yok." };
+  const { data } = await supabase.from("mockup_templates").select("id, cfg").in("id", only);
+  let n = 0;
+  for (const r of data ?? []) {
+    const cfg = ((r.cfg ?? {}) as Record<string, unknown>) ?? {};
+    const cur = Array.isArray(cfg.lists) ? (cfg.lists as string[]) : [];
+    const next = add ? [...new Set([...cur, list])] : cur.filter((x) => x !== list);
+    if (next.length === cur.length && next.every((x, i) => x === cur[i])) continue;
+    // sadece liste alanı değişir; okuma-yazma arasında başka ayar değişmesin diye taze cfg ile birleştir
+    const { error } = await supabase.from("mockup_templates").update({ cfg: { ...cfg, lists: next } }).eq("id", r.id);
+    if (!error) n++;
+  }
+  revalidatePath("/mockuplar");
+  return { ok: true, n };
+}

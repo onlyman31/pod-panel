@@ -5,7 +5,7 @@ import { useState, useTransition } from "react";
 import { COLORS } from "@/lib/shirt-colors";
 import { deleteTemplate, updateTemplate } from "./actions";
 
-export type TemplateItem = { id: string; name: string; color: string; kind: string; enabled: boolean; sort: number; view: string | null; draft?: boolean };
+export type TemplateItem = { id: string; name: string; color: string; kind: string; enabled: boolean; sort: number; view: string | null; draft?: boolean; lists?: string[] };
 
 export { COLORS };
 
@@ -25,6 +25,15 @@ export function TemplateCard({ t, selected, onToggle }: { t: TemplateItem; selec
           <img src={t.view} alt={t.name} loading="lazy" className="h-full w-full object-cover" />
         )}
       </div>
+      {(t.lists ?? []).length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {(t.lists ?? []).map((l) => (
+            <span key={l} className="rounded-full bg-[#eef4ff] px-2 py-0.5 text-[10px] font-semibold text-[#2f6fdb]">
+              {l}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="flex items-center justify-between gap-1 text-xs">
         <span className="truncate font-semibold" title={t.name}>
           {t.name}
