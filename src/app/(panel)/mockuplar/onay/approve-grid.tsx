@@ -555,14 +555,16 @@ function Card({
           }
           setSaving(false);
         }}
-        className={"h-9 cursor-pointer rounded-lg text-sm font-semibold disabled:opacity-50 " + (it.approved ? "border border-line-strong bg-white" : "bg-[#3fb27f] text-white")}
+        className={"h-9 cursor-pointer rounded-lg text-sm font-semibold disabled:opacity-50 " + (okHere ? "border border-line-strong bg-white" : "bg-[#3fb27f] text-white")}
       >
         {saving
           ? "Kaydediliyor…"
           : place !== "buyuk"
             ? quick
               ? `✓ ${place === "cep" ? "Cep" : "Minimalist"} alanını kaydet`
-              : `${place === "cep" ? "Cep" : "Minimalist"} alanı (büyüğü etkilemez)`
+              : okHere
+                ? `${place === "cep" ? "Cep" : "Minimalist"} alanı (büyüğü etkilemez)`
+                : `✓ ${place === "cep" ? "Cep" : "Minimalist"} alanını onayla`
             : it.approved && !quick
               ? "Onayı kaldır"
               : quick
