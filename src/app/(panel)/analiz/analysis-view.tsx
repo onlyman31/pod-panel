@@ -15,6 +15,13 @@ const QUICK = [
   { id: "taslak", emoji: "🗂", label: "Taslaklar", test: (r: Row) => r.state === "draft" },
 ] as const;
 
+const FCOL: Record<string, { bg: string; border: string; solid: string }> = {
+  olu: { bg: "#fff1ea", border: "#f6cdb8", solid: "#d9542b" },
+  fav: { bg: "#fdeef3", border: "#f4c4d4", solid: "#c2416e" },
+  seo: { bg: "#fff7e0", border: "#f1dc9c", solid: "#b7860b" },
+  taslak: { bg: "#eef1f6", border: "#d5dbe6", solid: "#4b5563" },
+};
+
 type SortKey = "age" | "views" | "favorites" | "score";
 const nf = new Intl.NumberFormat("tr-TR");
 const tone: Record<string, string> = {
@@ -231,24 +238,35 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
 
           {tab === "ilan" && (
             <>
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-                {QUICK.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => {
-                      setQuick(quick === f.id ? null : f.id);
-                      setPage(0);
-                    }}
-                    className={"cursor-pointer rounded-2xl border bg-white p-3.5 text-left transition " + (quick === f.id ? "border-accent bg-[#edf3fe] ring-4 ring-accent/10" : "border-line hover:border-accent")}
-                  >
-                    <div className="text-lg">{f.emoji}</div>
-                    <div className="mt-1 text-[13px] font-semibold leading-snug">{f.label}</div>
-                    <div className="mt-1 text-xl font-bold">
-                      {nf.format(counts[f.id] ?? 0)} <span className="text-xs font-medium text-muted">ilan</span>
-                    </div>
-                  </button>
-                ))}
+              <div className="flex flex-col gap-2">
+                <div className="text-[11px] font-bold uppercase tracking-wide text-muted">Hazır filtreler · tıkla, liste süzülsün</div>
+                <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  {QUICK.map((f) => {
+                    const on = quick === f.id;
+                    const c = FCOL[f.id];
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => {
+                          setQuick(on ? null : f.id);
+                          setPage(0);
+                        }}
+                        style={on ? { background: c.solid, borderColor: c.solid } : { background: c.bg, borderColor: c.border }}
+                        className={"group flex cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md " + (on ? "text-white" : "text-ink")}
+                      >
+                        <span className={"flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-xl " + (on ? "bg-white/20" : "bg-white")}>{f.emoji}</span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-[13px] font-semibold leading-snug">{f.label}</span>
+                          <span className="mt-0.5 block text-xl font-bold">
+                            {nf.format(counts[f.id] ?? 0)} <span className={"text-xs font-medium " + (on ? "text-white/80" : "text-muted")}>ilan</span>
+                          </span>
+                        </span>
+                        <span className={"shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold " + (on ? "bg-white/25 text-white" : "bg-white text-muted group-hover:text-ink")}>{on ? "✓ Seçili" : "Göster →"}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
