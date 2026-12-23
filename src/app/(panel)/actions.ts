@@ -827,3 +827,86 @@ export async function testTelegram(): Promise<{ ok: boolean; message: string }> 
     ? { ok: true, message: `Bot çalışıyor (@${me.result?.username ?? "?"}), test mesajı gönderildi.` }
     : { ok: false, message: "Bot çalışıyor ama sohbete mesaj gidemedi: önce Telegram'da bota /start yaz, sohbet numarasını kontrol et." };
 }
+
+export type ConnTest = { id: string; label: string; ok: boolean | null; message: string };
+
+/** Ayarlar → "Hepsini test et": her bağlantıyı sadece OKUYARAK dener; hiçbir şeyi değiştirmez, para harcamaz */
+export async function testConnections(): Promise<ConnTest[]> {
+  const { supabase } = await requireUser();
+  const err = (e: unknown) => (e instanceof Error ? e.message : "Bilinmeyen hata").slice(0, 200);
+  const within = <T,>(p: Promise<T>, ms = 20000) =>
+    Promise.race([p, new Promise<never>((_, rej) => setTimeout(() => rej(new Error("Cevap gelmedi (zaman aşımı).")), ms))]);
+
+  const etsy = async (): Promise<ConnTest> => {
+    const base = { id: "etsy", label: "Etsy" };
+    try {
+      const { etsyCreds, etsyFetch } = await import("@/lib/etsy");
+      const c = await etsyCreds();
+      if (!c.shop_id) return { ...base, ok: false, message: "Bağlı ama mağaza bulunamadı; Etsy'yi yeniden bağla." };
+      const s = await within(etsyFetch<{ shop_name?: string; listing_active_count?: number }>(`/shops/${c.shop_id}`));
+      return { ...base, ok: true, message: `${s.shop_name ?? "Mağaza"} okundu · ${s.listing_active_count ?? "?"} aktif ilan` };
+    } catch (e) {
+      return { ...base, ok: false, message: err(e) };
+    }
+  };
+  const podbul = async (): Promise<ConnTest> => {
+    const base = { id: "podbul", label: "Podbul" };
+    try {
+      const { getWalletBalance } = await import("@/lib/podbul");
+      const b = await within(getWalletBalance());
+      return { ...base, ok: true, message: `Giriş tamam · bakiye $${b.toFixed(2)}` };
+    } catch (e) {
+      return { ...base, ok: false, message: err(e) };
+    }
+  };
+  const driveRead = async (): Promise<ConnTest> => {
+    const base = { id: "drive", label: "Google Drive (okuma)" };
+    try {
+      const { checkDriveRead } = await import("@/lib/drive");
+      const who = await within(checkDriveRead());
+      return { ...base, ok: true, message: `Okuma çalışıyor${who ? ` · ${who}` : ""}` };
+    } catch (e) {
+      return { ...base, ok: false, message: err(e) };
+    }
+  };
+  const driveWrite = async (): Promise<ConnTest> => {
+    const base = { id: "drivew", label: "Google Drive (yazma)" };
+    try {
+      const { data: dw } = await supabase.from("drive_oauth").select("connected_at, root_folder_id").maybeSingle();
+      if (!dw?.connected_at) return { ...base, ok: null, message: "Kurulmamış." };
+      const { accessToken } = await import("@/lib/drive-oauth");
+      const t = await within(accessToken());
+      if (dw.root_folder_id) {
+        const r = await within(fetch(`https://www.googleapis.com/drive/v3/files/${dw.root_folder_id}?fields=name&supportsAllDrives=true`, { headers: { Authorization: `Bearer ${t}` }, cache: "no-store" }));
+        if (!r.ok) return { ...base, ok: false, message: `İzin var ama kayıt klasörüne ulaşılamadı (${r.status}).` };
+        const j = (await r.json()) as { name?: string };
+        return { ...base, ok: true, message: `Yazma izni geçerli · klasör: ${j.name ?? "?"}` };
+      }
+      return { ...base, ok: true, message: "Yazma izni geçerli." };
+    } catch (e) {
+      return { ...base, ok: false, message: err(e) };
+    }
+  };
+  const openai = async (): Promise<ConnTest> => {
+    const base = { id: "openai", label: "OpenAI" };
+    try {
+      const { checkOpenAi } = await import("@/lib/openai");
+      await within(checkOpenAi());
+      return { ...base, ok: true, message: "Anahtar geçerli (görsel üretilmedi, ücret yok)." };
+    } catch (e) {
+      return { ...base, ok: false, message: err(e) };
+    }
+  };
+  const telegram = async (): Promise<ConnTest> => {
+    const base = { id: "telegram", label: "Telegram" };
+    try {
+      const { data: token } = await supabase.rpc("telegram_get_token");
+      if (!token) return { ...base, ok: null, message: "Kurulmamış." };
+      const me = (await within(fetch(`https://api.telegram.org/bot${token as string}/getMe`, { cache: "no-store" }).then((r) => r.json()))) as { ok?: boolean; result?: { username?: string } };
+      return me?.ok ? { ...base, ok: true, message: `Bot çalışıyor · @${me.result?.username ?? "?"}` } : { ...base, ok: false, message: "Telegram bot anahtarını kabul etmedi." };
+    } catch (e) {
+      return { ...base, ok: false, message: err(e) };
+    }
+  };
+  return Promise.all([etsy(), podbul(), driveRead(), driveWrite(), openai(), telegram()]);
+}

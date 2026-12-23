@@ -268,3 +268,9 @@ export async function downloadFile(id: string): Promise<Buffer> {
   if (!res.ok) throw new DriveError(`Dosya indirilemedi (${res.status}).`, res.status === 404 ? "not_found" : "api");
   return Buffer.from(await res.arrayBuffer());
 }
+
+/** Bağlantı testi: okuma anahtarı çalışıyor mu */
+export async function checkDriveRead(): Promise<string> {
+  const j = await driveGet<{ user?: { emailAddress?: string } }>("about", { fields: "user(emailAddress)" });
+  return j.user?.emailAddress ?? "";
+}

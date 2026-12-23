@@ -2,6 +2,7 @@ import { createClient, getAuth } from "@/lib/supabase/server";
 import { deleteDriveKey, deleteDriveOAuth, deleteEtsyOAuth, deleteOpenAiKey, deletePodbulCredentials, deleteTelegram } from "../actions";
 import { BrowserJobsForm, MailsForm, ProfilesForm, ShopMapForm } from "./accounts-form";
 import { TelegramForm } from "./telegram-form";
+import { ConnTestButton } from "./conn-test";
 import { normalizeSettings } from "@/lib/app-settings";
 import { EtsyForm } from "./etsy-form";
 import { OpenAiForm } from "./openai-form";
@@ -138,7 +139,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
         </details>
         </div>
         <div className="flex flex-col gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Bağlantılar</h2>
+          <ConnTestButton />
         <details id="etsy" open={!!emsg} className="group rounded-xl border border-line bg-white">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
             <h2 className="font-display text-base font-bold">Etsy bağlantısı (taslak ilan)</h2>

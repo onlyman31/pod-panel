@@ -208,3 +208,8 @@ export async function editImage(opts: { images: Buffer[]; prompt: string; width:
   }
   throw lastErr ?? new AiError("Görsel düzenlenemedi.", "api");
 }
+
+/** Bağlantı testi: kayıtlı anahtar geçerli mi (ücretsiz, görsel üretmez) */
+export async function checkOpenAi() {
+  await call<{ data: unknown[] }>(await myKey(), "/models", { method: "GET", timeoutMs: 15000 });
+}
