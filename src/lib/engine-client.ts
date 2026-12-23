@@ -93,3 +93,11 @@ export async function previewFetch(init: RequestInit): Promise<Response> {
   }
   return fetch("/api/mockups/preview", init);
 }
+
+export type LocalChromeProfile = { dir: string; name: string; email: string; person: string; exists: boolean };
+/** Bilgisayardaki motor: Chrome'un profil listesini okur (hangi klasör hangi Gmail). Motor kapalıysa null. */
+export async function chromeProfiles(): Promise<{ ok: boolean; profiles?: LocalChromeProfile[]; error?: string } | null> {
+  return fetch(LOCAL_ENGINE + "/chrome-profiles", { signal: AbortSignal.timeout(4000) })
+    .then((r) => (r.ok ? r.json() : r.status === 404 ? { ok: false, error: "eski" } : null))
+    .catch(() => null);
+}

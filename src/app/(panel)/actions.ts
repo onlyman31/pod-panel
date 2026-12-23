@@ -768,3 +768,62 @@ export async function setMockOverride(id: string, ov: Record<string, { place: st
   const { error } = await supabase.from("designs").update({ prep_report: pr }).eq("id", id);
   return { ok: !error };
 }
+
+/** Ayarlar merkezi: sadece verilen bölüm(ler) güncellenir, diğerleri olduğu gibi kalır */
+export async function saveAppSettings(patch: Partial<import("@/lib/app-settings").AppSettings>): Promise<{ ok: boolean; error?: string }> {
+  const { supabase, user } = await requireUser();
+  const { normalizeSettings } = await import("@/lib/app-settings");
+  const { data: row } = await supabase.from("app_settings").select("data").eq("owner_id", user.id).maybeSingle();
+  const cur = normalizeSettings(row?.data);
+  const next = normalizeSettings({ ...cur, ...patch });
+  // e-posta ve klasör adlarını temizle
+  next.profiles = next.profiles
+    .map((p) => ({ id: p.id, label: String(p.label ?? "").trim().slice(0, 60), dir: String(p.dir ?? "").trim().slice(0, 80), email: String(p.email ?? "").trim().toLowerCase().slice(0, 120) }))
+    .filter((p) => p.dir || p.email || p.label);
+  next.mails = [...new Map(next.mails.map((m) => [m.email.trim().toLowerCase(), { email: m.email.trim().toLowerCase(), note: String(m.note ?? "").slice(0, 80) }])).values()].filter((m) => /.+@.+\..+/.test(m.email));
+  const { error } = await supabase.from("app_settings").upsert({ owner_id: user.id, data: next, updated_at: new Date().toISOString() });
+  revalidatePath("/ayarlar");
+  return error ? { ok: false, error: "Kaydedilemedi." } : { ok: true };
+}
+
+/** Telegram botu: anahtar şifreli kasaya, sohbet numarası açık */
+export async function saveTelegram(_: unknown, form: FormData): Promise<{ ok: boolean; message: string }> {
+  const { supabase } = await requireUser();
+  const token = String(form.get("token") ?? "").trim();
+  const chat = String(form.get("chat") ?? "").trim();
+  if (token && !/^\d{5,}:[A-Za-z0-9_-]{20,}$/.test(token)) return { ok: false, message: "Bot anahtarı biçimi yanlış (ör. 123456789:AA...)." };
+  if (chat && !/^-?\d{3,}$/.test(chat)) return { ok: false, message: "Sohbet numarası sadece rakam olmalı (grup için başında - olabilir)." };
+  const { error } = await supabase.rpc("telegram_save", { p_token: token, p_chat: chat });
+  revalidatePath("/ayarlar");
+  return error ? { ok: false, message: error.message.includes("Önce") ? "Önce bot anahtarını gir." : "Kaydedilemedi." } : { ok: true, message: "Kaydedildi." };
+}
+
+export async function deleteTelegram() {
+  const { supabase } = await requireUser();
+  await supabase.rpc("telegram_delete");
+  revalidatePath("/ayarlar");
+}
+
+/** Bağlantı testi: bot anahtarı geçerli mi, sohbet numarasına mesaj gidiyor mu */
+export async function testTelegram(): Promise<{ ok: boolean; message: string }> {
+  const { supabase } = await requireUser();
+  const [{ data: token }, { data: conn }] = await Promise.all([
+    supabase.rpc("telegram_get_token"),
+    supabase.from("telegram_connections").select("chat_id").maybeSingle(),
+  ]);
+  if (!token) return { ok: false, message: "Bot anahtarı kayıtlı değil." };
+  const base = `https://api.telegram.org/bot${token as string}`;
+  const me = (await fetch(`${base}/getMe`, { cache: "no-store", signal: AbortSignal.timeout(10000) }).then((r) => r.json()).catch(() => null)) as { ok?: boolean; result?: { username?: string } } | null;
+  if (!me?.ok) return { ok: false, message: "Telegram bu bot anahtarını kabul etmedi." };
+  if (!conn?.chat_id) return { ok: true, message: `Bot çalışıyor (@${me.result?.username ?? "?"}). Mesaj gelmesi için sohbet numarasını da gir.` };
+  const sent = (await fetch(`${base}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: conn.chat_id, text: "✅ POD Panel bağlantı testi: bot çalışıyor." }),
+    cache: "no-store",
+    signal: AbortSignal.timeout(10000),
+  }).then((r) => r.json()).catch(() => null)) as { ok?: boolean; description?: string } | null;
+  return sent?.ok
+    ? { ok: true, message: `Bot çalışıyor (@${me.result?.username ?? "?"}), test mesajı gönderildi.` }
+    : { ok: false, message: "Bot çalışıyor ama sohbete mesaj gidemedi: önce Telegram'da bota /start yaz, sohbet numarasını kontrol et." };
+}

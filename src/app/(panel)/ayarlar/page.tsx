@@ -1,5 +1,8 @@
 import { createClient, getAuth } from "@/lib/supabase/server";
-import { deleteDriveKey, deleteDriveOAuth, deleteEtsyOAuth, deleteOpenAiKey, deletePodbulCredentials } from "../actions";
+import { deleteDriveKey, deleteDriveOAuth, deleteEtsyOAuth, deleteOpenAiKey, deletePodbulCredentials, deleteTelegram } from "../actions";
+import { BrowserJobsForm, MailsForm, ProfilesForm, ShopMapForm } from "./accounts-form";
+import { TelegramForm } from "./telegram-form";
+import { normalizeSettings } from "@/lib/app-settings";
 import { EtsyForm } from "./etsy-form";
 import { OpenAiForm } from "./openai-form";
 import { DriveOAuthForm } from "./drive-oauth-form";
@@ -14,14 +17,20 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
   const me = await getAuth();
   const uid = me?.id ?? "";
 
-  const [{ data: profile }, { data: conn }, { data: drive }, { data: ai }, { data: dw }, { data: et }] = await Promise.all([
+  const [{ data: profile }, { data: conn }, { data: drive }, { data: ai }, { data: dw }, { data: et }, { data: appRow }, { data: shopRows }, { data: tg }] = await Promise.all([
     supabase.from("profiles").select("company_name").eq("id", uid).maybeSingle(),
     supabase.from("podbul_connections").select("key_hint, updated_at").eq("owner_id", uid).maybeSingle(),
     supabase.from("drive_connections").select("client_email").eq("owner_id", uid).maybeSingle(),
     supabase.from("openai_connections").select("key_hint").eq("owner_id", uid).maybeSingle(),
     supabase.from("drive_oauth").select("client_id, google_email, root_folder_id, connected_at").eq("owner_id", uid).maybeSingle(),
     supabase.from("etsy_oauth").select("keystring, shop_id, shop_name, connected_at").eq("owner_id", uid).maybeSingle(),
+    supabase.from("app_settings").select("data").eq("owner_id", uid).maybeSingle(),
+    supabase.from("shops").select("id, name").order("created_at", { ascending: true }),
+    supabase.from("telegram_connections").select("token_hint, chat_id").eq("owner_id", uid).maybeSingle(),
   ]);
+  const st = normalizeSettings(appRow?.data);
+  const shops = (shopRows ?? []) as { id: string; name: string }[];
+  const mapped = shops.filter((s) => st.shopMap[s.id]?.etsy).length;
   const etsyMsgs: Record<string, [boolean, string]> = {
     bagli: [true, "Etsy bağlandı."],
     reddedildi: [false, "Etsy izin ekranında izin verilmedi."],
@@ -74,6 +83,57 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
           </summary>
           <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
             <CompanyForm defaultName={profile?.company_name ?? ""} />
+          </div>
+        </details>
+        </div>
+        <div className="flex flex-col gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Tarayıcı ve hesaplar</h2>
+        <details id="profiller" className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Chrome profilleri</h2>
+            <span className="flex items-center gap-3">
+              <span className="text-xs text-muted">{st.profiles.length} profil</span>
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
+            <ProfilesForm initial={st.profiles} />
+          </div>
+        </details>
+        <details className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Mağaza eşleme</h2>
+            <span className="flex items-center gap-3">
+              <span className="text-xs text-muted">{mapped}/{shops.length} mağaza eşli</span>
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
+            <ShopMapForm shops={shops} profiles={st.profiles} initial={st.shopMap} />
+          </div>
+        </details>
+        <details className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Takip edilen mailler</h2>
+            <span className="flex items-center gap-3">
+              <span className="text-xs text-muted">{st.mails.length} adres</span>
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
+            <MailsForm initial={st.mails} />
+          </div>
+        </details>
+        <details className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Tarayıcı işleri</h2>
+            <span className="flex items-center gap-3">
+              <span className="text-xs text-muted">{st.browser.delaySec} sn · {String(st.browser.nightHour).padStart(2, "0")}:00</span>
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
+            <BrowserJobsForm initial={st.browser} />
           </div>
         </details>
         </div>
@@ -303,6 +363,36 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
                 <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
                 <form action={deleteDriveOAuth} className="mt-2 flex items-center gap-2">
                   <span className="text-xs text-muted">İzin panelden silinir. Drive&apos;daki dosyalara dokunulmaz.</span>
+                  <button type="submit" className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white">
+                    Evet, kaldır
+                  </button>
+                </form>
+              </details>
+            )}
+          </div>
+        </details>
+        <details id="telegram" className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Telegram botu</h2>
+            <span className="flex items-center gap-3">
+              {tg ? (
+                <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı · ••••{tg.token_hint}</span>
+              ) : (
+                <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
+              )}
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
+            <p className="text-sm leading-relaxed text-muted">
+              İleride onaylar ve bildirimler (sipariş, uyarı, yeni tasarım onayı) Telegram&apos;dan gelecek. Telegram&apos;da <strong className="text-ink">@BotFather</strong>&apos;a /newbot yazıp bot oluştur, verdiği anahtarı buraya yapıştır. Sonra kendi botuna /start yaz; sohbet numaranı <strong className="text-ink">@userinfobot</strong> söyler. Anahtar şifreli kasada durur.
+            </p>
+            <TelegramForm connected={!!tg} chatId={tg?.chat_id ?? ""} />
+            {tg && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
+                <form action={deleteTelegram} className="mt-2 flex items-center gap-2">
+                  <span className="text-xs text-muted">Bot anahtarı panelden silinir. Telegram&apos;daki bota dokunulmaz.</span>
                   <button type="submit" className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white">
                     Evet, kaldır
                   </button>

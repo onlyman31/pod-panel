@@ -29,7 +29,7 @@ if sys.stdout is None or sys.stderr is None:
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mockup  # noqa: E402  (sunucudaki motorun aynısı)
 
-VERSION = "3"
+VERSION = "4"
 PORT = int(os.environ.get("POD_MOTOR_PORT", "8765"))
 ALLOWED = {"https://pod-panel.vercel.app"}
 
@@ -68,6 +68,29 @@ def _cached_fetch(url: str) -> bytes:
 mockup._fetch = _cached_fetch
 
 
+def _chrome_profiles():
+    """Chrome'un kendi listesi (Local State): hangi profil klasörü hangi Gmail'e ait. Sadece okunur, hiçbir şey değiştirilmez."""
+    base = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "Google", "Chrome", "User Data")
+    path = os.path.join(base, "Local State")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            st = json.load(f)
+    except Exception as e:
+        return {"ok": False, "error": "Chrome profil listesi okunamadı: %s" % e.__class__.__name__}
+    cache = ((st.get("profile") or {}).get("info_cache") or {})
+    out = []
+    for d, info in cache.items():
+        out.append({
+            "dir": d,
+            "name": info.get("name") or "",
+            "email": (info.get("user_name") or "").strip().lower(),
+            "person": info.get("gaia_name") or "",
+            "exists": os.path.isdir(os.path.join(base, d)),
+        })
+    out.sort(key=lambda x: (x["dir"] != "Default", x["dir"]))
+    return {"ok": True, "base": base, "profiles": out}
+
+
 class Handler(mockup.handler):
     def _origin_ok(self):
         o = self.headers.get("Origin", "")
@@ -95,7 +118,11 @@ class Handler(mockup.handler):
         return super().do_POST()
 
     def do_GET(self):
-        self._send(200, json.dumps({"ok": True, "engine": "pod-panel-yerel", "version": VERSION}).encode())
+        if self.path.split("?")[0] == "/chrome-profiles":
+            if not self._origin_ok():
+                return self._err(403, "izin yok")
+            return self._send(200, json.dumps(_chrome_profiles()).encode("utf-8"))
+        self._send(200, json.dumps({"ok": True, "engine": "pod-panel-yerel", "version": VERSION, "chrome": True}).encode())
 
     def log_message(self, fmt, *args):
         sys.stdout.write("  %s\n" % (fmt % args))
