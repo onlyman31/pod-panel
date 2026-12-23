@@ -412,7 +412,7 @@ function Card({
   // ana ayar düğmeleri (boyut ve konum): biraz daha büyük, kolay basılsın
   const bigBtn = "h-10 min-w-10 cursor-pointer rounded-lg border border-line-strong bg-white px-2.5 text-base font-semibold hover:border-ink disabled:opacity-40";
   const [areaBusy, setAreaBusy] = useState(false);
-  const controls = (
+  const renderControls = (big: boolean) => (
     <>
       <div className="flex flex-wrap items-center gap-1 text-[11px]">
         {amap.map((_, i) => (
@@ -468,22 +468,22 @@ function Card({
         )}
       </div>
       <div className="flex flex-wrap items-center gap-1 text-[11px]">
-        <span className="w-12 text-muted">Boyut:</span>
-        <button type="button" className={bigBtn} onClick={() => nudge("buyut")} title="Oranı koruyarak büyüt">
+        {big && <span className="w-14 text-muted">Boyut:</span>}
+        <button type="button" className={big ? bigBtn : btn} onClick={() => nudge("buyut")} title="Oranı koruyarak büyüt">
           ＋ Büyüt
         </button>
-        <button type="button" className={bigBtn} onClick={() => nudge("kucult")} title="Oranı koruyarak küçült">
+        <button type="button" className={big ? bigBtn : btn} onClick={() => nudge("kucult")} title="Oranı koruyarak küçült">
           － Küçült
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-1 text-[11px]">
-        <span className="w-12 text-muted">Konum:</span>
-        <button type="button" className={bigBtn} onClick={() => nudge("yukari")} title="Yukarı">↑</button>
-        <button type="button" className={bigBtn} onClick={() => nudge("asagi")} title="Aşağı">↓</button>
-        <button type="button" className={bigBtn} onClick={() => nudge("sola")} title="Sola">←</button>
-        <button type="button" className={bigBtn} onClick={() => nudge("saga")} title="Sağa">→</button>
-        <button type="button" className={bigBtn} onClick={() => nudge("sol_don")} title="Sola döndür (1°)">↺</button>
-        <button type="button" className={bigBtn} onClick={() => nudge("sag_don")} title="Sağa döndür (1°)">↻</button>
+        {big && <span className="w-14 text-muted">Konum:</span>}
+        <button type="button" className={big ? bigBtn : btn} onClick={() => nudge("yukari")} title="Yukarı">↑</button>
+        <button type="button" className={big ? bigBtn : btn} onClick={() => nudge("asagi")} title="Aşağı">↓</button>
+        <button type="button" className={big ? bigBtn : btn} onClick={() => nudge("sola")} title="Sola">←</button>
+        <button type="button" className={big ? bigBtn : btn} onClick={() => nudge("saga")} title="Sağa">→</button>
+        <button type="button" className={big ? bigBtn : btn} onClick={() => nudge("sol_don")} title="Sola döndür (1°)">↺</button>
+        <button type="button" className={big ? bigBtn : btn} onClick={() => nudge("sag_don")} title="Sağa döndür (1°)">↻</button>
       </div>
       {stretchNow && (
         <button
@@ -649,7 +649,7 @@ function Card({
           );
         })}
       </div>
-      {controls}
+      {renderControls(false)}
       {zoom && (src || showQuick) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setZoom(false)}>
           <div className="flex max-h-full flex-col gap-2 overflow-y-auto rounded-xl bg-white p-3" onClick={(e) => e.stopPropagation()}>
@@ -670,7 +670,7 @@ function Card({
                 <img src={src!} alt={it.name} className={"h-full w-full object-contain " + (busy ? "opacity-60" : "")} />
               )}
             </div>
-            <div className="flex flex-col gap-2">{controls}</div>
+            <div className="flex flex-col gap-2">{renderControls(true)}</div>
           </div>
         </div>
       )}
