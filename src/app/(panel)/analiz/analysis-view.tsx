@@ -330,11 +330,11 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                                   )}
                                   <div className="min-w-0">
                                     <div className="max-w-[340px] truncate font-semibold text-ink group-hover:text-accent">{r.title}</div>
-                                    <div className="mt-0.5 font-mono text-[11px] text-muted">{r.sku ?? `#${r.listing_id}`}</div>
+                                    <div className="mt-1"><span className="rounded bg-[#f1ecfd] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#6d4ad8]">{r.sku ?? `#${r.listing_id}`}</span></div>
                                   </div>
                                 </div>
                               </td>
-                              <td className="border-b border-line px-3 text-right tabular-nums text-muted">{r.age} gün</td>
+                              <td className="border-b border-line px-3 text-right"><span className={"inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums " + ageTone(r.age)}>{r.age} gün</span></td>
                               <td className="border-b border-line px-3 text-right tabular-nums"><Num n={v} /></td>
                               <td className="border-b border-line px-3 text-right tabular-nums"><Num n={f} /></td>
                               <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="İstatistik sayfasından gelecek">—</td>
@@ -462,8 +462,8 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Ma
                 <i className="h-1.5 w-1.5 rounded-full bg-current" />
                 {st.label}
               </span>
-              <span className="rounded-full bg-white/80 px-2.5 py-1 font-medium text-muted ring-1 ring-line">{r.age} gündür yayında</span>
-              {r.sku && <span className="rounded-full bg-white/80 px-2.5 py-1 font-mono text-[11px] text-muted ring-1 ring-line">{r.sku}</span>}
+              <span className={"rounded-full px-2.5 py-1 font-semibold " + ageTone(r.age)}>🕒 {r.age} gündür yayında</span>
+              {r.sku && <span className="rounded-full bg-[#f1ecfd] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#6d4ad8]"># {r.sku}</span>}
             </div>
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <Link href={`/analiz/duzelt/${r.listing_id}`} className="inline-flex h-8 items-center gap-1 rounded-lg bg-accent px-3 text-xs font-semibold text-white shadow-sm hover:brightness-105">
@@ -542,7 +542,7 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Ma
                 </div>
               ))}
             </div>
-            <p className="text-xs leading-relaxed text-muted">Düzeltmek için "✏️ Düzelt"e bas: başlık, etiket ve mockup orada değişir; Etsy&apos;de hiçbir şey senin onayın olmadan değişmez.</p>
+            <p className="text-xs leading-relaxed text-muted">Düzeltmek için &quot;✏️ Düzelt&quot;e bas: başlık, etiket ve mockup orada değişir; Etsy&apos;de hiçbir şey senin onayın olmadan değişmez.</p>
           </>
         ) : (
           <>
@@ -596,6 +596,11 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Ma
       </div>
     </div>
   );
+}
+
+/** Yaşa göre renk: yeni yeşil, 1-3 ay mavi, 3-6 ay sarı, 6+ ay turuncu */
+function ageTone(age: number) {
+  return age < 30 ? "bg-[#e6f6ee] text-[#0f7a4a]" : age < 90 ? "bg-[#e8f0fe] text-[#2f6fdb]" : age < 180 ? "bg-[#fff4d6] text-[#a16207]" : "bg-[#ffece3] text-[#c2410c]";
 }
 
 function Num({ n }: { n: number }) {

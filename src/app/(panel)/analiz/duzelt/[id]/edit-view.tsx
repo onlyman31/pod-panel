@@ -198,7 +198,9 @@ export function EditView({ initial }: { initial: EditData }) {
           <h1 className="mt-1 text-2xl font-bold tracking-tight">İlanı düzelt</h1>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
             <span className="rounded-full bg-ok-bg px-2.5 py-0.5 text-xs font-semibold text-ok">{d.state === "active" ? "Yayında" : d.state}</span>
-            {nf.format(d.views)} görüntülenme · {nf.format(d.favorites)} favori · #{d.listingId}
+            <span className="rounded-full bg-[#f1ecfd] px-2.5 py-0.5 text-xs font-semibold text-[#6d4ad8]">👁 {nf.format(d.views)} görüntülenme</span>
+            <span className="rounded-full bg-[#fdeef3] px-2.5 py-0.5 text-xs font-semibold text-[#c2416e]">♥ {nf.format(d.favorites)} favori</span>
+            <span className="rounded-full bg-[#eef1f6] px-2.5 py-0.5 font-mono text-xs font-semibold text-[#4b5563]">#{d.listingId}</span>
             {d.url && (
               <a href={d.url} target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">
                 Etsy&apos;de aç ↗
