@@ -270,6 +270,9 @@ function Card({
   const [ai, setAi] = useState(0);
   // Genişlet kullanılan alan: tasarım alana esnetilerek yerleşir
   const [smap, setSmap] = useState<Record<string, boolean>[]>(() => (it.areas.length ? it.areas : [{ stretch: {} }]).map((a) => ({ ...((a as { stretch?: Record<string, boolean> }).stretch ?? {}) })));
+  // Kayıtlı hal: büyütülmüş pencere "Onayla/Kaydet"e basılmadan kapatılırsa buna dönülür
+  const saved = useRef<{ amap: AreaMap[]; smap: Record<string, boolean>[]; approved: boolean } | null>(null);
+  if (saved.current === null) saved.current = { amap, smap, approved: it.approved };
   const stretchNow = !!smap[ai]?.[place];
   const corners = amap[ai]?.[place] ?? null;
   const setCorners = (n: number[][]) => setAmap((l) => l.map((m, i) => (i === ai ? { ...m, [place]: n } : m)));
@@ -393,7 +396,7 @@ function Card({
     if (op.startsWith("gen_") || op.startsWith("dar_")) setSmap((l) => { const c2 = [...l]; while (c2.length <= ai) c2.push({}); c2[ai] = { ...c2[ai], [place]: true }; return c2; });
     setQuick(true);
     loadOcc(amap.map((m, i) => (i === ai ? n : (m[place] ?? m.buyuk)) as number[][]));
-    if (place === "buyuk" && it.approved) onApproved(it.id, false);
+    if (place === "buyuk" && it.approved) onApproved(it.id, false); // ekranda; kaydedilmez, Kapat'ta geri gelir
   };
   const showQuick = quick && corners && it.thumb && corners && it.thumb && it.size && (ds.light || ds.dark);
   const view = (cls: string) =>
@@ -402,9 +405,20 @@ function Card({
         <Quick it={it} quads={quads} ds={ds} place={place} active={ai} occ={occ} stretch={amap.map((_, i) => !!smap[i]?.[place])} />
       </div>
     ) : null;
+  // Kaydetmeden kapatınca: ekranda yapılan ayarlar silinir, kayıtlı hal ve onay geri gelir
+  const closeZoom = () => {
+    setZoom(false);
+    if (quick && saved.current) {
+      setAmap(saved.current.amap);
+      setSmap(saved.current.smap);
+      setQuick(false);
+      if (saved.current.approved && !it.approved) onApproved(it.id, true);
+      setOcc(null);
+    }
+  };
   useEffect(() => {
     if (!zoom) return;
-    const k = (e: KeyboardEvent) => e.key === "Escape" && setZoom(false);
+    const k = (e: KeyboardEvent) => e.key === "Escape" && closeZoom();
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [zoom]);
@@ -531,10 +545,14 @@ function Card({
           setSaving(true);
           if (place === "buyuk" && it.approved && !quick) {
             const r = await approveTemplate(it.id, false);
-            if (r.ok) onApproved(it.id, false);
+            if (r.ok) {
+              onApproved(it.id, false);
+              if (saved.current) saved.current = { ...saved.current, approved: false };
+            }
           } else {
             const r = corners ? await saveApproveTemplate(it.id, corners, place, ai, stretchNow) : { ok: false };
             if (r.ok) {
+              saved.current = { amap, smap, approved: place === "buyuk" ? true : (saved.current?.approved ?? it.approved) };
               if (place === "buyuk") onApproved(it.id, true);
               else setPlaceOk((m) => ({ ...m, [place]: true }));
               if (quick) {
@@ -651,13 +669,13 @@ function Card({
       </div>
       {renderControls(false)}
       {zoom && (src || showQuick) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={() => setZoom(false)}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4" onClick={closeZoom}>
           <div className="flex max-h-full flex-col gap-2 overflow-y-auto rounded-xl bg-white p-3" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between gap-3 text-sm font-semibold">
               <span>
                 {it.color || it.name} · {KIND[it.kind] ?? it.kind} {(busy || showQuick) && <span className="font-normal text-muted">· {showQuick ? "⚡ ayar görünümü" : "⏳ yenileniyor…"}</span>}
               </span>
-              <button type="button" onClick={() => setZoom(false)} className="cursor-pointer rounded-md border border-line-strong px-2 py-0.5">
+              <button type="button" onClick={closeZoom} className="cursor-pointer rounded-md border border-line-strong px-2 py-0.5">
                 ✕ Kapat
               </button>
             </div>
