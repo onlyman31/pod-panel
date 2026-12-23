@@ -340,6 +340,10 @@ function Card({
   const [saving, setSaving] = useState(false);
   const [sizeBusy, setSizeBusy] = useState(false);
   const [inclApproved, setInclApproved] = useState(false);
+  // minimalist / cep için ayrı onay: o yerleşim bu şablonda kaydedildi mi
+  const [placeOk, setPlaceOk] = useState<Record<string, boolean>>(() => ({ ...(it.approvedPlaces ?? {}) }));
+  const okHere = place === "buyuk" ? it.approved : !!placeOk[place];
+  const placeName = place === "cep" ? "Cep" : "Minimalist";
   // önizleme yüklenirken ayar düğmesine basıldıysa, geç gelen eski önizleme ayar görünümünü kapatmasın
   const nudges = useRef(0);
   // ayar ekranda anında yapılır; kaydetme ve gerçek önizleme "Onayla"da
@@ -528,6 +532,7 @@ function Card({
             const r = corners ? await saveApproveTemplate(it.id, corners, place, ai, stretchNow) : { ok: false };
             if (r.ok) {
               if (place === "buyuk") onApproved(it.id, true);
+              else setPlaceOk((m) => ({ ...m, [place]: true }));
               if (quick) {
                 setBusy(true);
                 setVer((v) => v + 1);
@@ -580,7 +585,7 @@ function Card({
     </>
   );
   return (
-    <div className={"flex flex-col gap-2 rounded-xl border-2 bg-white p-2 " + (it.approved ? "border-[#3fb27f]" : "border-line")}>
+    <div className={"flex flex-col gap-2 rounded-xl border-2 bg-white p-2 " + (okHere ? "border-[#3fb27f]" : "border-line")}>
       <div className="relative aspect-square overflow-hidden rounded-lg bg-[#f2f3f5]">
         {/* önizleme gelene kadar şablon fotoğrafı görünür (boş beyaz kutu yok) */}
         {!src && it.thumb && (
@@ -615,7 +620,11 @@ function Card({
           </span>
         )}
         {showQuick && <span className="absolute bottom-1.5 left-1.5 rounded bg-white/90 px-1.5 py-0.5 text-[10px] font-semibold">⚡ ayar görünümü · Onayla deyince kaydedilir</span>}
-        {it.approved && <span className="absolute right-1.5 top-1.5 rounded bg-[#3fb27f] px-1.5 py-0.5 text-[11px] font-bold text-white">✓ Onaylı</span>}
+        {okHere ? (
+          <span className="absolute right-1.5 top-1.5 rounded bg-[#3fb27f] px-1.5 py-0.5 text-[11px] font-bold text-white">✓ {place === "buyuk" ? "Onaylı" : `${placeName} onaylı`}</span>
+        ) : place !== "buyuk" ? (
+          <span className="absolute right-1.5 top-1.5 rounded bg-[#9aa1ad] px-1.5 py-0.5 text-[11px] font-bold text-white">{placeName} ayarlanmadı</span>
+        ) : null}
       </div>
       <div className="text-xs font-semibold">
         {it.color || it.name} <span className="font-normal text-muted">· {KIND[it.kind] ?? it.kind}</span>
@@ -691,7 +700,7 @@ export function ApproveGrid({ items, designs, single }: { items: ApproveItem[]; 
           ))}
         </div>
         <span className="ml-auto text-sm">
-          <b>{done}</b> / {list.length} onaylı
+          <b>{place === "buyuk" ? done : list.filter((x) => x.approvedPlaces?.[place]).length}</b> / {list.length} {place === "buyuk" ? "onaylı" : place === "cep" ? "cep onaylı" : "minimalist onaylı"}
         </span>
       </div>
       <div className={single ? "grid max-w-[560px] grid-cols-1 gap-3" : "grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3"}>
