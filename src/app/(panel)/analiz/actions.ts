@@ -72,3 +72,21 @@ export async function finishSync(startedAt: string) {
   revalidatePath("/analiz");
   return { ok: true };
 }
+
+/** Köprü eklentisini panele bağlamak için: köprü anahtarı + mağaza no + tarayıcı ayarları (sadece bu hesaba) */
+export async function getKopruPairing(): Promise<{ ok: true; token: string; shopId: number; delaySec: number; nightHour: number } | { ok: false; error: string }> {
+  try {
+    const supabase = await createClient();
+    const { data: token, error } = await supabase.rpc("kopru_token_get");
+    if (error || !token) return { ok: false, error: "Köprü anahtarı alınamadı." };
+    const { etsyCreds } = await import("@/lib/etsy");
+    const c = await etsyCreds();
+    if (!c.shop_id) return { ok: false, error: "Etsy mağazası bulunamadı." };
+    const { data: s } = await supabase.from("app_settings").select("data").maybeSingle();
+    const { normalizeSettings } = await import("@/lib/app-settings");
+    const st = normalizeSettings((s?.data as Record<string, unknown>) ?? {});
+    return { ok: true, token: token as string, shopId: c.shop_id, delaySec: st.browser.delaySec, nightHour: st.browser.nightHour };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Bilinmeyen hata" };
+  }
+}

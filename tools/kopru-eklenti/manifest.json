@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "POD Panel Köprü",
+  "version": "1.0.0",
+  "description": "Etsy İstatistik sayfasındaki ilan rakamlarını insan hızında okuyup POD Panel'e yazar. Etsy'de hiçbir şeyi değiştirmez.",
+  "permissions": [
+    "alarms",
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://www.etsy.com/*",
+    "https://pod-panel.vercel.app/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "externally_connectable": {
+    "matches": [
+      "https://pod-panel.vercel.app/*"
+    ]
+  },
+  "action": {
+    "default_title": "POD Panel Köprü",
+    "default_popup": "popup.html"
+  },
+  "icons": {
+    "128": "icon.png"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAm3jol3nVv8OE6ZDJU4uIY25OE03tWao+gjYjpLctLJ21CgNe/m5StqnfWYlZ5sHuhECOqdmZAXvKJbY4p9OAKfVtL9TNMyvSLbOtupCbxeDvE5/AfHW1vp7FjnVtlR3cNKz++/vjjaoQHKDaS9G1UacGTnhK1RTxvwPNe55NwoWtG6wNloiw4S746ZvNaU8q5SP2/A1s4ePm7l2qrA+NVEuDozgkYZkT3Iy8ieilqq4KExS9CwjTK/OglOsOn7FYzGf3UVzj8pvIuwi+sO2Lcuz/W6mcMA8VrC+mYt6bQmKYScrHhzeVgHr+VEVdMcXT3Dytj7yOBEtv1qVwv4S43wIDAQAB"
+}

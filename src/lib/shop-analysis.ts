@@ -16,7 +16,9 @@ export type ListingRow = {
 };
 
 /** Dönem rakamı eklenmiş satır (dönem verisi yoksa null) */
-export type Row = ListingRow & { age: number; pViews: number | null; pFavs: number | null; score: number; checks: Check[] };
+export type Stat = { visits: number; favorites: number; orders: number; revenue: number };
+/** Dönem rakamı eklenmiş satır (dönem verisi yoksa null). st = Etsy İstatistik (köprü) dönem rakamı, all = tüm zamanlar */
+export type Row = ListingRow & { age: number; pViews: number | null; pFavs: number | null; score: number; checks: Check[]; st: Stat | null; all: Stat | null };
 export type Check = { label: string; ok: boolean; info: string };
 
 const DAY = 86_400_000;
@@ -44,11 +46,18 @@ export function scoreListing(l: Pick<ListingRow, "title" | "tags">): { score: nu
   return { score, checks };
 }
 
+/** Ölü ilan: köprü verisi varsa tüm zamanlarda hiç ziyaret ve favori yok; yoksa API'ye göre */
+export function isDead(r: Row) {
+  if (r.all) return r.all.visits === 0 && r.all.favorites === 0 && r.favorites === 0;
+  return r.views === 0 && r.favorites === 0;
+}
+
 /** İlanın durumu: tabloda renkli etiket */
 export function statusOf(r: Row): { label: string; tone: "warn" | "mid" | "ok" | "gray" } {
   if (r.state === "draft") return { label: "Taslak", tone: "gray" };
   if (r.age < 30) return { label: "Yeni", tone: "gray" };
-  if (r.views === 0 && r.favorites === 0) return { label: "Ölü ilan", tone: "warn" };
+  if (isDead(r)) return { label: "Ölü ilan", tone: "warn" };
+  if (r.all && r.all.orders > 0) return { label: "Satış yapıyor", tone: "ok" };
   if (r.favorites === 0) return { label: "Görünüyor, ilgi yok", tone: "mid" };
   if (r.score < 50) return { label: "Zayıf SEO", tone: "mid" };
   return { label: "Normal", tone: "ok" };
@@ -58,8 +67,8 @@ export function statusOf(r: Row): { label: string; tone: "warn" | "mid" | "ok" |
 export function diagnose(r: Row, swaps: SwapForListing[]): { why: string[]; fix: string[] } {
   const why: string[] = [];
   const fix: string[] = [];
-  if (r.state === "active" && r.age >= 30 && r.views === 0 && r.favorites === 0) {
-    why.push(`${r.age} gündür yayında ama aramada hiç görüntülenmemiş → Etsy bu ilanı hiçbir aramada göstermiyor.`);
+  if (r.state === "active" && r.age >= 30 && isDead(r)) {
+    why.push(r.all ? `${r.age} gündür yayında ama Etsy İstatistik'e göre hiç ziyaret ve favori almamış.` : `${r.age} gündür yayında ama aramada hiç görüntülenmemiş → Etsy bu ilanı hiçbir aramada göstermiyor.`);
     fix.push("Başlığı ve etiketleri gerçekten aranan kelimelerle yenile (eRank ile doğrulanarak).");
   } else if (r.views > 0 && r.favorites === 0 && r.age >= 30) {
     why.push(`${r.views} kez görüntülenmiş ama hiç favori almamış → görünüyor, ilgi çekmiyor.`);

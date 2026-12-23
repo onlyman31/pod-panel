@@ -1,10 +1,11 @@
 import { createClient } from "@/lib/supabase/server";
-import type { ListingRow } from "@/lib/shop-analysis";
+import type { ListingRow, Stat } from "@/lib/shop-analysis";
 import { AnalysisView } from "./analysis-view";
 
 export const dynamic = "force-dynamic";
 
-const PERIODS: Record<string, number> = { "7": 7, "30": 30, "90": 90 };
+const PERIODS: Record<string, number> = { "7": 7, "30": 30 };
+const STAT_RANGE: Record<string, string> = { "7": "last_7", "30": "last_30", tum: "all_time" };
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
@@ -21,7 +22,7 @@ async function fetchAll<T>(q: (from: number, to: number) => PromiseLike<{ data: 
 
 export default async function AnalysisPage({ searchParams }: { searchParams: Promise<{ donem?: string }> }) {
   const sp = await searchParams;
-  const period = sp.donem && PERIODS[sp.donem] ? sp.donem : "tum";
+  const period = sp.donem && (PERIODS[sp.donem] || sp.donem === "dun") ? sp.donem : "tum";
   const supabase = await createClient();
 
   const rows = await fetchAll<ListingRow & { synced_at: string }>((a, b) =>
@@ -39,7 +40,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   let baseDay: string | null = null;
   const { data: firstSnap } = await supabase.from("listing_snapshots").select("day").order("day", { ascending: true }).limit(1).maybeSingle();
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
-  if (period !== "tum" && firstSnap?.day && firstSnap.day < today) {
+  if (PERIODS[period] && firstSnap?.day && firstSnap.day < today) {
     const cutoff = daysAgo(PERIODS[period]);
     const { data: d } = await supabase.from("listing_snapshots").select("day").gte("day", cutoff).order("day", { ascending: true }).limit(1).maybeSingle();
     if (d?.day && d.day < today) {
@@ -51,5 +52,47 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
     }
   }
 
-  return <AnalysisView rows={rows} lastSync={lastSync} period={period} base={base} baseDay={baseDay} firstSnap={(firstSnap?.day as string) ?? null} />;
+  // Köprü (Etsy İstatistik): dönem + tüm zamanlar
+  type SRow = { listing_id: number; range: string; visits: number; favorites: number; orders: number; revenue: number };
+  const ranges = [...new Set([STAT_RANGE[period] ?? "all_time", "all_time"])];
+  const srows = period === "dun" ? [] : await fetchAll<SRow>((a, b) => supabase.from("listing_stats").select("listing_id, range, visits, favorites, orders, revenue").in("range", ranges).order("listing_id").range(a, b));
+  const pick = (r: SRow): Stat => ({ visits: r.visits, favorites: r.favorites, orders: r.orders, revenue: Number(r.revenue) });
+  const stats: Record<number, Stat> = {};
+  const all: Record<number, Stat> = {};
+  for (const r of srows) {
+    if (r.range === "all_time") all[r.listing_id] = pick(r);
+    if (r.range === (STAT_RANGE[period] ?? "all_time")) stats[r.listing_id] = pick(r);
+  }
+  let statDay: string | null = null;
+  if (period === "dun") {
+    const { data: last } = await supabase.from("listing_daily").select("day").order("day", { ascending: false }).limit(1).maybeSingle();
+    statDay = (last?.day as string) ?? null;
+    if (statDay) {
+      const d = await fetchAll<{ listing_id: number; visits: number; favorites: number; orders: number; revenue: number }>((a, b) =>
+        supabase.from("listing_daily").select("listing_id, visits, favorites, orders, revenue").eq("day", statDay!).order("listing_id").range(a, b),
+      );
+      for (const r of d) stats[r.listing_id] = { visits: r.visits, favorites: r.favorites, orders: r.orders, revenue: Number(r.revenue) };
+    }
+    const allRows = await fetchAll<SRow>((a, b) => supabase.from("listing_stats").select("listing_id, range, visits, favorites, orders, revenue").eq("range", "all_time").order("listing_id").range(a, b));
+    for (const r of allRows) all[r.listing_id] = pick(r);
+  }
+  const { data: carts } = await supabase.from("shop_carts").select("period, carts, listings, revenue");
+  const { data: lastRun } = await supabase.from("kopru_runs").select("created_at").order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const hasStats = Object.keys(all).length > 0;
+
+  return (
+    <AnalysisView
+      rows={rows}
+      lastSync={lastSync}
+      period={period}
+      base={base}
+      baseDay={baseDay}
+      firstSnap={(firstSnap?.day as string) ?? null}
+      stats={hasStats || period === "dun" ? stats : null}
+      all={hasStats ? all : null}
+      statDay={statDay}
+      carts={(carts ?? []) as { period: string; carts: number; listings: number; revenue: number }[]}
+      lastKopru={(lastRun?.created_at as string) ?? null}
+    />
+  );
 }

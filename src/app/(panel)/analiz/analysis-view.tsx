@@ -3,15 +3,29 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
-import { ageDays, diagnose, scoreListing, statusOf, swapSuggestions, tagPool, toCsv, type ListingRow, type Row, type TagStat } from "@/lib/shop-analysis";
+import { ageDays, diagnose, isDead, scoreListing, statusOf, swapSuggestions, tagPool, toCsv, type ListingRow, type Row, type Stat, type TagStat } from "@/lib/shop-analysis";
+import { KopruCard } from "./kopru-card";
 import { finishSync, syncListingsPage } from "./actions";
 
-type Props = { rows: ListingRow[]; lastSync: string; period: string; base: Record<number, { v: number; f: number }> | null; baseDay: string | null; firstSnap: string | null };
+type Cart = { period: string; carts: number; listings: number; revenue: number };
+type Props = {
+  rows: ListingRow[];
+  lastSync: string;
+  period: string;
+  base: Record<number, { v: number; f: number }> | null;
+  baseDay: string | null;
+  firstSnap: string | null;
+  stats: Record<number, Stat> | null;
+  all: Record<number, Stat> | null;
+  statDay: string | null;
+  carts: Cart[];
+  lastKopru: string | null;
+};
 
 const QUICK: { id: string; emoji: string; label: string; test: (r: Row) => boolean; soon?: boolean }[] = [
   { id: "tum", emoji: "📋", label: "Tüm ilanlar", test: () => true },
-  { id: "satis", emoji: "💰", label: "Satış alanlar", test: () => false, soon: true },
-  { id: "olu", emoji: "😴", label: "30+ gün, hiç görüntülenme ve favori yok", test: (r: Row) => r.state === "active" && r.age >= 30 && r.views === 0 && r.favorites === 0 },
+  { id: "satis", emoji: "💰", label: "Satış alanlar", test: (r: Row) => (r.all?.orders ?? 0) > 0 },
+  { id: "olu", emoji: "😴", label: "30+ gün, hiç ziyaret ve favori yok", test: (r: Row) => r.state === "active" && r.age >= 30 && isDead(r) },
   { id: "fav", emoji: "💔", label: "30+ gün, hiç favori yok", test: (r: Row) => r.state === "active" && r.age >= 30 && r.favorites === 0 },
   { id: "seo", emoji: "📝", label: "Zayıf başlık / etiket", test: (r: Row) => r.state === "active" && r.score < 50 },
   { id: "taslak", emoji: "🗂", label: "Taslaklar", test: (r: Row) => r.state === "draft" },
@@ -43,7 +57,7 @@ function downloadCsv(name: string, csv: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap }: Props) {
+export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap, stats, all, statDay, carts, lastKopru }: Props) {
   const router = useRouter();
   const [tab, setTab] = useState<"ilan" | "kelime" | "reklam">("ilan");
   const [quick, setQuick] = useState<string | null>("tum");
@@ -67,13 +81,15 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
           ...l,
           tags: l.tags ?? [],
           age: ageDays(l.etsy_created_at),
+          st: stats ? (stats[l.listing_id] ?? { visits: 0, favorites: 0, orders: 0, revenue: 0 }) : null,
+          all: all ? (all[l.listing_id] ?? { visits: 0, favorites: 0, orders: 0, revenue: 0 }) : null,
           pViews: base ? Math.max(0, l.views - (b?.v ?? 0)) : null,
           pFavs: base ? Math.max(0, l.favorites - (b?.f ?? 0)) : null,
           score,
           checks,
         };
       }),
-    [raw, base],
+    [raw, base, stats, all],
   );
   const pool = useMemo(() => tagPool(rows), [rows]);
   const swaps = useMemo(() => swapSuggestions(rows, pool), [rows, pool]);
@@ -82,9 +98,13 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
   const active = rows.filter((r) => r.state === "active");
   const drafts = rows.length - active.length;
   const sumViews = active.reduce((s, r) => s + (r.pViews ?? r.views), 0);
-  const sumFavs = active.reduce((s, r) => s + (r.pFavs ?? r.favorites), 0);
+  const sumFavs = active.reduce((s, r) => s + (r.st ? r.st.favorites : (r.pFavs ?? r.favorites)), 0);
+  const sumVisits = stats ? rows.reduce((s, r) => s + (r.st?.visits ?? 0), 0) : null;
+  const sumOrders = stats ? rows.reduce((s, r) => s + (r.st?.orders ?? 0), 0) : null;
+  const sumRevenue = stats ? rows.reduce((s, r) => s + (r.st?.revenue ?? 0), 0) : null;
+  const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
   const avgScore = active.length ? Math.round(active.reduce((s, r) => s + r.score, 0) / active.length) : 0;
-  const periodLabel = period === "tum" ? "tüm zamanlar" : base ? `son ${period} gün` : "tüm zamanlar";
+  const periodLabel = period === "dun" ? "dün" : period === "tum" ? "tüm zamanlar" : base || stats ? `son ${period} gün` : "tüm zamanlar";
 
   const filtered = useMemo(() => {
     const f = QUICK.find((x) => x.id === quick);
@@ -136,8 +156,8 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
     downloadCsv(
       `magaza-analizi-${new Date().toISOString().slice(0, 10)}.csv`,
       toCsv(
-        ["Listing ID", "Durum", "Başlık", "SKU", "Yaş (gün)", "Görüntülenme", "Favori", `Görüntülenme (${periodLabel})`, `Favori (${periodLabel})`, "SEO puanı", "Etiket sayısı", "Etiketler", "Link"],
-        filtered.map((r) => [r.listing_id, statusOf(r).label, r.title, r.sku, r.age, r.views, r.favorites, r.pViews, r.pFavs, r.score, r.tags.length, r.tags.join(", "), r.url]),
+        ["Listing ID", "Durum", "Başlık", "SKU", "Yaş (gün)", "Görüntülenme (API)", "Favori (API)", `Ziyaret (${periodLabel})`, `Favori (${periodLabel})`, `Sipariş (${periodLabel})`, `Gelir $ (${periodLabel})`, "Sipariş (tüm zamanlar)", "SEO puanı", "Etiket sayısı", "Etiketler", "Link"],
+        filtered.map((r) => [r.listing_id, statusOf(r).label, r.title, r.sku, r.age, r.views, r.favorites, r.st?.visits ?? null, r.st?.favorites ?? null, r.st?.orders ?? null, r.st?.revenue ?? null, r.all?.orders ?? null, r.score, r.tags.length, r.tags.join(", "), r.url]),
       ),
     );
   };
@@ -178,9 +198,9 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex rounded-xl bg-[#e9ebf0] p-1">
             {[
+              ["dun", "Dün"],
               ["7", "7 gün"],
               ["30", "30 gün"],
-              ["90", "90 gün"],
               ["tum", "Tümü"],
             ].map(([id, label]) => (
               <Link key={id} href={id === "tum" ? "/analiz" : `/analiz?donem=${id}`} className={"rounded-lg px-3 py-1.5 text-[13px] font-semibold " + (period === id ? "bg-white text-ink shadow-sm" : "text-muted hover:text-ink")}>
@@ -198,11 +218,12 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
       </div>
 
       {sync?.msg && <div className={"rounded-xl px-4 py-2.5 text-sm font-medium " + (sync.err ? "bg-warn-bg text-warn" : "bg-ok-bg text-ok")}>{sync.msg}</div>}
-      {period !== "tum" && !base && rows.length > 0 && (
+      {(period === "7" || period === "30") && !base && !stats && rows.length > 0 && (
         <div className="rounded-xl bg-[#fff6dc] px-4 py-2.5 text-sm text-[#92650a]">
           Dönem rakamları için günlük kayıt gerekiyor. Kayıt {firstSnap ? `${new Date(firstSnap).toLocaleDateString("tr-TR")} tarihinde` : "ilk çekimde"} başladı; yarından itibaren dönem farkları görünür. Şimdilik tüm zamanlar gösteriliyor.
         </div>
       )}
+      {period === "dun" && <p className="-mt-2 text-xs text-muted">{statDay ? `"Dün" rakamları ${new Date(statDay).toLocaleDateString("tr-TR", { dateStyle: "long" })} günü içindir.` : "Dün için henüz günlük kayıt yok; köprü ilk gece çekiminden sonra dolar."}</p>}
       {base && baseDay && period !== "tum" && <p className="-mt-2 text-xs text-muted">Dönem rakamları {new Date(baseDay).toLocaleDateString("tr-TR")} kaydından bugüne kadarki farktır.</p>}
 
       {!rows.length ? (
@@ -216,6 +237,9 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
         </div>
       ) : (
         <>
+          <KopruCard lastPanelRun={lastKopru} />
+          <CartCard carts={carts} />
+
           {/* Sekmeler */}
           <div className="flex gap-1 border-b border-line-strong">
             {(
@@ -238,8 +262,16 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
             <Kpi icon="👁" color="#7c4ddb" label={`Görüntülenme · ${periodLabel}`} value={nf.format(sumViews)} sub={`ilan başı ${active.length ? (sumViews / active.length).toFixed(1) : 0}`} />
             <Kpi icon="♥" color="#d6336c" label={`Favori · ${periodLabel}`} value={nf.format(sumFavs)} sub={`ilan başı ${active.length ? (sumFavs / active.length).toFixed(2) : 0}`} />
             <Kpi icon="✦" color={avgScore >= 70 ? "#0f9d58" : "#d97706"} label="Ortalama SEO puanı" value={String(avgScore)} sub={`${counts.seo} ilan 50'nin altında`} warn={avgScore < 50} />
-            <Kpi icon="📦" color="#0d9488" label={`Sipariş · ${periodLabel}`} value="—" sub="İstatistik sayfasından gelecek" pending />
-            <Kpi icon="$" color="#16a34a" label={`Gelir · ${periodLabel}`} value="—" sub="İstatistik sayfasından gelecek" pending />
+            {sumOrders != null ? (
+              <Kpi icon="📦" color="#0d9488" label={`Sipariş · ${periodLabel}`} value={nf.format(sumOrders)} sub={`${nf.format(sumVisits ?? 0)} ziyaret · dönüşüm %${sumVisits ? ((sumOrders / sumVisits) * 100).toFixed(1) : "0"}`} />
+            ) : (
+              <Kpi icon="📦" color="#0d9488" label={`Sipariş · ${periodLabel}`} value="—" sub="Köprü çekince gelir" pending />
+            )}
+            {sumRevenue != null ? (
+              <Kpi icon="$" color="#16a34a" label={`Gelir · ${periodLabel}`} value={usd.format(sumRevenue)} sub={sumOrders ? `sipariş başı ${usd.format(sumRevenue / sumOrders)}` : "—"} />
+            ) : (
+              <Kpi icon="$" color="#16a34a" label={`Gelir · ${periodLabel}`} value="—" sub="Köprü çekince gelir" pending />
+            )}
           </div>
 
           {tab === "ilan" && (
@@ -247,7 +279,8 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
               <div className="flex flex-col gap-2">
                 <div className="text-[11px] font-bold uppercase tracking-wide text-muted">Hazır filtreler · tıkla, liste süzülsün</div>
                 <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
-                  {QUICK.map((f) => {
+                  {QUICK.map((q0) => {
+                    const f = { ...q0, soon: q0.id === "satis" && !all };
                     const on = quick === f.id;
                     const c = FCOL[f.id];
                     return (
@@ -317,7 +350,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                           const st = statusOf(r);
                           const on = sel === r.listing_id;
                           const v = r.pViews ?? r.views;
-                          const f = r.pFavs ?? r.favorites;
+                          const f = r.st ? r.st.favorites : (r.pFavs ?? r.favorites);
                           return (
                             <tr key={r.listing_id} onClick={() => { setSel(r.listing_id); setDrawerTab("neden"); }} className={"group cursor-pointer transition-colors " + (on ? "bg-[#edf3fe]" : "hover:bg-[#f6f9ff]")}>
                               <td className={"border-b border-line px-4 py-3 " + (on ? "shadow-[inset_4px_0_0_#2f6fdb]" : "")}>
@@ -337,9 +370,19 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                               <td className="border-b border-line px-3 text-right"><span className={"inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums " + ageTone(r.age)}>{r.age} gün</span></td>
                               <td className="border-b border-line px-3 text-right tabular-nums"><Num n={v} /></td>
                               <td className="border-b border-line px-3 text-right tabular-nums"><Num n={f} /></td>
-                              <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="İstatistik sayfasından gelecek">—</td>
-                              <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="İstatistik sayfasından gelecek">—</td>
-                              <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="İstatistik sayfasından gelecek">—</td>
+                              {r.st ? (
+                                <>
+                                  <td className="border-b border-line px-3 text-right tabular-nums"><Num n={r.st.visits} /></td>
+                                  <td className="border-b border-line px-3 text-right tabular-nums">{r.st.orders ? <span className="inline-flex h-6 min-w-7 items-center justify-center rounded-md bg-ok-bg px-1.5 text-xs font-bold text-ok">{r.st.orders}</span> : <span className="text-muted">0</span>}</td>
+                                  <td className="border-b border-line px-3 text-right tabular-nums font-semibold">{r.st.revenue ? usd.format(r.st.revenue) : <span className="font-normal text-muted">—</span>}</td>
+                                </>
+                              ) : (
+                                <>
+                                  <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="Köprü çekince gelir">—</td>
+                                  <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="Köprü çekince gelir">—</td>
+                                  <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="Köprü çekince gelir">—</td>
+                                </>
+                              )}
                               <td className="border-b border-line px-3 text-right">
                                 <Ring score={r.score} />
                               </td>
@@ -412,7 +455,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
           )}
 
           <p className="text-xs leading-relaxed text-muted">
-            Şimdilik Etsy API&apos;sinden gelen görüntülenme ve favoriler kullanılıyor. Ziyaret, sipariş, gelir ve müşterilerin hangi aramayla geldiği Etsy İstatistik sayfasından tarayıcıyla çekilecek; o gelince kelime havuzu da arama verisiyle kesinleşir.
+            Görüntülenme Etsy API&apos;sinden; ziyaret, favori, sipariş ve gelir Etsy İstatistik sayfasından (köprü, arama yapılmadan sadece okunur) gelir. Kelime havuzu şimdilik ziyaret ve favoriye göre hesaplanıyor.
           </p>
         </>
       )}
@@ -492,9 +535,19 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Ma
       </div>
       <div className="flex flex-col gap-3 p-4">
         <div className="grid grid-cols-3 gap-2 text-center">
-          <PendingMini label="ziyaret" />
-          <PendingMini label="sipariş" />
-          <PendingMini label="gelir" />
+          {r.st ? (
+            <>
+              <StatMini label="ziyaret" v={nf.format(r.st.visits)} color="#2f6fdb" bg="#edf3fe" />
+              <StatMini label="sipariş" v={nf.format(r.st.orders)} color="#0f7a4a" bg="#e6f6ee" />
+              <StatMini label="gelir" v={r.st.revenue ? `$${Math.round(r.st.revenue)}` : "$0"} color="#0d9488" bg="#e6f7f5" />
+            </>
+          ) : (
+            <>
+              <PendingMini label="ziyaret" />
+              <PendingMini label="sipariş" />
+              <PendingMini label="gelir" />
+            </>
+          )}
           <Mini label="görüntülenme" v={r.views} p={r.pViews} periodLabel={periodLabel} />
           <Mini label="favori" v={r.favorites} p={r.pFavs} periodLabel={periodLabel} />
           <div className={"rounded-xl px-1 py-2.5 " + (r.score >= 70 ? "bg-ok-bg" : r.score >= 50 ? "bg-[#fff6dc]" : "bg-warn-bg")}>
@@ -631,6 +684,15 @@ function PendingMini({ label }: { label: string }) {
   );
 }
 
+function StatMini({ label, v, color, bg }: { label: string; v: string; color: string; bg: string }) {
+  return (
+    <div className="rounded-xl px-1 py-2.5" style={{ background: bg }}>
+      <b className="block text-lg" style={{ color }}>{v}</b>
+      <span className="text-[11px] text-muted">{label}</span>
+    </div>
+  );
+}
+
 function Mini({ label, v, p, periodLabel }: { label: string; v: number; p: number | null; periodLabel: string }) {
   return (
     <div className={"rounded-xl px-1 py-2.5 " + (label === "favori" ? "bg-[#fdeef3]" : "bg-[#f1ecfd]")}>
@@ -722,6 +784,42 @@ function PoolView({ pool, groups, showListings }: { pool: Map<string, TagStat>; 
         ))}
         {!groups.length && <p className="px-4 py-8 text-center text-sm text-muted">Şimdilik öneri yok.</p>}
         <p className="border-t border-line px-4 py-2.5 text-xs text-muted">Her öneri eRank ile kontrol edilir; Etsy&apos;de değişiklik sadece senin onayınla yapılır.</p>
+      </div>
+    </div>
+  );
+}
+
+/** Sepette bırakılanlar: dün, 7, 10, 20, 30 gün (10 ve 20 gün günlük kayıtlardan toplanır) */
+function CartCard({ carts }: { carts: Cart[] }) {
+  if (!carts.length) return null;
+  const days = carts
+    .filter((c) => c.period.startsWith("gun:"))
+    .map((c) => ({ ...c, day: c.period.slice(4) }))
+    .sort((a, b) => (a.day < b.day ? 1 : -1));
+  const byP = Object.fromEntries(carts.map((c) => [c.period, c]));
+  const sumDays = (n: number) => (days.length >= n ? days.slice(0, n).reduce((s, d) => s + d.carts, 0) : null);
+  const items: { label: string; v: number | null; note?: string }[] = [
+    { label: "Dün", v: days[0]?.carts ?? null, note: days[0] ? new Date(days[0].day).toLocaleDateString("tr-TR", { day: "numeric", month: "short" }) : undefined },
+    { label: "Son 7 gün", v: byP.last_7?.carts ?? null },
+    { label: "Son 10 gün", v: sumDays(10), note: days.length < 10 ? `${days.length}/10 gün birikti` : undefined },
+    { label: "Son 20 gün", v: sumDays(20), note: days.length < 20 ? `${days.length}/20 gün birikti` : undefined },
+    { label: "Son 30 gün", v: byP.last_30?.carts ?? null, note: byP.last_30 ? `${byP.last_30.listings} ilan · $${Math.round(Number(byP.last_30.revenue))} potansiyel` : undefined },
+  ];
+  return (
+    <div className="rounded-2xl border border-[#f6d9b8] bg-gradient-to-r from-[#fff4ea] to-white px-4 py-3.5">
+      <div className="mb-2.5 flex items-center gap-2">
+        <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#ea7a2a] text-base text-white shadow-sm">🛒</span>
+        <span className="text-sm font-bold">Sepette bırakılanlar</span>
+        <span className="text-xs text-muted">· sepete eklenip henüz alınmayan</span>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {items.map((i) => (
+          <div key={i.label} className="rounded-xl bg-white px-3 py-2.5 ring-1 ring-[#f6d9b8]">
+            <div className="text-[11px] font-semibold text-muted">{i.label}</div>
+            <div className={"mt-0.5 text-xl font-bold " + (i.v == null ? "text-[#c4c9d2]" : "text-[#c2560f]")}>{i.v == null ? "—" : nf.format(i.v)}</div>
+            {i.note && <div className="text-[10.5px] text-muted">{i.note}</div>}
+          </div>
+        ))}
       </div>
     </div>
   );

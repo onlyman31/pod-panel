@@ -1,0 +1,176 @@
+// POD Panel Köprü — Etsy İstatistik sayfasını kullanıcının kendi oturumuyla, arka planda ve insan hızında okur.
+// Sadece OKUR: Etsy'de hiçbir şey değiştirmez. Yazdığı tek yer POD Panel'dir.
+const PANEL = "https://pod-panel.vercel.app";
+const RANGES = ["yesterday", "last_7", "last_30", "all_time"];
+const VERSION = chrome.runtime.getManifest().version;
+
+const get = (k) => chrome.storage.local.get(k);
+const set = (o) => chrome.storage.local.set(o);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const jitter = (sec) => (sec + Math.random() * Math.max(2, sec * 0.5)) * 1000;
+
+async function progress(p) {
+  await set({ progress: { ...p, at: Date.now() } });
+}
+
+async function scheduleNight() {
+  const { nightHour = 3 } = await get("nightHour");
+  const now = new Date();
+  const next = new Date(now);
+  next.setHours(nightHour, Math.floor(Math.random() * 40), 0, 0);
+  if (next <= now) next.setDate(next.getDate() + 1);
+  await chrome.alarms.clear("gece");
+  chrome.alarms.create("gece", { when: next.getTime() });
+}
+
+chrome.runtime.onInstalled.addListener(scheduleNight);
+chrome.runtime.onStartup.addListener(scheduleNight);
+chrome.alarms.onAlarm.addListener(async (a) => {
+  if (a.name !== "gece") return;
+  await scheduleNight();
+  const { token } = await get("token");
+  if (token) runJob(RANGES, "gece");
+});
+
+function waitTabLoaded(tabId) {
+  return new Promise((resolve) => {
+    const done = () => {
+      chrome.tabs.onUpdated.removeListener(fn);
+      resolve();
+    };
+    const fn = (id, info) => id === tabId && info.status === "complete" && done();
+    chrome.tabs.onUpdated.addListener(fn);
+    setTimeout(done, 45000);
+  });
+}
+
+// Etsy sekmesinin içinde çalışır (kullanıcının oturumu, aynı site)
+function fetchPage(shopId, range, offset) {
+  const q = new URLSearchParams({
+    date_range: range,
+    channel: "etsy-retail",
+    limit: "100",
+    offset: String(offset),
+    sort_direction: "DESC",
+    sort_by: "visits",
+    selected_listings_filter: "all",
+    currency_filter: "USD",
+    include_header: "false",
+  });
+  return fetch(`/api/v3/ajax/bespoke/shop/${shopId}/shop-analytics-stats/listings?${q}`, {
+    credentials: "include",
+    headers: { "x-requested-with": "XMLHttpRequest", accept: "application/json" },
+  })
+    .then(async (r) => ({ status: r.status, body: r.ok ? await r.json() : null }))
+    .catch((e) => ({ status: 0, error: String(e) }));
+}
+
+// Sepette bırakılanlar (dükkan geneli)
+function fetchCarts(shopId, range) {
+  const day = 86400;
+  const now = new Date();
+  const t0 = Math.floor(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 1000);
+  const span = { yesterday: [t0 - day, t0], last_7: [t0 - 7 * day, t0 + day], last_30: [t0 - 30 * day, t0 + day] }[range];
+  const q = new URLSearchParams({ start_ts: String(span[0]), end_ts: String(span[1]), date_range: range });
+  q.append("insight_types[]", "abandoned_carts");
+  return fetch(`/api/v3/ajax/shop/${shopId}/customer-insights/stats-summary?${q}`, {
+    credentials: "include",
+    headers: { "x-requested-with": "XMLHttpRequest", accept: "application/json" },
+  })
+    .then(async (r) => ({ status: r.status, body: r.ok ? await r.json() : null }))
+    .catch((e) => ({ status: 0, error: String(e) }));
+}
+
+const num = (s) => Number(String(s ?? "0").replace(/[^0-9.\-]/g, "")) || 0;
+
+async function postPanel(body) {
+  const r = await fetch(`${PANEL}/api/kopru`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || `Panel ${r.status}`);
+  return j;
+}
+
+let running = false;
+async function runJob(ranges, why) {
+  if (running) return;
+  running = true;
+  const { token, shopId, delaySec = 8 } = await get(["token", "shopId", "delaySec"]);
+  let tabId = null;
+  try {
+    if (!token || !shopId) throw new Error("Köprü panelle eşleşmemiş. Panelde Mağaza analizi → Köprü'den eşleştir.");
+    await progress({ state: "running", why, msg: "Etsy açılıyor…", done: 0, total: 0 });
+    // Arka planda, odak çalmadan bir Etsy sekmesi
+    const tab = await chrome.tabs.create({ url: "https://www.etsy.com/your/shops/me/stats", active: false });
+    tabId = tab.id;
+    await waitTabLoaded(tabId);
+    await sleep(jitter(delaySec));
+    const yesterday = new Date(Date.now() - 86400000);
+    const day = new Date(yesterday.getTime() - yesterday.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    let pagesDone = 0;
+    for (const range of ranges) {
+      let offset = 0;
+      let total = 1;
+      let rows = 0;
+      while (offset < total) {
+        const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, func: fetchPage, args: [shopId, range, offset] });
+        if (!result || result.status !== 200 || !result.body) {
+          if (result?.status === 401 || result?.status === 403) throw new Error("Etsy oturumu kapalı ya da izin yok. Bu Chrome'da SahinKayaStudio'ya giriş yap.");
+          throw new Error(`Etsy cevap vermedi (${result?.status ?? "?"}). Sonra tekrar denenecek.`);
+        }
+        const b = result.body;
+        total = Number(b.pagination?.total_count ?? 0);
+        const list = (b.listings ?? []).map((l) => ({ id: l.id, visits: num(l.visits), favorites: num(l.favorites), orders: num(l.orders), revenue: num(l.revenue) }));
+        if (list.length) await postPanel({ token, action: "ingest", range, day: range === "yesterday" ? day : null, rows: list });
+        rows += list.length;
+        offset += 100;
+        pagesDone++;
+        await progress({ state: "running", why, msg: `${range}: ${Math.min(offset, total)}/${total}`, done: pagesDone, range });
+        if (!list.length) break;
+        await sleep(jitter(delaySec)); // insan hızı: her sayfa arasında bekle
+      }
+      await postPanel({ token, action: "done", range, rowsCount: rows });
+    }
+    // sepette bırakılanlar: dün (gün kaydı), son 7 ve 30 gün
+    for (const range of ["yesterday", "last_7", "last_30"]) {
+      const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, func: fetchCarts, args: [shopId, range] });
+      const a = result?.body?.[0]?.abandoned_carts;
+      if (a && !a.unsupported_date_range) {
+        await postPanel({ token, action: "carts", period: range === "yesterday" ? `gun:${day}` : range, carts: num(a.abandoned_cart_count), listings: num(a.listing_count_formatted), revenue: num(a.total_revenue_formatted) });
+      }
+      await progress({ state: "running", why, msg: `sepetler: ${range}` });
+      await sleep(jitter(delaySec));
+    }
+    await set({ lastRun: Date.now(), lastError: null });
+    await progress({ state: "done", why, msg: "Bitti", done: pagesDone });
+  } catch (e) {
+    await set({ lastError: String(e.message || e) });
+    await progress({ state: "error", why, msg: String(e.message || e) });
+  } finally {
+    if (tabId) chrome.tabs.remove(tabId).catch(() => null);
+    running = false;
+  }
+}
+
+// Panelden gelen mesajlar (sadece pod-panel.vercel.app)
+chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
+  if (!sender.origin || !sender.origin.startsWith(PANEL)) return;
+  (async () => {
+    if (msg?.type === "ping") {
+      const s = await get(["token", "lastRun", "lastError", "progress", "delaySec", "nightHour"]);
+      return reply({ ok: true, version: VERSION, paired: !!s.token, lastRun: s.lastRun ?? null, lastError: s.lastError ?? null, progress: s.progress ?? null, running });
+    }
+    if (msg?.type === "pair") {
+      if (!/^[0-9a-f]{48}$/.test(msg.token || "") || !msg.shopId) return reply({ ok: false, error: "Geçersiz eşleşme" });
+      await set({ token: msg.token, shopId: String(msg.shopId), delaySec: Math.min(60, Math.max(5, Number(msg.delaySec) || 8)), nightHour: Math.min(23, Math.max(0, Number(msg.nightHour) || 3)) });
+      await scheduleNight();
+      return reply({ ok: true });
+    }
+    if (msg?.type === "run") {
+      const ranges = Array.isArray(msg.ranges) ? msg.ranges.filter((r) => RANGES.includes(r)) : RANGES;
+      runJob(ranges.length ? ranges : RANGES, "panel");
+      return reply({ ok: true, started: true });
+    }
+    reply({ ok: false, error: "Bilinmeyen istek" });
+  })();
+  return true;
+});
