@@ -17,6 +17,7 @@ const groups: { title: string | null; items: { href: string; label: string }[] }
       { href: "/kuyruk", label: "📥 Kuyrukta bekleyen" },
       { href: "/siparisler", label: "📦 Siparişler" },
       { href: "/magazalar", label: "🏪 Mağazalarım" },
+      { href: "/analiz", label: "📊 Mağaza analizi" },
     ],
   },
   {

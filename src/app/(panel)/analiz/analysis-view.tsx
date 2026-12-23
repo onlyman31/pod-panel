@@ -1,0 +1,633 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useMemo, useState, useTransition } from "react";
+import { ageDays, diagnose, scoreListing, statusOf, swapSuggestions, tagPool, toCsv, type ListingRow, type Row, type TagStat } from "@/lib/shop-analysis";
+import { finishSync, syncListingsPage } from "./actions";
+
+type Props = { rows: ListingRow[]; lastSync: string; period: string; base: Record<number, { v: number; f: number }> | null; baseDay: string | null; firstSnap: string | null };
+
+const QUICK = [
+  { id: "olu", emoji: "😴", label: "30+ gün, hiç görüntülenme yok", test: (r: Row) => r.state === "active" && r.age >= 30 && r.views === 0 },
+  { id: "fav", emoji: "💔", label: "30+ gün, hiç favori yok", test: (r: Row) => r.state === "active" && r.age >= 30 && r.favorites === 0 },
+  { id: "seo", emoji: "📝", label: "Zayıf başlık / etiket", test: (r: Row) => r.state === "active" && r.score < 50 },
+  { id: "taslak", emoji: "🗂", label: "Taslaklar", test: (r: Row) => r.state === "draft" },
+] as const;
+
+type SortKey = "age" | "views" | "favorites" | "score";
+const nf = new Intl.NumberFormat("tr-TR");
+const tone: Record<string, string> = {
+  warn: "bg-warn-bg text-warn",
+  mid: "bg-[#fff6dc] text-[#92650a]",
+  ok: "bg-ok-bg text-ok",
+  gray: "bg-[#eef0f4] text-muted",
+};
+
+function downloadCsv(name: string, csv: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap }: Props) {
+  const router = useRouter();
+  const [tab, setTab] = useState<"ilan" | "kelime" | "reklam">("ilan");
+  const [quick, setQuick] = useState<string | null>("olu");
+  const [q, setQ] = useState("");
+  const [minAge, setMinAge] = useState("");
+  const [maxViews, setMaxViews] = useState("");
+  const [sort, setSort] = useState<{ k: SortKey; dir: 1 | -1 }>({ k: "age", dir: -1 });
+  const [page, setPage] = useState(0);
+  const [sel, setSel] = useState<number | null>(null);
+  const [only, setOnly] = useState<{ label: string; ids: Set<number> } | null>(null);
+  const [drawerTab, setDrawerTab] = useState<"neden" | "etiket">("neden");
+  const [sync, setSync] = useState<{ done: number; total: number; msg?: string; err?: boolean } | null>(null);
+  const [syncing, startSync] = useTransition();
+
+  const rows: Row[] = useMemo(
+    () =>
+      raw.map((l) => {
+        const { score, checks } = scoreListing(l);
+        const b = base?.[l.listing_id];
+        return {
+          ...l,
+          tags: l.tags ?? [],
+          age: ageDays(l.etsy_created_at),
+          pViews: base ? Math.max(0, l.views - (b?.v ?? 0)) : null,
+          pFavs: base ? Math.max(0, l.favorites - (b?.f ?? 0)) : null,
+          score,
+          checks,
+        };
+      }),
+    [raw, base],
+  );
+  const pool = useMemo(() => tagPool(rows), [rows]);
+  const swaps = useMemo(() => swapSuggestions(rows, pool), [rows, pool]);
+
+  const counts = useMemo(() => Object.fromEntries(QUICK.map((f) => [f.id, rows.filter(f.test).length])), [rows]);
+  const active = rows.filter((r) => r.state === "active");
+  const drafts = rows.length - active.length;
+  const sumViews = active.reduce((s, r) => s + (r.pViews ?? r.views), 0);
+  const sumFavs = active.reduce((s, r) => s + (r.pFavs ?? r.favorites), 0);
+  const avgScore = active.length ? Math.round(active.reduce((s, r) => s + r.score, 0) / active.length) : 0;
+  const periodLabel = period === "tum" ? "tüm zamanlar" : base ? `son ${period} gün` : "tüm zamanlar";
+
+  const filtered = useMemo(() => {
+    const f = QUICK.find((x) => x.id === quick);
+    const needle = q.trim().toLowerCase();
+    const ma = Number(minAge) || 0;
+    const mv = maxViews === "" ? null : Number(maxViews);
+    const out = rows.filter(
+      (r) =>
+        (!only || only.ids.has(r.listing_id)) &&
+        (!f || f.test(r)) &&
+        r.age >= ma &&
+        (mv == null || (r.pViews ?? r.views) <= mv) &&
+        (!needle || r.title.toLowerCase().includes(needle) || (r.sku ?? "").toLowerCase().includes(needle) || r.tags.some((t) => t.toLowerCase().includes(needle))),
+    );
+    const val = (r: Row) => (sort.k === "views" ? (r.pViews ?? r.views) : sort.k === "favorites" ? (r.pFavs ?? r.favorites) : sort.k === "score" ? r.score : r.age);
+    return out.sort((a, b) => (val(a) - val(b)) * sort.dir);
+  }, [rows, quick, q, minAge, maxViews, sort, only]);
+
+  const PAGE = 50;
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
+  const shown = filtered.slice(page * PAGE, page * PAGE + PAGE);
+  const cur = sel != null ? rows.find((r) => r.listing_id === sel) ?? null : null;
+
+  const runSync = () =>
+    startSync(async () => {
+      const startedAt = new Date().toISOString();
+      let done = 0;
+      let total = 0;
+      for (const state of ["active", "draft"] as const) {
+        for (let off = 0; off < 20_000; off += 100) {
+          const r = await syncListingsPage(state, off);
+          if (!r.ok) {
+            setSync({ done, total, msg: r.error ?? "Hata", err: true });
+            return;
+          }
+          if (off === 0) total += r.total;
+          done += r.got;
+          setSync({ done, total });
+          if (r.got < 100) break;
+          await new Promise((res) => setTimeout(res, 300));
+        }
+      }
+      await finishSync(startedAt);
+      setSync({ done, total, msg: `${nf.format(done)} ilan çekildi.` });
+      router.refresh();
+    });
+
+  const exportList = () => {
+    downloadCsv(
+      `magaza-analizi-${new Date().toISOString().slice(0, 10)}.csv`,
+      toCsv(
+        ["Listing ID", "Durum", "Başlık", "SKU", "Yaş (gün)", "Görüntülenme", "Favori", `Görüntülenme (${periodLabel})`, `Favori (${periodLabel})`, "SEO puanı", "Etiket sayısı", "Etiketler", "Link"],
+        filtered.map((r) => [r.listing_id, statusOf(r).label, r.title, r.sku, r.age, r.views, r.favorites, r.pViews, r.pFavs, r.score, r.tags.length, r.tags.join(", "), r.url]),
+      ),
+    );
+  };
+  const exportPool = () => {
+    const list = [...pool.values()].sort((a, b) => b.avgViews - a.avgViews);
+    downloadCsv(
+      `kelime-havuzu-${new Date().toISOString().slice(0, 10)}.csv`,
+      toCsv(
+        ["Kelime", "Durum", "Kaç ilanda", "Toplam görüntülenme", "Toplam favori", "İlan başı görüntülenme"],
+        list.map((t) => [t.tag, t.kind === "good" ? "Çalışıyor" : t.kind === "bad" ? "Çalışmıyor" : "Veri az", t.n, t.views, t.favs, Math.round(t.avgViews)]),
+      ),
+    );
+  };
+
+  const sortTh = (k: SortKey, label: string) => (
+    <th className="cursor-pointer select-none whitespace-nowrap px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-muted hover:text-ink" onClick={() => setSort((s) => ({ k, dir: s.k === k ? ((-s.dir) as 1 | -1) : -1 }))}>
+      {label} {sort.k === k && <span className="text-accent">{sort.dir === -1 ? "↓" : "↑"}</span>}
+    </th>
+  );
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Başlık */}
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Mağaza analizi</h1>
+          <p className="mt-1 text-sm text-muted">
+            {lastSync ? (
+              <>
+                <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-ok align-middle" />
+                Son çekim: {new Date(lastSync).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" })} · SahinKayaStudio · Etsy&apos;de hiçbir şey değiştirilmez, sadece okunur
+              </>
+            ) : (
+              "Henüz veri çekilmedi."
+            )}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl bg-[#e9ebf0] p-1">
+            {[
+              ["7", "7 gün"],
+              ["30", "30 gün"],
+              ["90", "90 gün"],
+              ["tum", "Tümü"],
+            ].map(([id, label]) => (
+              <Link key={id} href={id === "tum" ? "/analiz" : `/analiz?donem=${id}`} className={"rounded-lg px-3 py-1.5 text-[13px] font-semibold " + (period === id ? "bg-white text-ink shadow-sm" : "text-muted hover:text-ink")}>
+                {label}
+              </Link>
+            ))}
+          </div>
+          <button type="button" onClick={runSync} disabled={syncing} className="h-10 cursor-pointer whitespace-nowrap rounded-xl bg-accent px-4 text-sm font-semibold text-white hover:brightness-105 disabled:cursor-wait disabled:opacity-70">
+            {syncing ? `Çekiliyor… ${sync ? `${nf.format(sync.done)}/${nf.format(sync.total)}` : ""}` : "⟳ Etsy'den çek"}
+          </button>
+          <button type="button" onClick={tab === "kelime" ? exportPool : exportList} disabled={!rows.length} className="h-10 cursor-pointer whitespace-nowrap rounded-xl border border-line-strong bg-white px-4 text-sm font-semibold hover:border-accent hover:text-accent disabled:opacity-50">
+            ⬇ Excel
+          </button>
+        </div>
+      </div>
+
+      {sync?.msg && <div className={"rounded-xl px-4 py-2.5 text-sm font-medium " + (sync.err ? "bg-warn-bg text-warn" : "bg-ok-bg text-ok")}>{sync.msg}</div>}
+      {period !== "tum" && !base && rows.length > 0 && (
+        <div className="rounded-xl bg-[#fff6dc] px-4 py-2.5 text-sm text-[#92650a]">
+          Dönem rakamları için günlük kayıt gerekiyor. Kayıt {firstSnap ? `${new Date(firstSnap).toLocaleDateString("tr-TR")} tarihinde` : "ilk çekimde"} başladı; yarından itibaren dönem farkları görünür. Şimdilik tüm zamanlar gösteriliyor.
+        </div>
+      )}
+      {base && baseDay && period !== "tum" && <p className="-mt-2 text-xs text-muted">Dönem rakamları {new Date(baseDay).toLocaleDateString("tr-TR")} kaydından bugüne kadarki farktır.</p>}
+
+      {!rows.length ? (
+        <div className="flex flex-col items-center gap-3 rounded-2xl border border-line bg-white px-6 py-16 text-center">
+          <div className="text-4xl">📊</div>
+          <h2 className="text-lg font-bold">Mağazanı ilk kez çek</h2>
+          <p className="max-w-md text-sm text-muted">Bütün aktif ve taslak ilanların Etsy&apos;den okunur (yaklaşık 1 dakika). Etsy&apos;de hiçbir şey değiştirilmez.</p>
+          <button type="button" onClick={runSync} disabled={syncing} className="mt-2 h-11 cursor-pointer rounded-xl bg-accent px-6 text-sm font-semibold text-white disabled:opacity-70">
+            {syncing ? `Çekiliyor… ${sync ? `${nf.format(sync.done)}/${nf.format(sync.total)}` : ""}` : "⟳ Etsy'den çek"}
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* Sekmeler */}
+          <div className="flex gap-1 border-b border-line-strong">
+            {(
+              [
+                ["ilan", "İlanlar", rows.length],
+                ["kelime", "Kelime havuzu", pool.size],
+                ["reklam", "Reklamlar", null],
+              ] as const
+            ).map(([id, label, n]) => (
+              <button key={id} type="button" onClick={() => setTab(id)} className={"-mb-px cursor-pointer border-b-2 px-4 py-2.5 text-sm font-semibold " + (tab === id ? "border-accent text-ink" : "border-transparent text-muted hover:text-ink")}>
+                {label}
+                {n != null && <span className={"ml-2 rounded-full px-2 py-0.5 text-[11px] " + (tab === id ? "bg-[#edf3fe] text-accent" : "bg-[#e9ebf0] text-muted")}>{nf.format(n)}</span>}
+              </button>
+            ))}
+          </div>
+
+          {/* Özet */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Kpi label="Aktif ilan" value={nf.format(active.length)} sub={`+ ${drafts} taslak`} />
+            <Kpi label={`Görüntülenme · ${periodLabel}`} value={nf.format(sumViews)} sub={`ilan başı ${active.length ? (sumViews / active.length).toFixed(1) : 0}`} />
+            <Kpi label={`Favori · ${periodLabel}`} value={nf.format(sumFavs)} sub={`ilan başı ${active.length ? (sumFavs / active.length).toFixed(2) : 0}`} />
+            <Kpi label="Ortalama SEO puanı" value={String(avgScore)} sub={`${counts.seo} ilan 50'nin altında`} warn={avgScore < 50} />
+          </div>
+
+          {tab === "ilan" && (
+            <>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {QUICK.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => {
+                      setQuick(quick === f.id ? null : f.id);
+                      setPage(0);
+                    }}
+                    className={"cursor-pointer rounded-2xl border bg-white p-3.5 text-left transition " + (quick === f.id ? "border-accent bg-[#edf3fe] ring-4 ring-accent/10" : "border-line hover:border-accent")}
+                  >
+                    <div className="text-lg">{f.emoji}</div>
+                    <div className="mt-1 text-[13px] font-semibold leading-snug">{f.label}</div>
+                    <div className="mt-1 text-xl font-bold">
+                      {nf.format(counts[f.id] ?? 0)} <span className="text-xs font-medium text-muted">ilan</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
+                <div className="overflow-hidden rounded-2xl border border-line bg-white">
+                  <div className="flex flex-wrap items-center gap-2 border-b border-line px-3.5 py-3">
+                    <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder="Başlık, etiket ya da SKU ara" className="h-9 w-60 rounded-lg border border-line-strong px-3 text-sm outline-none focus:border-accent" />
+                    <label className="flex items-center gap-1.5 text-[13px] text-muted">
+                      Yaş ≥ <input value={minAge} onChange={(e) => { setMinAge(e.target.value.replace(/\D/g, "")); setPage(0); }} className="h-9 w-16 rounded-lg border border-line-strong px-2 text-sm text-ink outline-none focus:border-accent" placeholder="0" /> gün
+                    </label>
+                    <label className="flex items-center gap-1.5 text-[13px] text-muted">
+                      Görüntülenme ≤ <input value={maxViews} onChange={(e) => { setMaxViews(e.target.value.replace(/\D/g, "")); setPage(0); }} className="h-9 w-16 rounded-lg border border-line-strong px-2 text-sm text-ink outline-none focus:border-accent" placeholder="—" />
+                    </label>
+                    {only && (
+                      <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#edf3fe] px-3 text-[13px] font-semibold text-accent">
+                        {only.label}
+                        <button type="button" className="cursor-pointer" onClick={() => setOnly(null)}>✕</button>
+                      </span>
+                    )}
+                    <span className="ml-auto text-[13px] text-muted">
+                      <b className="text-ink">{nf.format(filtered.length)}</b> ilan
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-separate border-spacing-0 text-sm">
+                      <thead className="bg-[#fafbfc]">
+                        <tr>
+                          <th className="px-3.5 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted">İlan</th>
+                          {sortTh("age", "Yaş")}
+                          {sortTh("views", "Görüntülenme")}
+                          {sortTh("favorites", "Favori")}
+                          {sortTh("score", "SEO")}
+                          <th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted">Durum</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {shown.map((r) => {
+                          const st = statusOf(r);
+                          const on = sel === r.listing_id;
+                          const v = r.pViews ?? r.views;
+                          const f = r.pFavs ?? r.favorites;
+                          return (
+                            <tr key={r.listing_id} onClick={() => { setSel(r.listing_id); setDrawerTab("neden"); }} className={"cursor-pointer " + (on ? "bg-[#edf3fe]" : "hover:bg-[#fafcff]")}>
+                              <td className={"border-b border-line px-3.5 py-2.5 " + (on ? "shadow-[inset_3px_0_0_#2f6fdb]" : "")}>
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                  {r.image_url ? (
+                                    // eslint-disable-next-line @next/next/no-img-element
+                                    <img src={r.image_url} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" loading="lazy" />
+                                  ) : (
+                                    <div className="h-10 w-10 shrink-0 rounded-lg bg-[#eef0f4]" />
+                                  )}
+                                  <div className="min-w-0">
+                                    <div className="max-w-[340px] truncate font-semibold">{r.title}</div>
+                                    <div className="text-xs text-muted">{r.sku ?? `#${r.listing_id}`}</div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="border-b border-line px-3 text-right tabular-nums">{r.age} g</td>
+                              <td className={"border-b border-line px-3 text-right tabular-nums " + (v === 0 ? "font-bold text-warn" : "")}>{nf.format(v)}</td>
+                              <td className={"border-b border-line px-3 text-right tabular-nums " + (f === 0 ? "font-bold text-warn" : "")}>{nf.format(f)}</td>
+                              <td className="border-b border-line px-3 text-right">
+                                <span className={"inline-flex h-6 min-w-9 items-center justify-center rounded-md px-1.5 text-xs font-bold " + (r.score >= 70 ? tone.ok : r.score >= 50 ? tone.mid : tone.warn)}>{r.score}</span>
+                              </td>
+                              <td className="border-b border-line px-3">
+                                <span className={"whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold " + tone[st.tone]}>{st.label}</span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {!shown.length && (
+                          <tr>
+                            <td colSpan={6} className="px-4 py-10 text-center text-sm text-muted">Bu filtreye uyan ilan yok.</td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="flex items-center justify-between px-3.5 py-2.5 text-[13px] text-muted">
+                    <span>
+                      {filtered.length ? page * PAGE + 1 : 0}–{Math.min(filtered.length, (page + 1) * PAGE)} / {nf.format(filtered.length)}
+                    </span>
+                    <span className="flex gap-2">
+                      <button type="button" disabled={page === 0} onClick={() => setPage(page - 1)} className="cursor-pointer rounded-lg border border-line-strong px-3 py-1 disabled:opacity-40">‹ Önceki</button>
+                      <button type="button" disabled={page >= pages - 1} onClick={() => setPage(page + 1)} className="cursor-pointer rounded-lg border border-line-strong px-3 py-1 disabled:opacity-40">Sonraki ›</button>
+                    </span>
+                  </div>
+                </div>
+
+                {/* Sağ panel */}
+                <div className="sticky top-4 max-h-[calc(100vh-32px)] overflow-auto rounded-2xl border border-line bg-white">
+                  {!cur ? (
+                    <div className="px-6 py-16 text-center text-sm text-muted">
+                      <div className="mb-2 text-3xl">👈</div>
+                      Bir ilana tıkla: neden çalışmadığı, düzeltme fikirleri ve etiketleri burada açılır.
+                    </div>
+                  ) : (
+                    <Drawer r={cur} pool={pool} swaps={swaps.byListing.get(cur.listing_id) ?? []} tab={drawerTab} setTab={setDrawerTab} periodLabel={periodLabel} />
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+
+          {tab === "kelime" && (
+            <PoolView
+              pool={pool}
+              groups={swaps.groups}
+              showListings={(label, ids) => {
+                setOnly({ label, ids: new Set(ids) });
+                setQuick(null);
+                setPage(0);
+                setTab("ilan");
+              }}
+            />
+          )}
+
+          {tab === "reklam" && (
+            <div className="rounded-2xl border border-line bg-white px-6 py-14 text-center">
+              <div className="text-3xl">📣</div>
+              <h2 className="mt-2 text-lg font-bold">Reklam kelimeleri</h2>
+              <p className="mx-auto mt-1 max-w-lg text-sm text-muted">
+                Her reklam kelimesinin gösterim, tık, harcama ve satışı Etsy Reklamlar sayfasından tarayıcıyla, arka planda ve insan hızında çekilecek. Bu kısım bir sonraki adım; &quot;kapat&quot; önerileri yine senin onayınla uygulanacak.
+              </p>
+            </div>
+          )}
+
+          <p className="text-xs leading-relaxed text-muted">
+            Şimdilik Etsy API&apos;sinden gelen görüntülenme ve favoriler kullanılıyor. Ziyaret, sipariş, gelir ve müşterilerin hangi aramayla geldiği Etsy İstatistik sayfasından tarayıcıyla çekilecek; o gelince kelime havuzu da arama verisiyle kesinleşir.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Kpi({ label, value, sub, warn }: { label: string; value: string; sub: string; warn?: boolean }) {
+  return (
+    <div className="rounded-2xl border border-line bg-white px-4 py-3.5">
+      <div className="text-xs font-medium text-muted">{label}</div>
+      <div className={"mt-1.5 text-2xl font-bold tracking-tight " + (warn ? "text-warn" : "")}>{value}</div>
+      <div className="mt-0.5 text-xs text-muted">{sub}</div>
+    </div>
+  );
+}
+
+function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Map<string, TagStat>; swaps: { weak: string; strong: string }[]; tab: "neden" | "etiket"; setTab: (t: "neden" | "etiket") => void; periodLabel: string }) {
+  const d = diagnose(r, swaps);
+  const st = statusOf(r);
+  const norm = (s: string) => s.toLowerCase().trim().replace(/\s+/g, " ");
+  return (
+    <div>
+      <div className="flex gap-3 border-b border-line p-4">
+        {r.image_url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={r.image_url} alt="" className="h-14 w-14 shrink-0 rounded-xl object-cover" />
+        ) : (
+          <div className="h-14 w-14 shrink-0 rounded-xl bg-[#eef0f4]" />
+        )}
+        <div className="min-w-0">
+          <div className="text-[14.5px] font-semibold leading-snug">{r.title}</div>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+            <span className={"rounded-full px-2 py-0.5 font-semibold " + tone[st.tone]}>{st.label}</span>
+            {r.age} gündür yayında
+            {r.url && (
+              <a href={r.url} target="_blank" rel="noreferrer" className="font-semibold text-accent hover:underline">
+                Etsy&apos;de aç ↗
+              </a>
+            )}
+          </div>
+        </div>
+      </div>
+      <div className="flex gap-1 border-b border-line px-3 pt-1">
+        {(
+          [
+            ["neden", "Neden & düzeltme"],
+            ["etiket", "Etiketler"],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} type="button" onClick={() => setTab(id)} className={"-mb-px cursor-pointer border-b-2 px-3 py-2 text-[13px] font-semibold " + (tab === id ? "border-accent text-ink" : "border-transparent text-muted")}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-col gap-3 p-4">
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <Mini label="görüntülenme" v={r.views} p={r.pViews} periodLabel={periodLabel} />
+          <Mini label="favori" v={r.favorites} p={r.pFavs} periodLabel={periodLabel} />
+          <div className="rounded-xl bg-[#f7f8fa] px-1 py-2.5">
+            <b className={"block text-lg " + (r.score < 50 ? "text-warn" : "")}>{r.score}</b>
+            <span className="text-[11px] text-muted">SEO puanı</span>
+          </div>
+        </div>
+
+        {tab === "neden" ? (
+          <>
+            {d.why.length > 0 ? (
+              <div className="rounded-xl bg-warn-bg p-3">
+                <div className="mb-1.5 text-[13px] font-bold">🩺 Neden çalışmıyor?</div>
+                <ul className="list-disc space-y-1 pl-4 text-[13px] leading-relaxed text-[#7c2d12]">
+                  {d.why.map((w) => (
+                    <li key={w}>{w}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <div className="rounded-xl bg-ok-bg p-3 text-[13px] font-semibold text-ok">✓ Bu ilanda belirgin bir sorun görünmüyor.</div>
+            )}
+            {d.fix.length > 0 && (
+              <div className="rounded-xl bg-[#f7f8fa] p-3">
+                <div className="mb-1.5 text-[13px] font-bold">💡 Düzeltme fikirleri</div>
+                <ol className="space-y-1.5 text-[13px] leading-relaxed">
+                  {d.fix.map((f, i) => (
+                    <li key={f} className="flex gap-2">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-line-strong bg-white text-[11px] font-bold">{i + 1}</span>
+                      {f}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+            <div>
+              <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-muted">SEO kontrolü</div>
+              {r.checks.map((c) => (
+                <div key={c.label} className="flex items-center justify-between gap-2 border-b border-dashed border-line py-1.5 text-[13px] last:border-0">
+                  <span>{c.label}</span>
+                  <span className={"whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold " + (c.ok ? tone.ok : tone.warn)}>
+                    {c.ok ? "✓ " : ""}
+                    {c.info}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <p className="text-xs leading-relaxed text-muted">Yeni başlık önerisi eRank arama verisiyle hazırlanacak; Etsy&apos;de değişiklik sadece senin onayınla yapılır, satış yapmış ilanlara dokunulmaz.</p>
+          </>
+        ) : (
+          <>
+            <div>
+              <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-muted">Etiketler · kelime havuzuna göre</div>
+              <div className="flex flex-wrap gap-1.5">
+                {r.tags.map((t) => {
+                  const s = pool.get(norm(t));
+                  const k = s?.kind ?? "idle";
+                  return (
+                    <span
+                      key={t}
+                      title={s ? `${s.n} ilanda · ilan başı ${s.avgViews.toFixed(1)} görüntülenme, ${s.favs} favori` : "veri yok"}
+                      className={
+                        "rounded-lg px-2 py-1 text-[12.5px] font-semibold " +
+                        (k === "good" ? "bg-ok-bg text-ok" : k === "bad" ? "border border-[#f3c7b1] bg-white text-warn line-through decoration-warn/40" : "bg-[#f3f4f6] text-muted")
+                      }
+                    >
+                      {t}
+                    </span>
+                  );
+                })}
+                {Array.from({ length: Math.max(0, 13 - r.tags.length) }).map((_, i) => (
+                  <span key={i} className="rounded-lg border border-dashed border-line-strong px-2 py-1 text-[12.5px] text-muted">boş</span>
+                ))}
+              </div>
+              <div className="mt-2 flex gap-3 text-[11px] text-muted">
+                <span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-ok" />çalışıyor</span>
+                <span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-warn" />çalışmıyor</span>
+                <span><i className="mr-1 inline-block h-2 w-2 rounded-sm bg-[#d1d5db]" />veri az</span>
+              </div>
+            </div>
+            <div>
+              <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-muted">Havuzdan değiştirme önerisi</div>
+              {swaps.length ? (
+                swaps.map((s) => (
+                  <div key={s.weak} className="flex flex-wrap items-center gap-2 border-b border-line py-2 text-[13px] last:border-0">
+                    <span className="rounded-lg border border-[#f3c7b1] px-2 py-0.5 font-semibold text-warn line-through decoration-warn/40">{s.weak}</span>
+                    <span className="font-bold text-muted">→</span>
+                    <span className="rounded-lg bg-ok-bg px-2 py-0.5 font-semibold text-ok">{s.strong}</span>
+                    <span className="text-xs text-muted">{pool.get(s.strong)?.n} ilanda çalışıyor</span>
+                  </div>
+                ))
+              ) : (
+                <p className="text-[13px] text-muted">Bu ilan için havuzda uygun öneri yok.</p>
+              )}
+              <p className="mt-2 text-xs text-muted">Uygulamadan önce her öneri eRank ile kontrol edilecek, sen onaylayacaksın.</p>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Mini({ label, v, p, periodLabel }: { label: string; v: number; p: number | null; periodLabel: string }) {
+  return (
+    <div className="rounded-xl bg-[#f7f8fa] px-1 py-2.5">
+      <b className={"block text-lg " + ((p ?? v) === 0 ? "text-warn" : "")}>{nf.format(p ?? v)}</b>
+      <span className="text-[11px] text-muted">{label}</span>
+      {p != null && <span className="block text-[10.5px] text-muted">toplam {nf.format(v)} · {periodLabel}</span>}
+    </div>
+  );
+}
+
+function PoolView({ pool, groups, showListings }: { pool: Map<string, TagStat>; groups: ReturnType<typeof swapSuggestions>["groups"]; showListings: (label: string, ids: number[]) => void }) {
+  const list = [...pool.values()];
+  const good = list.filter((t) => t.kind === "good").sort((a, b) => b.avgViews - a.avgViews);
+  const bad = list.filter((t) => t.kind === "bad").sort((a, b) => b.n - a.n);
+  const maxAvg = good[0]?.avgViews || 1;
+  const [showAll, setShowAll] = useState(false);
+  const table = (items: TagStat[], kind: "good" | "bad") => (
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="text-[11px] uppercase tracking-wide text-muted">
+          <th className="px-4 py-2 text-left font-semibold">Kelime</th>
+          <th className="px-3 py-2 text-right font-semibold">Kaç ilanda</th>
+          <th className="px-3 py-2 text-right font-semibold">İlan başı görüntülenme</th>
+          <th className="px-3 py-2 text-right font-semibold">Favori</th>
+          <th className="px-4 py-2" />
+        </tr>
+      </thead>
+      <tbody>
+        {items.slice(0, showAll ? 200 : 15).map((t) => (
+          <tr key={t.tag} className="border-t border-line">
+            <td className="px-4 py-2 font-semibold">{t.tag}</td>
+            <td className="px-3 py-2 text-right tabular-nums">{t.n}</td>
+            <td className={"px-3 py-2 text-right tabular-nums " + (kind === "bad" ? "font-bold text-warn" : "")}>{t.avgViews.toFixed(1)}</td>
+            <td className="px-3 py-2 text-right tabular-nums">{t.favs}</td>
+            <td className="px-4 py-2">
+              <span className="inline-block h-1.5 w-20 overflow-hidden rounded-full bg-[#eceef2] align-middle">
+                <i className={"block h-full rounded-full " + (kind === "good" ? "bg-ok" : "bg-warn")} style={{ width: kind === "good" ? `${Math.max(6, (t.avgViews / maxAvg) * 100)}%` : "5%" }} />
+              </span>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="overflow-hidden rounded-2xl border border-line bg-white">
+          <div className="flex items-center justify-between border-b border-line px-4 py-3">
+            <h3 className="font-bold">✅ Çalışan kelimeler</h3>
+            <span className="text-xs text-muted">{good.length} kelime</span>
+          </div>
+          {table(good, "good")}
+        </div>
+        <div className="overflow-hidden rounded-2xl border border-line bg-white">
+          <div className="flex items-center justify-between border-b border-line px-4 py-3">
+            <h3 className="font-bold">⛔ Çalışmayan kelimeler</h3>
+            <span className="text-xs text-muted">{bad.length} kelime · 3+ ilanda, hiç favori yok</span>
+          </div>
+          {table(bad, "bad")}
+        </div>
+      </div>
+      {(good.length > 15 || bad.length > 15) && (
+        <button type="button" onClick={() => setShowAll(!showAll)} className="mx-auto cursor-pointer text-sm font-semibold text-accent">
+          {showAll ? "Daha az göster" : "Hepsini göster"}
+        </button>
+      )}
+      <div className="overflow-hidden rounded-2xl border border-line bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+          <h3 className="font-bold">🔁 Değiştirme önerileri</h3>
+          <span className="text-xs text-muted">çalışan kelime benzer ilanı anlatıyor ama o ilanda yok · {groups.length} öneri</span>
+        </div>
+        {groups.slice(0, 60).map((g) => (
+          <div key={g.weak + g.strong} className="grid grid-cols-[1fr_auto] items-center gap-3 border-b border-line px-4 py-3 last:border-0">
+            <div>
+              <div className="flex flex-wrap items-center gap-2 text-[13px]">
+                <span className="rounded-lg border border-[#f3c7b1] px-2 py-0.5 font-semibold text-warn line-through decoration-warn/40">{g.weak}</span>
+                <span className="font-bold text-muted">→</span>
+                <span className="rounded-lg bg-ok-bg px-2 py-0.5 font-semibold text-ok">{g.strong}</span>
+              </div>
+              <div className="mt-1 text-xs text-muted">
+                {g.listings.length} ilanda · &quot;{g.strong}&quot; {g.strongStat.n} ilanda ilan başı {g.strongStat.avgViews.toFixed(1)} görüntülenme getiriyor; &quot;{g.weak}&quot; {g.weakStat.n} ilanda hiç favori getirmemiş
+              </div>
+            </div>
+            <button type="button" onClick={() => showListings(`${g.weak} → ${g.strong}`, g.listings)} className="h-8 cursor-pointer whitespace-nowrap rounded-lg border border-line-strong bg-white px-3 text-[13px] font-semibold hover:border-accent hover:text-accent">
+              {g.listings.length} ilanı gör
+            </button>
+          </div>
+        ))}
+        {!groups.length && <p className="px-4 py-8 text-center text-sm text-muted">Şimdilik öneri yok.</p>}
+        <p className="border-t border-line px-4 py-2.5 text-xs text-muted">Uygulamadan önce her öneri eRank ile kontrol edilecek ve senin onayına sunulacak; satış yapmış ilanlara dokunulmaz.</p>
+      </div>
+    </div>
+  );
+}

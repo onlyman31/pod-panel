@@ -1,0 +1,159 @@
+// Mağaza analizi: tarayıcıda da çalışan saf hesaplar (puan, teşhis, kelime havuzu)
+import { repeatedWords } from "./seo-score";
+
+export type ListingRow = {
+  listing_id: number;
+  state: string;
+  title: string;
+  tags: string[];
+  views: number;
+  favorites: number;
+  price: number | null;
+  sku: string | null;
+  image_url: string | null;
+  url: string | null;
+  etsy_created_at: string | null;
+};
+
+/** Dönem rakamı eklenmiş satır (dönem verisi yoksa null) */
+export type Row = ListingRow & { age: number; pViews: number | null; pFavs: number | null; score: number; checks: Check[] };
+export type Check = { label: string; ok: boolean; info: string };
+
+const DAY = 86_400_000;
+export const ageDays = (iso: string | null) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / DAY)) : 0);
+
+/** Başlık + etiket puanı (0–100) ve kontrol listesi — SahinKayaStudio SEO kartının kuralları */
+export function scoreListing(l: Pick<ListingRow, "title" | "tags">): { score: number; checks: Check[] } {
+  const t = l.title.trim();
+  const low = t.toLowerCase();
+  const rep = repeatedWords(t);
+  const tags = l.tags ?? [];
+  const multi = tags.filter((x) => x.trim().includes(" ")).length;
+  const inTitle = tags.filter((x) => low.includes(x.toLowerCase())).length;
+  const ccPos = low.indexOf("comfort colors");
+  const checks: Check[] = [
+    { label: "Başlık uzunluğu (≤140)", ok: t.length >= 60 && t.length <= 140, info: `${t.length} karakter` },
+    { label: "Tekrar eden kelime yok", ok: rep.length === 0, info: rep.length ? rep.map((w) => `"${w}"`).join(", ") : "temiz" },
+    { label: "13 etiketin hepsi dolu", ok: tags.length >= 13, info: `${tags.length}/13` },
+    { label: "Etiketler uzun kuyruk (2+ kelime)", ok: multi >= 10, info: `${multi}/${tags.length || 13}` },
+    { label: "Etiketler başlıkta geçiyor", ok: inTitle >= 3, info: `${inTitle} etiket` },
+    { label: '"Comfort Colors" başa yakın', ok: ccPos >= 0 && ccPos <= 40, info: ccPos < 0 ? "yok" : ccPos <= 40 ? "başta" : "sonda" },
+  ];
+  const w = [15, 20, 25, 15, 15, 10];
+  const score = Math.round(checks.reduce((s, c, i) => s + (c.ok ? w[i] : 0), 0));
+  return { score, checks };
+}
+
+/** İlanın durumu: tabloda renkli etiket */
+export function statusOf(r: Row): { label: string; tone: "warn" | "mid" | "ok" | "gray" } {
+  if (r.state === "draft") return { label: "Taslak", tone: "gray" };
+  if (r.age < 30) return { label: "Yeni", tone: "gray" };
+  if (r.views === 0) return { label: "Ölü ilan", tone: "warn" };
+  if (r.favorites === 0) return { label: "Görünüyor, ilgi yok", tone: "mid" };
+  if (r.score < 50) return { label: "Zayıf SEO", tone: "mid" };
+  return { label: "Normal", tone: "ok" };
+}
+
+/** Neden çalışmıyor? + düzeltme fikirleri (kurallarla, para harcamadan) */
+export function diagnose(r: Row, swaps: SwapForListing[]): { why: string[]; fix: string[] } {
+  const why: string[] = [];
+  const fix: string[] = [];
+  if (r.state === "active" && r.age >= 30 && r.views === 0) {
+    why.push(`${r.age} gündür yayında ama aramada hiç görüntülenmemiş → Etsy bu ilanı hiçbir aramada göstermiyor.`);
+    fix.push("Başlığı ve etiketleri gerçekten aranan kelimelerle yenile (eRank ile doğrulanarak).");
+  } else if (r.views > 0 && r.favorites === 0 && r.age >= 30) {
+    why.push(`${r.views} kez görüntülenmiş ama hiç favori almamış → görünüyor, ilgi çekmiyor.`);
+    fix.push("Kapak görselini dene: en çok satan ilanlarındaki gibi katlı Ivory mockup.");
+  }
+  for (const c of r.checks) if (!c.ok) why.push(`${c.label}: ${c.info}.`);
+  if (r.tags.length < 13) fix.push(`${13 - r.tags.length} boş etiket yerini doldur.`);
+  if (r.checks[1] && !r.checks[1].ok) fix.push("Başlıkta tekrar eden kelimeyi çıkar, yerine yeni bir arama kelimesi koy.");
+  if (swaps.length) fix.push(`Kelime havuzundan ${swaps.length} değişiklik önerisi var (Etiketler sekmesi).`);
+  return { why, fix };
+}
+
+/* ---------------- Kelime havuzu ---------------- */
+
+export type TagStat = { tag: string; n: number; views: number; favs: number; avgViews: number; avgFavs: number; kind: "good" | "bad" | "idle" };
+export type SwapForListing = { weak: string; strong: string };
+export type SwapGroup = { weak: string; strong: string; listings: number[]; strongStat: TagStat; weakStat: TagStat };
+
+const norm = (s: string) => s.toLowerCase().trim().replace(/\s+/g, " ");
+const STOP = new Set(["shirt", "tee", "tshirt", "t-shirt", "gift", "for", "and", "the", "comfort", "colors", "colours", "women", "men", "unisex", "top"]);
+const keyWords = (tag: string) => norm(tag).split(/[\s-]+/).filter((w) => w.length > 2 && !STOP.has(w));
+
+/** Etiket başına performans: o etiketi kullanan 30+ günlük aktif ilanların ortalaması.
+ *  Şimdilik görüntülenme ve favoriye göre; Etsy arama verisi gelince kesinleşir. */
+export function tagPool(rows: Row[]): Map<string, TagStat> {
+  const acc = new Map<string, { n: number; views: number; favs: number }>();
+  for (const r of rows) {
+    if (r.state !== "active" || r.age < 30) continue;
+    const v = r.pViews ?? r.views;
+    const f = r.pFavs ?? r.favorites;
+    for (const raw of r.tags) {
+      const t = norm(raw);
+      const a = acc.get(t) ?? { n: 0, views: 0, favs: 0 };
+      a.n++;
+      a.views += v;
+      a.favs += f;
+      acc.set(t, a);
+    }
+  }
+  // eşik: mağaza ortalamasının üstü "çalışan", hiç favori/görüntülenme getirmeyen ve 3+ ilanda olan "çalışmayan"
+  const all = [...acc.values()];
+  const tot = all.reduce((s, a) => ({ v: s.v + a.views, n: s.n + a.n }), { v: 0, n: 0 });
+  const avgShop = tot.n ? tot.v / tot.n : 0;
+  const out = new Map<string, TagStat>();
+  for (const [tag, a] of acc) {
+    const avgViews = a.views / a.n;
+    const avgFavs = a.favs / a.n;
+    let kind: TagStat["kind"] = "idle";
+    if (a.n >= 2 && a.favs > 0 && avgViews >= avgShop * 1.2) kind = "good";
+    else if (a.n >= 3 && a.favs === 0 && avgViews < Math.max(1, avgShop * 0.25)) kind = "bad";
+    out.set(tag, { tag, n: a.n, views: a.views, favs: a.favs, avgViews, avgFavs, kind });
+  }
+  return out;
+}
+
+/** Çalışan kelime, ilanı anlatıyor (anahtar kelimeleri başlıkta/etiketlerde geçiyor) ama ilanda yok →
+ *  ilandaki en zayıf (çalışmayan) etiketin yerine öner */
+export function swapSuggestions(rows: Row[], pool: Map<string, TagStat>, maxStrong = 300): { byListing: Map<number, SwapForListing[]>; groups: SwapGroup[] } {
+  const strong = [...pool.values()].filter((t) => t.kind === "good" && keyWords(t.tag).length > 0).sort((a, b) => b.avgViews - a.avgViews).slice(0, maxStrong);
+  const byListing = new Map<number, SwapForListing[]>();
+  const groups = new Map<string, SwapGroup>();
+  for (const r of rows) {
+    if (r.state !== "active" && r.state !== "draft") continue;
+    const mine = new Set(r.tags.map(norm));
+    const weak = r.tags.map(norm).filter((t) => pool.get(t)?.kind === "bad").sort((a, b) => (pool.get(a)?.avgViews ?? 0) - (pool.get(b)?.avgViews ?? 0));
+    if (!weak.length) continue;
+    const text = " " + norm(r.title + " " + r.tags.join(" ")) + " ";
+    const used = new Set<string>();
+    const picks: SwapForListing[] = [];
+    for (const s of strong) {
+      if (picks.length >= weak.length || picks.length >= 3) break;
+      if (mine.has(s.tag) || used.has(s.tag)) continue;
+      const kw = keyWords(s.tag);
+      if (!kw.every((w) => text.includes(" " + w))) continue;
+      used.add(s.tag);
+      picks.push({ weak: weak[picks.length], strong: s.tag });
+    }
+    if (!picks.length) continue;
+    byListing.set(r.listing_id, picks);
+    for (const p of picks) {
+      const k = p.weak + "→" + p.strong;
+      const g = groups.get(k) ?? { weak: p.weak, strong: p.strong, listings: [], strongStat: pool.get(p.strong)!, weakStat: pool.get(p.weak)! };
+      g.listings.push(r.listing_id);
+      groups.set(k, g);
+    }
+  }
+  return { byListing, groups: [...groups.values()].sort((a, b) => b.listings.length - a.listings.length) };
+}
+
+/** Excel'de doğru açılan CSV (Türkçe Excel: noktalı virgül + UTF-8 BOM) */
+export function toCsv(head: string[], rows: (string | number | null)[][]) {
+  const esc = (v: string | number | null) => {
+    const s = v == null ? "" : String(v);
+    return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return "\uFEFF" + [head, ...rows].map((r) => r.map(esc).join(";")).join("\r\n");
+}
