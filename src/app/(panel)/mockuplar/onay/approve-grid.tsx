@@ -664,7 +664,7 @@ function Card({
             {/* Görüntü kutusu hep aynı boyda: ayar görünümü ile gerçek önizleme arasında pencere büyüyüp küçülmez, düğmeler yerinden oynamaz */}
             <div className="relative aspect-square h-[calc(100vh-420px)] max-w-full self-center overflow-hidden rounded-lg bg-[#f2f3f5]">
               {showQuick ? (
-                view("absolute inset-0")
+                view("h-full w-full")
               ) : (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={src!} alt={it.name} className={"h-full w-full object-contain " + (busy ? "opacity-60" : "")} />
