@@ -54,6 +54,9 @@ export const FEEDS: Feed[] = [
   { source: "Variety", category: "eglence", url: "https://variety.com/feed/" },
   { source: "E! News", category: "eglence", url: "https://www.eonline.com/syndication/feeds/rssfeeds/topstories.xml" },
   { source: "TMZ", category: "eglence", url: "https://www.tmz.com/rss.xml" },
+  // Sosyal: ABD'de o an en çok konuşulanlar (ücretsiz)
+  { source: "Reddit", category: "gundem", url: "https://www.reddit.com/r/popular/.rss", kind: "social" },
+  { source: "Reddit", category: "eglence", url: "https://www.reddit.com/r/popculturechat/.rss", kind: "social" },
 ];
 
 export type ScanItem = {
