@@ -687,8 +687,27 @@ function Card({
 
 export function ApproveGrid({ items, designs, single }: { items: ApproveItem[]; designs: { id: string; label: string }[]; single?: boolean }) {
   const [list, setList] = useState(items);
-  const [design, setDesign] = useState(designs[0]?.id ?? "");
-  const [place, setPlace] = useState("buyuk");
+  const [design, setDesignRaw] = useState(designs[0]?.id ?? "");
+  const [place, setPlaceRaw] = useState("buyuk");
+  // Sayfa yenilenince (yayın, F5) seçili yerleşim ve deneme tasarımı kaybolmasın
+  useEffect(() => {
+    try {
+      const p = localStorage.getItem("podOnayPlace");
+      const d = localStorage.getItem("podOnayDesign");
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (p && ["buyuk", "orta", "cep"].includes(p)) setPlaceRaw(p);
+      if (d && designs.some((x) => x.id === d)) setDesignRaw(d);
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const setPlace = (p: string) => {
+    setPlaceRaw(p);
+    try { localStorage.setItem("podOnayPlace", p); } catch {}
+  };
+  const setDesign = (d: string) => {
+    setDesignRaw(d);
+    try { localStorage.setItem("podOnayDesign", d); } catch {}
+  };
   const [ds, setDs] = useState<{ light: string | null; dark: string | null }>({ light: null, dark: null });
   useEffect(() => {
     let dead = false;
