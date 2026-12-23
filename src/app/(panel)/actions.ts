@@ -521,6 +521,52 @@ export async function deleteDesign(id: string) {
   revalidatePath("/studyo");
 }
 
+/**
+ * Tasarımın birebir kopyası (aynı görsel, aynı boyut, aynı renkler): düzenlemeden önce orijinali korumak için.
+ * Dosyalar yeni adla kopyalanır; Etsy taslağı, kuyruk, mockup ve renk sürümleri kopyalanmaz (kopya temiz başlar).
+ */
+export async function duplicateDesign(id: string): Promise<{ ok: boolean; id?: string; message?: string }> {
+  const { supabase, user } = await requireUser();
+  const { data: d } = await supabase.from("designs").select("*").eq("id", id).maybeSingle();
+  if (!d || d.status !== "ok" || !d.storage_path) return { ok: false, message: "Bu tasarım kopyalanamaz (hazır değil)." };
+  const {
+    id: _i, created_at: _c, updated_at: _u, etsy: _e, queued_at: _q, auto: _a, video: _v, mock_tpls: _m, saved: _s, auto_paused: _p,
+    ...rest
+  } = d as Record<string, unknown>;
+  void [_i, _c, _u, _e, _q, _a, _v, _m, _s, _p];
+  // Hazırlık bilgisi: yerleşim gibi ayarlar kalır; orijinalin dosyalarına bağlı kontur/açık-koyu sürüm ve tek seferlik ayar alınmaz
+  const pr = { ...((d.prep_report as Record<string, unknown> | null) ?? {}) };
+  for (const k of ["dark", "dark_prev", "light", "tpl_override"]) delete pr[k];
+  const { data: row, error } = await supabase
+    .from("designs")
+    .insert({ ...rest, concept: `📄 Kopya — ${String(d.concept ?? "")}`.slice(0, 2000), prep_report: pr, status: "pending", storage_path: null, clean_path: null, print_path: null })
+    .select("id")
+    .single();
+  if (error || !row) return { ok: false, message: "Kopya açılamadı." };
+  const copy = async (src: string | null, suffix: string) => {
+    if (!src) return null;
+    const ext = src.includes(".") ? src.slice(src.lastIndexOf(".")) : ".png";
+    const dst = `${user.id}/${row.id}${suffix}${ext}`;
+    const { error: ce } = await supabase.storage.from("designs").copy(src, dst);
+    return ce ? null : dst;
+  };
+  const storage_path = await copy(d.storage_path as string, "");
+  if (!storage_path) {
+    await supabase.from("designs").delete().eq("id", row.id);
+    return { ok: false, message: "Görsel kopyalanamadı." };
+  }
+  const clean_path = await copy(d.clean_path as string | null, "-clean");
+  const print_path = await copy(d.print_path as string | null, "-print");
+  await supabase
+    .from("designs")
+    .update({ status: "ok", storage_path, clean_path, print_path, print_status: clean_path || print_path ? d.print_status : "none" })
+    .eq("id", row.id);
+  revalidatePath("/trendler");
+  revalidatePath("/tasarimlarim");
+  revalidatePath("/studyo");
+  return { ok: true, id: row.id as string };
+}
+
 /** "Bugün ne üretmeli": adayları eler, satış verisiyle yapay zekâya sıralatır, kaydeder */
 export async function refreshDailyPicks(shopId: string): Promise<{ ok: boolean; message: string }> {
   const { supabase } = await requireUser();

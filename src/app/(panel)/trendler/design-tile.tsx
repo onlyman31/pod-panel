@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { deleteDesign, setDesignQueued, setDesignSaved } from "../actions";
+import { deleteDesign, duplicateDesign, setDesignQueued, setDesignSaved } from "../actions";
 import type { SeoResult } from "@/lib/seo";
 import { SeoButton } from "./seo-button";
 import { StudioActions } from "./studio-actions";
@@ -187,6 +187,13 @@ export function DesignTile({ d }: { d: DesignItem }) {
       if (!d.saved && !d.darkOf && d.variant !== "light" && (missing.prep || missing.mock || missing.seo)) void runFlow(missing);
     });
 
+  const duplicate = () =>
+    start(async () => {
+      const r = await duplicateDesign(d.id);
+      if (!r.ok) window.alert(r.message ?? "Kopyalanamadı.");
+      else router.refresh();
+    });
+
   /** Koyu sürüm yapılınca: tasarım zaten hazırsa koyu dosyayı da hazırla ve mockupları yenile */
   const darkMade = async (newId: string) => {
     if (!d.saved || d.printStatus === "none") return;
@@ -302,6 +309,11 @@ export function DesignTile({ d }: { d: DesignItem }) {
               ▶ Devam et
             </button>
           )}
+          {!d.darkOf && d.variant !== "light" && (
+            <button type="button" disabled={pending} onClick={duplicate} className="h-8 cursor-pointer rounded-md border border-line-strong px-2 text-xs font-semibold hover:border-ink disabled:opacity-50" title="Kopyasını oluştur (aynı görsel, aynı boyut, aynı renk). Düzenlemeyi kopyada yap, orijinal olduğu gibi kalır.">
+              ⧉
+            </button>
+          )}
           <button type="button" onClick={() => setOpen(true)} className="h-8 cursor-pointer rounded-md border border-line-strong px-2.5 text-xs font-semibold hover:border-ink" title="Tüm araçlar">
             ⋯ Detay
           </button>
@@ -393,6 +405,11 @@ export function DesignTile({ d }: { d: DesignItem }) {
               <a href={d.download} className="flex h-8 items-center rounded-md border border-line-strong px-2 text-xs font-semibold hover:border-ink" title="PNG indir">
                 ⬇
               </a>
+            )}
+            {!d.darkOf && d.variant !== "light" && (
+              <button type="button" disabled={pending} onClick={duplicate} className="h-8 cursor-pointer rounded-md border border-line-strong px-2 text-xs font-semibold hover:border-ink disabled:opacity-50" title="Birebir kopya: orijinal olduğu gibi kalır">
+                ⧉ Kopyala
+              </button>
             )}
           </>
         )}
