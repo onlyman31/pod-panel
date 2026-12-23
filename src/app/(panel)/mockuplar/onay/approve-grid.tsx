@@ -556,7 +556,7 @@ function Card({
                 : "✓ Onayla"}
       </button>
       {ai === 0 && (
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-col gap-1">
         <button
           type="button"
           disabled={busy || saving || quick || sizeBusy}
@@ -572,11 +572,12 @@ function Card({
             window.alert(r.ok ? `${r.count} şablona uygulandı${r.skipped ? `, ${r.skipped} onaylı şablona dokunulmadı` : ""}. Sayfa yenileniyor.` : r.message ?? "Olmadı");
             if (r.ok) window.location.reload();
           }}
-          className="h-8 min-w-0 flex-1 cursor-pointer rounded-lg border border-dashed border-accent px-1 text-xs font-semibold text-accent hover:bg-[#eef4ff] disabled:opacity-40"
+          title={place === "buyuk" ? "Bu şablonun büyük alanının boy ve konumunu aynı çekim türündeki şablonlara uygular" : "Bu şablonun alanının boy ve konumunu diğer şablonlara uygular"}
+          className="h-8 w-full cursor-pointer truncate rounded-lg border border-dashed border-accent px-1 text-xs font-semibold text-accent hover:bg-[#eef4ff] disabled:opacity-40"
         >
-          {sizeBusy ? "Uygulanıyor…" : (place === "buyuk" ? "⇲ Boy ve konumu aynı türdekilere uygula" : "⇲ Boy ve konumu tüm şablonlara uygula")}
+          {sizeBusy ? "Uygulanıyor…" : "⇲ Boy ve konumu diğerlerine uygula"}
         </button>
-        <label className="flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-muted" title="İşaretliyse onaylı şablonlar da değişir; işaretsizse onaylılara dokunulmaz">
+        <label className="flex self-start cursor-pointer items-center gap-1 text-[11px] text-muted" title="İşaretliyse onaylı şablonlar da değişir; işaretsizse onaylılara dokunulmaz">
           <input type="checkbox" checked={inclApproved} onChange={(e) => setInclApproved(e.target.checked)} className="h-3.5 w-3.5" />
           onaylılar da
         </label>
@@ -626,8 +627,22 @@ function Card({
           <span className="absolute right-1.5 top-1.5 rounded bg-[#9aa1ad] px-1.5 py-0.5 text-[11px] font-bold text-white">{placeName} ayarlanmadı</span>
         ) : null}
       </div>
-      <div className="text-xs font-semibold">
-        {it.color || it.name} <span className="font-normal text-muted">· {KIND[it.kind] ?? it.kind}</span>
+      <div className="flex items-center gap-1 text-xs font-semibold">
+        <span className="min-w-0 flex-1 truncate">
+          {it.color || it.name} <span className="font-normal text-muted">· {KIND[it.kind] ?? it.kind}</span>
+        </span>
+        {([["buyuk", "B", "Büyük"], ["orta", "M", "Minimalist"], ["cep", "C", "Cep"]] as const).map(([k, l, n]) => {
+          const ok = k === "buyuk" ? it.approved : !!placeOk[k];
+          return (
+            <span
+              key={k}
+              title={`${n}: ${ok ? "onaylı" : "ayarlanmadı"}`}
+              className={"flex h-5 w-5 items-center justify-center rounded text-[10px] font-bold " + (ok ? "bg-[#3fb27f] text-white" : "bg-[#e6e8ec] text-[#8a909b]") + (k === place ? " ring-2 ring-ink ring-offset-1" : "")}
+            >
+              {l}
+            </span>
+          );
+        })}
       </div>
       {controls}
       {zoom && (src || showQuick) && (
