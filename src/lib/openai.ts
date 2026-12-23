@@ -32,7 +32,7 @@ function toError(status: number, body: OpenAiErr | null): AiError {
   if (status === 429 || code === "insufficient_quota" || code === "billing_hard_limit_reached")
     return new AiError(
       code === "insufficient_quota" || code === "billing_hard_limit_reached"
-        ? "OpenAI bakiyen bitti ya da aylık harcama sınırına ulaşıldı."
+        ? "OpenAI kredi bakiyen bitti ya da aylık harcama sınırına ulaşıldı. platform.openai.com → Billing'den bakiye yükle, sonra tekrar dene."
         : "OpenAI şu an çok fazla istek alıyor, biraz sonra tekrar dene.",
       "quota",
     );
@@ -41,10 +41,25 @@ function toError(status: number, body: OpenAiErr | null): AiError {
   if (status === 404 || code === "model_not_found") return new AiError("Model bu hesapta açık değil.", "model");
   if (status === 403 && /verif/i.test(msg))
     return new AiError("Bu görsel modeli için OpenAI kuruluş doğrulaması istiyor (platform.openai.com → Settings → Organization → Verify).", "model");
+  if (status >= 500)
+    return new AiError("OpenAI'ın kendi sunucusunda geçici bir arıza oldu (senin hesabınla ya da bakiyenle ilgisi yok). Birkaç dakika sonra tekrar dene.", "api");
   return new AiError(`OpenAI hata verdi (${status})${msg ? ": " + msg.slice(0, 160) : ""}`, "api");
 }
 
 async function call<T>(key: string, path: string, init: RequestInit & { timeoutMs?: number }): Promise<T> {
+  try {
+    return await callOnce<T>(key, path, init);
+  } catch (e) {
+    // OpenAI'ın kendi sunucu arızası (5xx): istek işlenmedi, 3 sn bekleyip bir kez daha dene
+    if (e instanceof AiError && e.kind === "api" && (e as AiError & { status?: number }).status! >= 500) {
+      await new Promise((r) => setTimeout(r, 3000));
+      return await callOnce<T>(key, path, init);
+    }
+    throw e;
+  }
+}
+
+async function callOnce<T>(key: string, path: string, init: RequestInit & { timeoutMs?: number }): Promise<T> {
   let res: Response;
   try {
     res = await fetch(BASE + path, {
@@ -57,7 +72,11 @@ async function call<T>(key: string, path: string, init: RequestInit & { timeoutM
     throw new AiError("OpenAI'a ulaşılamadı (zaman aşımı).", "network");
   }
   const body = (await res.json().catch(() => null)) as (T & OpenAiErr) | null;
-  if (!res.ok || !body) throw toError(res.status, body);
+  if (!res.ok || !body) {
+    const err = toError(res.status, body) as AiError & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
   return body;
 }
 
