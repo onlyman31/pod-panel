@@ -34,6 +34,7 @@ export function ProfilesForm({ initial }: { initial: ChromeProfile[] }) {
     setScan("Bilgisayardan okunuyor…");
     const r = await chromeProfiles();
     if (!r) return setScan("Bilgisayardaki motor açık değil. Motoru başlatıp tekrar dene.");
+    if (r.ok && !Array.isArray(r.profiles)) return setScan("Motorun yeni sürümü gerekiyor: Mockup Motoru klasöründeki Otomatik-Baslat-Kur.bat'a bir kez çift tıkla.");
     if (!r.ok) return setScan(r.error === "eski" ? "Motorun yeni sürümü gerekiyor: Mockup Motoru klasöründeki Otomatik-Baslat-Kur.bat'a bir kez çift tıkla." : r.error ?? "Okunamadı.");
     const list = r.profiles ?? [];
     setLocal(list);
