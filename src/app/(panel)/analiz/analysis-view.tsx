@@ -264,7 +264,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
           {/* Özet */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4 2xl:grid-cols-7">
             <Kpi icon="🛍" color="#2f6fdb" label="Aktif ilan" value={nf.format(active.length)} sub={`+ ${drafts} taslak`} />
-            <Kpi icon="👁" color="#7c4ddb" label={`Görüntülenme · ${periodLabel}`} value={nf.format(sumViews)} sub={`ilan başı ${active.length ? (sumViews / active.length).toFixed(1) : 0}`} />
+            <Kpi icon="👁" color="#7c4ddb" label={`Görüntülenme · ${base ? periodLabel : "tüm zamanlar"}`} value={nf.format(sumViews)} sub={`Etsy API · ilan başı ${active.length ? (sumViews / active.length).toFixed(1) : 0}`} />
             {sumVisits != null ? (
               <Kpi icon="🚶" color="#2f6fdb" label={`Ziyaret · ${periodLabel}`} value={nf.format(sumVisits)} sub={totals ? "Etsy'deki mağaza toplamı" : `ilan başı ${rows.length ? (sumVisits / rows.length).toFixed(1) : 0}`} />
             ) : (
