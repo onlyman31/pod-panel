@@ -7,6 +7,11 @@ import { applyOverride, TEXT_COLORS, textVariantPath, type TplOverride } from "@
 
 export const maxDuration = 120;
 
+/** Isıtma: panel açıkken servis hazır kalsın (hiçbir şey yapmaz) */
+export function GET() {
+  return NextResponse.json({ ok: true });
+}
+
 /** Yerleşim düzenleyicide tek şablonu, kaydedilmemiş ayarla, gerçek bir tasarımla dener */
 export async function POST(req: NextRequest) {
   const supabase = await createClient();

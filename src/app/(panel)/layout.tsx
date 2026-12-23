@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient, getAuth } from "@/lib/supabase/server";
 import { signOut } from "./actions";
 import { Nav } from "./nav";
+import { Warmup } from "./warmup";
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const user = await getAuth();
@@ -24,6 +25,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
           <strong className="text-sm text-white">{company}</strong>
         </div>
         <Nav />
+        <Warmup />
         <div className="min-h-6 flex-grow" />
         <form action={signOut}>
           <button

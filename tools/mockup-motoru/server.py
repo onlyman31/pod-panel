@@ -15,12 +15,43 @@ os.environ.setdefault("NEXT_PUBLIC_SUPABASE_URL", "https://woivztioitonpybfnjso.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mockup  # noqa: E402  (sunucudaki motorun aynısı)
 
-VERSION = "1"
+VERSION = "2"
 PORT = int(os.environ.get("POD_MOTOR_PORT", "8765"))
 ALLOWED = {"https://pod-panel.vercel.app"}
 
 # yerelde giriş kontrolü yerine: sadece panel sayfası + sadece bu bilgisayar
 mockup._user_ok = lambda token: True
+
+# HIZ: bilgisayarda bellek bol — şablon fotoğrafları ve kumaş haritaları daha çok saklanır
+mockup._IMG_BUDGET = 1_500_000_000
+mockup._CTX_BUDGET = 2_000_000_000
+
+# HIZ: şablon fotoğrafları diske de kaydedilir; motor kapanıp açılsa bile bir daha indirilmez
+import hashlib  # noqa: E402
+import urllib.parse  # noqa: E402
+
+CACHE_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "PODPanelMotor", "sablon-onbellek")
+os.makedirs(CACHE_DIR, exist_ok=True)
+_orig_fetch = mockup._fetch
+
+
+def _cached_fetch(url: str) -> bytes:
+    path = urllib.parse.urlparse(url).path
+    if "/object/sign/mockups/" not in path:   # sadece şablonlar (tasarımlar her seferinde güncel alınır)
+        return _orig_fetch(url)
+    fn = os.path.join(CACHE_DIR, hashlib.sha1(path.encode("utf-8")).hexdigest())
+    if os.path.exists(fn):
+        with open(fn, "rb") as f:
+            return f.read()
+    data = _orig_fetch(url)
+    tmp = fn + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, fn)
+    return data
+
+
+mockup._fetch = _cached_fetch
 
 
 class Handler(mockup.handler):

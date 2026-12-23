@@ -5,6 +5,7 @@ import { setDesignPlacement, setDesignSaved, setMockOverride } from "../actions"
 import { nudgeQuad, placeQuad, placeStretch } from "@/lib/tpl-override";
 import { Quick, type ApproveItem } from "../mockuplar/onay/approve-grid";
 import { previewFetch } from "@/lib/engine-client";
+import { loadTemplates } from "@/lib/templates-client";
 
 const PLACES: { id: string; label: string; hint: string }[] = [
   { id: "buyuk", label: "Büyük", hint: "Ön yüzün tamamı" },
@@ -148,12 +149,11 @@ export function MockupPicker(props: {
 
   useEffect(() => {
     let dead = false;
-    fetch(`/api/mockups/templates?product=${encodeURIComponent(props.productType)}`)
-      .then((r) => r.json())
-      .then((r: { ok?: boolean; templates?: Tpl[]; error?: string }) => {
+    loadTemplates(props.productType)
+      .then((r) => {
         if (dead) return;
         if (!r?.ok) return setErr(r?.error ?? "Şablonlar alınamadı.");
-        const list = r.templates ?? [];
+        const list = (r.templates ?? []) as Tpl[];
         setTpls(list);
         const init = props.selected ? list.filter((t) => props.selected!.includes(t.id)) : list;
         setSel(new Set(init.map((t) => t.id)));
