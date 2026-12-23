@@ -32,6 +32,7 @@ const PERIODS = [
   { id: "72", label: "3 gün", hours: 72 },
   { id: "168", label: "7 gün", hours: 168 },
   { id: "all", label: "Tüm zamanlar", hours: 24 * 365 },
+  { id: "oneri", label: "⭐ Bugünün önerileri", hours: 72 },
 ];
 
 async function cardsContent(supabase: Awaited<ReturnType<typeof createClient>>, donem: string, shopParam: string | null) {
@@ -122,6 +123,7 @@ async function cardsContent(supabase: Awaited<ReturnType<typeof createClient>>, 
         shopProducts={shop.products.filter(isProduct)}
         hotCards={(hotCards ?? []) as CardRow[]}
         feedCards={feedCards}
+        focus={period.id === "oneri"}
       />
     </>
   );

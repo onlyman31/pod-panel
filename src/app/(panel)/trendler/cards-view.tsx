@@ -131,6 +131,7 @@ export function CardsView({
   shopProducts,
   hotCards,
   feedCards,
+  focus = false,
 }: {
   cards: CardRow[];
   connected: boolean;
@@ -145,6 +146,8 @@ export function CardsView({
   shopProducts: ProductType[];
   hotCards: CardRow[];
   feedCards: CardRow[];
+  /** "Bugünün önerileri": sadece ne üretmeli + bugün değen sıcak fırsatlar */
+  focus?: boolean;
 }) {
   const router = useRouter();
   const [q, setQ] = useState("");
@@ -234,10 +237,20 @@ export function CardsView({
   }
 
   const pickById = new Map(pickCards.map((c) => [c.id, c]));
+  const hotShown = focus
+    ? hotCards.filter((c) => !(c.fast_tr ?? "").toLocaleLowerCase("tr-TR").includes("değmez") && c.pod_score >= 4).slice(0, 3)
+    : hotCards;
 
   return (
     <div className="flex flex-col gap-3">
-      <FeedSection cards={feedCards} onDetail={setDetail} onGen={(c) => setGen({ card: c })} />
+      {focus ? (
+        <p className="rounded-xl border border-line bg-white px-4 py-3 text-sm leading-relaxed">
+          <strong>⭐ Bugünün önerileri:</strong> sadece bugün üretmeye değenler. Önce aşağıdaki sıralı listeden başla; altta da
+          bugün patlayan ve hızlı yoldan değen birkaç gündem var. Gerisi için 24 saat / 3 gün / 7 gün sekmelerine bak.
+        </p>
+      ) : (
+        <FeedSection cards={feedCards} onDetail={setDetail} onGen={(c) => setGen({ card: c })} />
+      )}
       <section className="flex flex-col gap-3 rounded-xl border-2 border-[#f5b08f] bg-[#fff9f5] p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -305,18 +318,18 @@ export function CardsView({
 
       <section className="flex flex-col gap-3 rounded-xl border border-[#f3b8a5] bg-white p-4">
         <div>
-          <h2 className="font-display text-lg font-bold">🔥 Sıcak gündem: son 24 saatte patlayanlar</h2>
+          <h2 className="font-display text-lg font-bold">{focus ? "🔥 Bugün değen sıcak fırsatlar" : "🔥 Sıcak gündem: son 24 saatte patlayanlar"}</h2>
           <p className="text-xs text-muted">
             ABD&apos;de bugün çok yazılan ve aranan olaylar (politika, spor, eğlence, viral anlar). Saatlik taramayla birlikte
             kendiliğinden yazılır. Normal Etsy sıralaması bunlar için yavaş: &quot;Hızlı yol&quot; bugün tasarla, yarın reklamla
             yayınla demektir; &quot;Kalıcı açı&quot; olaydan haftalarca kullanılabilecek isimsiz bir slogan çıkıp çıkmadığını söyler.
           </p>
         </div>
-        {hotCards.length === 0 ? (
-          <p className="text-sm text-muted">Son 24 saatte patlayan olay yok ya da henüz yazılmadı (her saat başı 7 geçe güncellenir).</p>
+        {hotShown.length === 0 ? (
+          <p className="text-sm text-muted">{focus ? "Bugün hızlı yoldan değen bir gündem yok; yukarıdaki listeye odaklan. " : ""}Son 24 saatte patlayan olay yok ya da henüz yazılmadı (her saat başı 7 geçe güncellenir).</p>
         ) : (
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
-            {hotCards.map((c) => {
+            {hotShown.map((c) => {
               const worthless = (c.fast_tr ?? "").toLocaleLowerCase("tr-TR").includes("değmez");
               return (
                 <li key={c.id} className={"flex flex-col gap-2 rounded-xl border p-3 " + (worthless ? "border-line bg-ground" : "border-[#f3b8a5] bg-[#fff7f4]")}>
@@ -350,6 +363,7 @@ export function CardsView({
         )}
       </section>
 
+      {!focus && (<>
       <h2 className="mt-2 font-display text-lg font-bold">Tüm trendler</h2>
       <div className="flex flex-wrap items-center gap-2">
         <input
@@ -464,6 +478,8 @@ export function CardsView({
           })}
         </ul>
       )}
+
+      </>)}
 
       {detail && (
         <DetailModal
