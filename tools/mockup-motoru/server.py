@@ -12,10 +12,24 @@ import json
 from http.server import ThreadingHTTPServer
 
 os.environ.setdefault("NEXT_PUBLIC_SUPABASE_URL", "https://woivztioitonpybfnjso.supabase.co")
+
+# Pencere olmadan (arka planda, pythonw ile) çalışırken yazılar bir dosyaya gider
+if sys.stdout is None or sys.stderr is None:
+    _logdir = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "PODPanelMotor")
+    os.makedirs(_logdir, exist_ok=True)
+    _log = os.path.join(_logdir, "motor.log")
+    try:
+        if os.path.exists(_log) and os.path.getsize(_log) > 5_000_000:
+            os.remove(_log)
+    except OSError:
+        pass
+    _f = open(_log, "a", encoding="utf-8", buffering=1)
+    sys.stdout = _f
+    sys.stderr = _f
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mockup  # noqa: E402  (sunucudaki motorun aynısı)
 
-VERSION = "2"
+VERSION = "3"
 PORT = int(os.environ.get("POD_MOTOR_PORT", "8765"))
 ALLOWED = {"https://pod-panel.vercel.app"}
 
@@ -88,7 +102,13 @@ class Handler(mockup.handler):
 
 
 if __name__ == "__main__":
-    srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    try:
+        srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+    except OSError:
+        print("")
+        print("  Motor zaten calisiyor (arka planda ya da baska bir pencerede). Bu pencereyi kapatabilirsin.")
+        print("")
+        sys.exit(0)
     srv.daemon_threads = True
     print("")
     print("  POD Panel mockup motoru calisiyor  ->  http://127.0.0.1:%d" % PORT)
