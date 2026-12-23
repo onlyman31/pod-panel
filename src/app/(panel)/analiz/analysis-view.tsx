@@ -9,7 +9,7 @@ import { finishSync, syncListingsPage } from "./actions";
 type Props = { rows: ListingRow[]; lastSync: string; period: string; base: Record<number, { v: number; f: number }> | null; baseDay: string | null; firstSnap: string | null };
 
 const QUICK = [
-  { id: "olu", emoji: "😴", label: "30+ gün, hiç görüntülenme yok", test: (r: Row) => r.state === "active" && r.age >= 30 && r.views === 0 },
+  { id: "olu", emoji: "😴", label: "30+ gün, hiç görüntülenme ve favori yok", test: (r: Row) => r.state === "active" && r.age >= 30 && r.views === 0 && r.favorites === 0 },
   { id: "fav", emoji: "💔", label: "30+ gün, hiç favori yok", test: (r: Row) => r.state === "active" && r.age >= 30 && r.favorites === 0 },
   { id: "seo", emoji: "📝", label: "Zayıf başlık / etiket", test: (r: Row) => r.state === "active" && r.score < 50 },
   { id: "taslak", emoji: "🗂", label: "Taslaklar", test: (r: Row) => r.state === "draft" },

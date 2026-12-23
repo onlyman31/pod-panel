@@ -48,7 +48,7 @@ export function scoreListing(l: Pick<ListingRow, "title" | "tags">): { score: nu
 export function statusOf(r: Row): { label: string; tone: "warn" | "mid" | "ok" | "gray" } {
   if (r.state === "draft") return { label: "Taslak", tone: "gray" };
   if (r.age < 30) return { label: "Yeni", tone: "gray" };
-  if (r.views === 0) return { label: "Ölü ilan", tone: "warn" };
+  if (r.views === 0 && r.favorites === 0) return { label: "Ölü ilan", tone: "warn" };
   if (r.favorites === 0) return { label: "Görünüyor, ilgi yok", tone: "mid" };
   if (r.score < 50) return { label: "Zayıf SEO", tone: "mid" };
   return { label: "Normal", tone: "ok" };
@@ -58,7 +58,7 @@ export function statusOf(r: Row): { label: string; tone: "warn" | "mid" | "ok" |
 export function diagnose(r: Row, swaps: SwapForListing[]): { why: string[]; fix: string[] } {
   const why: string[] = [];
   const fix: string[] = [];
-  if (r.state === "active" && r.age >= 30 && r.views === 0) {
+  if (r.state === "active" && r.age >= 30 && r.views === 0 && r.favorites === 0) {
     why.push(`${r.age} gündür yayında ama aramada hiç görüntülenmemiş → Etsy bu ilanı hiçbir aramada göstermiyor.`);
     fix.push("Başlığı ve etiketleri gerçekten aranan kelimelerle yenile (eRank ile doğrulanarak).");
   } else if (r.views > 0 && r.favorites === 0 && r.age >= 30) {
