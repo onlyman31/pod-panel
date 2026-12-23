@@ -49,227 +49,269 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
         <p className="text-sm text-muted">Hesap: {me?.email}</p>
       </header>
 
-      <div className="flex flex-wrap items-start gap-4">
-        <section id="motor" className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-white p-5">
-          <h2 className="font-display text-lg font-bold">Mockup motoru</h2>
-          <EngineForm />
-        </section>
-        <section className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-white p-5">
-          <h2 className="font-display text-lg font-bold">Şirket</h2>
-          <CompanyForm defaultName={profile?.company_name ?? ""} />
-        </section>
-
-        <section id="etsy" className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-white p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-bold">Etsy bağlantısı (taslak ilan)</h2>
+      <div className="flex max-w-3xl flex-col gap-6">
+        <div className="flex flex-col gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Genel</h2>
+        <details id="motor" className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Mockup motoru</h2>
+            <span className="flex items-center gap-3">
+              <span className="text-xs text-muted">Önizlemeler nerede çizilsin</span>
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
+            <EngineForm />
+          </div>
+        </details>
+        <details className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Şirket</h2>
+            <span className="flex items-center gap-3">
+              <span className="text-xs font-semibold text-ink">{profile?.company_name || "—"}</span>
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
+            <CompanyForm defaultName={profile?.company_name ?? ""} />
+          </div>
+        </details>
+        </div>
+        <div className="flex flex-col gap-2">
+          <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Bağlantılar</h2>
+        <details id="etsy" open={!!emsg} className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Etsy bağlantısı (taslak ilan)</h2>
+            <span className="flex items-center gap-3">
+              {et?.connected_at ? (
+                <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı</span>
+              ) : (
+                <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
+              )}
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
+            {emsg && <p className={"rounded-lg px-3 py-2 text-sm font-semibold " + (emsg[0] ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>{emsg[1]}</p>}
+            <p className="text-sm leading-relaxed text-muted">
+              Kuyruktaki tasarımları Etsy&apos;ye <strong className="text-ink">taslak</strong> olarak gönderir. Panel yayınlamaz; taslağı sen kontrol edip yayınlarsın.
+            </p>
             {et?.connected_at ? (
-              <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı</span>
+              <div className="flex flex-col gap-2 text-sm">
+                <p>
+                  Mağaza: <strong>{et.shop_name || "—"}</strong> {et.shop_id ? <span className="text-muted">(#{et.shop_id})</span> : null}
+                </p>
+                <a href="/api/etsy/start" className="text-xs text-muted underline">
+                  Yeniden bağlan
+                </a>
+              </div>
             ) : (
-              <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
+              <>
+                <p className="rounded-lg bg-[#f0f2f5] px-3 py-2 text-xs">
+                  Etsy Developer Portal&apos;da uygulamanın Callback URL&apos;i (birebir bu olmalı):
+                  <br />
+                  <span className="break-all font-mono text-ink">https://pod-panel.vercel.app/api/etsy/callback</span>
+                </p>
+                <EtsyForm hasApp={!!et} />
+                {et && (
+                  <a href="/api/etsy/start" className="flex h-11 items-center justify-center rounded-lg bg-accent text-sm font-semibold text-white hover:bg-accent-dark">
+                    Etsy ile bağlan
+                  </a>
+                )}
+              </>
+            )}
+            {et && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
+                <form action={deleteEtsyOAuth} className="mt-2">
+                  <button type="submit" className="h-9 cursor-pointer rounded-lg border border-warn px-3 text-sm font-semibold text-warn">
+                    Etsy bağlantısını kaldır
+                  </button>
+                </form>
+              </details>
             )}
           </div>
-          {emsg && <p className={"rounded-lg px-3 py-2 text-sm font-semibold " + (emsg[0] ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>{emsg[1]}</p>}
-          <p className="text-sm leading-relaxed text-muted">
-            Kuyruktaki tasarımları Etsy&apos;ye <strong className="text-ink">taslak</strong> olarak gönderir. Panel yayınlamaz; taslağı sen kontrol edip yayınlarsın.
-          </p>
-          {et?.connected_at ? (
-            <div className="flex flex-col gap-2 text-sm">
-              <p>
-                Mağaza: <strong>{et.shop_name || "—"}</strong> {et.shop_id ? <span className="text-muted">(#{et.shop_id})</span> : null}
-              </p>
-              <a href="/api/etsy/start" className="text-xs text-muted underline">
-                Yeniden bağlan
-              </a>
-            </div>
-          ) : (
-            <>
-              <p className="rounded-lg bg-[#f0f2f5] px-3 py-2 text-xs">
-                Etsy Developer Portal&apos;da uygulamanın Callback URL&apos;i (birebir bu olmalı):
-                <br />
-                <span className="break-all font-mono text-ink">https://pod-panel.vercel.app/api/etsy/callback</span>
-              </p>
-              <EtsyForm hasApp={!!et} />
-              {et && (
-                <a href="/api/etsy/start" className="flex h-11 items-center justify-center rounded-lg bg-accent text-sm font-semibold text-white hover:bg-accent-dark">
-                  Etsy ile bağlan
-                </a>
+        </details>
+        <details className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Podbul bağlantısı</h2>
+            <span className="flex items-center gap-3">
+              {conn ? (
+                <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı</span>
+              ) : (
+                <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
               )}
-            </>
-          )}
-          {et && (
-            <details className="text-sm">
-              <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
-              <form action={deleteEtsyOAuth} className="mt-2">
-                <button type="submit" className="h-9 cursor-pointer rounded-lg border border-warn px-3 text-sm font-semibold text-warn">
-                  Etsy bağlantısını kaldır
-                </button>
-              </form>
-            </details>
-          )}
-        </section>
-
-        <section className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-white p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-bold">Podbul bağlantısı</h2>
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
             {conn ? (
-              <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı</span>
-            ) : (
-              <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
-            )}
-          </div>
-          {conn ? (
-            <p className="text-sm leading-relaxed text-muted">
-              Kayıtlı anahtar: <span className="font-mono text-ink">••••{conn.key_hint}</span>
-              <br />
-              Anahtar şifreli kasada duruyor; panel onu kimseye göstermez. Değiştirmek için yeni anahtarı aşağıya gir.
-            </p>
-          ) : (
-            <p className="text-sm leading-relaxed text-muted">
-              Podbul panelinden aldığın API key ve API secret&apos;ı gir. Panel önce Podbul&apos;da dener, çalışırsa şifreli
-              olarak kaydeder.
-            </p>
-          )}
-          <PodbulForm connected={!!conn} />
-          {conn && (
-            <details className="text-sm">
-              <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
-              <form action={deletePodbulCredentials} className="mt-2 flex items-center gap-2">
-                <span className="text-xs text-muted">Anahtar paneldan silinir. Podbul hesabına dokunulmaz.</span>
-                <button
-                  type="submit"
-                  className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white"
-                >
-                  Evet, kaldır
-                </button>
-              </form>
-            </details>
-          )}
-        </section>
-
-        <section className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-white p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-bold">Google Drive bağlantısı</h2>
-            {drive ? (
-              <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı</span>
-            ) : (
-              <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
-            )}
-          </div>
-          {drive ? (
-            <div className="flex flex-col gap-2 text-sm leading-relaxed text-muted">
-              <p>Panelin Drive&apos;a giriş adresi (robot hesap):</p>
-              <p className="break-all rounded-lg bg-[#f0f2f5] px-3 py-2 font-mono text-xs text-ink">{drive.client_email}</p>
-              <p>
-                Panelin görmesini istediğin her mağaza klasörünü Drive&apos;da bu adresle <strong className="text-ink">&quot;Görüntüleyen&quot;</strong>{" "}
-                olarak paylaş, sonra klasör linkini Mağazalarım&apos;daki karta yapıştır. Panel sadece okur; hiçbir dosyayı
-                silemez ya da değiştiremez.
-              </p>
-            </div>
-          ) : (
-            <p className="text-sm leading-relaxed text-muted">
-              Google Cloud&apos;dan indirdiğin servis hesabı anahtar dosyasını (.json) Not Defteri ile aç, içeriğin tamamını
-              kopyalayıp aşağıya yapıştır. Panel önce Google&apos;da dener, çalışırsa şifreli kaydeder.
-            </p>
-          )}
-          <DriveForm connected={!!drive} />
-          {drive && (
-            <details className="text-sm">
-              <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
-              <form action={deleteDriveKey} className="mt-2 flex items-center gap-2">
-                <span className="text-xs text-muted">Anahtar panelden silinir. Drive dosyalarına dokunulmaz.</span>
-                <button type="submit" className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white">
-                  Evet, kaldır
-                </button>
-              </form>
-            </details>
-          )}
-        </section>
-
-        <section className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-white p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-bold">Yapay zekâ (OpenAI)</h2>
-            {ai ? (
-              <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı · ••••{ai.key_hint}</span>
-            ) : (
-              <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
-            )}
-          </div>
-          <p className="text-sm leading-relaxed text-muted">
-            Trend kartlarını, tasarım konseptlerini ve tasarımları OpenAI üretir. Harcama senin OpenAI bakiyenden düşer;
-            aylık sınırı OpenAI&apos;da (Settings → Limits) belirlersin. Anahtarı sadece buraya yapıştır, başka yere yazma.
-          </p>
-          <OpenAiForm connected={!!ai} />
-          {ai && (
-            <details className="text-sm">
-              <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
-              <form action={deleteOpenAiKey} className="mt-2 flex items-center gap-2">
-                <span className="text-xs text-muted">Anahtar panelden silinir. OpenAI hesabına dokunulmaz.</span>
-                <button type="submit" className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white">
-                  Evet, kaldır
-                </button>
-              </form>
-            </details>
-          )}
-        </section>
-
-        <section className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-white p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-lg font-bold">Drive&apos;a yazma (tasarım klasörleri)</h2>
-            {dw?.connected_at && dw.root_folder_id ? (
-              <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı</span>
-            ) : (
-              <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
-            )}
-          </div>
-          {dmsg && (
-            <p className={"rounded-lg px-3 py-2 text-sm font-semibold " + (dmsg[0] ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>{dmsg[1]}</p>
-          )}
-          <p className="text-sm leading-relaxed text-muted">
-            Panel, baskıya hazırlanan tasarımları Drive&apos;ındaki <strong className="text-ink">POD Panel</strong> klasörüne yazar
-            (Büyütülecek, Büyütülmüş, Baskı Dosyaları). İzin sadece panelin kendi oluşturduğu dosyalar içindir; Drive&apos;ındaki
-            diğer dosyaları göremez.
-          </p>
-          {dw?.connected_at && dw.root_folder_id ? (
-            <div className="flex flex-col gap-2 text-sm">
-              <p>
-                Hesap: <strong>{dw.google_email || "—"}</strong>
-              </p>
-              {dw.root_folder_id && (
-                <a href={`https://drive.google.com/drive/folders/${dw.root_folder_id}`} target="_blank" rel="noreferrer" className="font-semibold text-accent underline">
-                  POD Panel klasörünü Drive&apos;da aç
-                </a>
-              )}
-              <a href="/api/drive/oauth/start" className="text-xs text-muted underline">
-                Yeniden bağlan
-              </a>
-            </div>
-          ) : (
-            <>
-              <p className="rounded-lg bg-[#f0f2f5] px-3 py-2 text-xs">
-                Google Cloud&apos;daki yönlendirme adresi (birebir bu olmalı):
+              <p className="text-sm leading-relaxed text-muted">
+                Kayıtlı anahtar: <span className="font-mono text-ink">••••{conn.key_hint}</span>
                 <br />
-                <span className="break-all font-mono text-ink">https://pod-panel.vercel.app/api/drive/oauth/callback</span>
+                Anahtar şifreli kasada duruyor; panel onu kimseye göstermez. Değiştirmek için yeni anahtarı aşağıya gir.
               </p>
-              {!dw?.connected_at && <DriveOAuthForm hasClient={!!dw} />}
-              {dw && (
-                <a href="/api/drive/oauth/start" className="flex h-11 items-center justify-center rounded-lg bg-accent text-sm font-semibold text-white hover:bg-accent-dark">
-                  Google ile bağlan
-                </a>
+            ) : (
+              <p className="text-sm leading-relaxed text-muted">
+                Podbul panelinden aldığın API key ve API secret&apos;ı gir. Panel önce Podbul&apos;da dener, çalışırsa şifreli
+                olarak kaydeder.
+              </p>
+            )}
+            <PodbulForm connected={!!conn} />
+            {conn && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
+                <form action={deletePodbulCredentials} className="mt-2 flex items-center gap-2">
+                  <span className="text-xs text-muted">Anahtar paneldan silinir. Podbul hesabına dokunulmaz.</span>
+                  <button
+                    type="submit"
+                    className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white"
+                  >
+                    Evet, kaldır
+                  </button>
+                </form>
+              </details>
+            )}
+          </div>
+        </details>
+        <details className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Google Drive bağlantısı</h2>
+            <span className="flex items-center gap-3">
+              {drive ? (
+                <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı</span>
+              ) : (
+                <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
               )}
-            </>
-          )}
-          {dw && (
-            <details className="text-sm">
-              <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
-              <form action={deleteDriveOAuth} className="mt-2 flex items-center gap-2">
-                <span className="text-xs text-muted">İzin panelden silinir. Drive&apos;daki dosyalara dokunulmaz.</span>
-                <button type="submit" className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white">
-                  Evet, kaldır
-                </button>
-              </form>
-            </details>
-          )}
-        </section>
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
+            {drive ? (
+              <div className="flex flex-col gap-2 text-sm leading-relaxed text-muted">
+                <p>Panelin Drive&apos;a giriş adresi (robot hesap):</p>
+                <p className="break-all rounded-lg bg-[#f0f2f5] px-3 py-2 font-mono text-xs text-ink">{drive.client_email}</p>
+                <p>
+                  Panelin görmesini istediğin her mağaza klasörünü Drive&apos;da bu adresle <strong className="text-ink">&quot;Görüntüleyen&quot;</strong>{" "}
+                  olarak paylaş, sonra klasör linkini Mağazalarım&apos;daki karta yapıştır. Panel sadece okur; hiçbir dosyayı
+                  silemez ya da değiştiremez.
+                </p>
+              </div>
+            ) : (
+              <p className="text-sm leading-relaxed text-muted">
+                Google Cloud&apos;dan indirdiğin servis hesabı anahtar dosyasını (.json) Not Defteri ile aç, içeriğin tamamını
+                kopyalayıp aşağıya yapıştır. Panel önce Google&apos;da dener, çalışırsa şifreli kaydeder.
+              </p>
+            )}
+            <DriveForm connected={!!drive} />
+            {drive && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
+                <form action={deleteDriveKey} className="mt-2 flex items-center gap-2">
+                  <span className="text-xs text-muted">Anahtar panelden silinir. Drive dosyalarına dokunulmaz.</span>
+                  <button type="submit" className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white">
+                    Evet, kaldır
+                  </button>
+                </form>
+              </details>
+            )}
+          </div>
+        </details>
+        <details className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Yapay zekâ (OpenAI)</h2>
+            <span className="flex items-center gap-3">
+              {ai ? (
+                <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı · ••••{ai.key_hint}</span>
+              ) : (
+                <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
+              )}
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
+            <p className="text-sm leading-relaxed text-muted">
+              Trend kartlarını, tasarım konseptlerini ve tasarımları OpenAI üretir. Harcama senin OpenAI bakiyenden düşer;
+              aylık sınırı OpenAI&apos;da (Settings → Limits) belirlersin. Anahtarı sadece buraya yapıştır, başka yere yazma.
+            </p>
+            <OpenAiForm connected={!!ai} />
+            {ai && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
+                <form action={deleteOpenAiKey} className="mt-2 flex items-center gap-2">
+                  <span className="text-xs text-muted">Anahtar panelden silinir. OpenAI hesabına dokunulmaz.</span>
+                  <button type="submit" className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white">
+                    Evet, kaldır
+                  </button>
+                </form>
+              </details>
+            )}
+          </div>
+        </details>
+        <details open={!!dmsg} className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Drive&apos;a yazma (tasarım klasörleri)</h2>
+            <span className="flex items-center gap-3">
+              {dw?.connected_at && dw.root_folder_id ? (
+                <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı</span>
+              ) : (
+                <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
+              )}
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
+            {dmsg && (
+              <p className={"rounded-lg px-3 py-2 text-sm font-semibold " + (dmsg[0] ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>{dmsg[1]}</p>
+            )}
+            <p className="text-sm leading-relaxed text-muted">
+              Panel, baskıya hazırlanan tasarımları Drive&apos;ındaki <strong className="text-ink">POD Panel</strong> klasörüne yazar
+              (Büyütülecek, Büyütülmüş, Baskı Dosyaları). İzin sadece panelin kendi oluşturduğu dosyalar içindir; Drive&apos;ındaki
+              diğer dosyaları göremez.
+            </p>
+            {dw?.connected_at && dw.root_folder_id ? (
+              <div className="flex flex-col gap-2 text-sm">
+                <p>
+                  Hesap: <strong>{dw.google_email || "—"}</strong>
+                </p>
+                {dw.root_folder_id && (
+                  <a href={`https://drive.google.com/drive/folders/${dw.root_folder_id}`} target="_blank" rel="noreferrer" className="font-semibold text-accent underline">
+                    POD Panel klasörünü Drive&apos;da aç
+                  </a>
+                )}
+                <a href="/api/drive/oauth/start" className="text-xs text-muted underline">
+                  Yeniden bağlan
+                </a>
+              </div>
+            ) : (
+              <>
+                <p className="rounded-lg bg-[#f0f2f5] px-3 py-2 text-xs">
+                  Google Cloud&apos;daki yönlendirme adresi (birebir bu olmalı):
+                  <br />
+                  <span className="break-all font-mono text-ink">https://pod-panel.vercel.app/api/drive/oauth/callback</span>
+                </p>
+                {!dw?.connected_at && <DriveOAuthForm hasClient={!!dw} />}
+                {dw && (
+                  <a href="/api/drive/oauth/start" className="flex h-11 items-center justify-center rounded-lg bg-accent text-sm font-semibold text-white hover:bg-accent-dark">
+                    Google ile bağlan
+                  </a>
+                )}
+              </>
+            )}
+            {dw && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
+                <form action={deleteDriveOAuth} className="mt-2 flex items-center gap-2">
+                  <span className="text-xs text-muted">İzin panelden silinir. Drive&apos;daki dosyalara dokunulmaz.</span>
+                  <button type="submit" className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white">
+                    Evet, kaldır
+                  </button>
+                </form>
+              </details>
+            )}
+          </div>
+        </details>
+        </div>
       </div>
     </>
   );
