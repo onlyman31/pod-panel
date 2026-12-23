@@ -238,7 +238,11 @@ export function CardsView({
 
   const pickById = new Map(pickCards.map((c) => [c.id, c]));
   const hotShown = focus
-    ? hotCards.filter((c) => !(c.fast_tr ?? "").toLocaleLowerCase("tr-TR").includes("değmez") && c.pod_score >= 4).slice(0, 3)
+    ? [
+        ...hotCards.filter((c) => !(c.fast_tr ?? "").toLocaleLowerCase("tr-TR").includes("değmez") && c.pod_score >= 4).slice(0, 3),
+        // Bugünün büyük olayları: telif riski yüksek ama isimsiz açısı olan (ör. ünlü vefatı) — riskiyle birlikte
+        ...feedCards.filter((c) => c.ip_risk === "yuksek" && c.category !== "politika" && c.pod_score >= 3).slice(0, 3),
+      ]
     : hotCards;
 
   return (
@@ -344,12 +348,23 @@ export function CardsView({
                     <Chip cls="border-line text-ink">POD {c.pod_score}</Chip>
                     <Chip cls={RISK[c.ip_risk]?.cls ?? ""}>🛡 {RISK[c.ip_risk]?.label}</Chip>
                   </div>
-                  <p className="text-xs">
-                    <strong>⚡ Hızlı yol:</strong> {c.fast_tr}
-                  </p>
-                  <p className="text-xs">
-                    <strong>♾ Kalıcı açı:</strong> {c.lasting_tr}
-                  </p>
+                  {c.fast_tr ? (
+                    <>
+                      <p className="text-xs">
+                        <strong>⚡ Hızlı yol:</strong> {c.fast_tr}
+                      </p>
+                      <p className="text-xs">
+                        <strong>♾ Kalıcı açı:</strong> {c.lasting_tr}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-xs">{c.summary_tr}</p>
+                  )}
+                  {c.ip_risk === "yuksek" && c.ip_note && (
+                    <p className="rounded-md bg-[#fdecea] px-2 py-1 text-xs text-[#b3261e]">
+                      <strong>🛡 Telif riski yüksek:</strong> {c.ip_note}
+                    </p>
+                  )}
                   <div className="mt-auto flex items-center gap-2 pt-1">
                     <button type="button" onClick={() => setGen({ card: c })} className={worthless ? orangeBtn.replace("bg-[#f05a22]", "bg-[#9aa1ad]").replace("hover:bg-[#d84a15]", "hover:bg-[#7d8490]") : orangeBtn}>
                       ✦ Tasarım üret
@@ -830,7 +845,8 @@ function FeedSection({ cards, onDetail, onGen }: { cards: CardRow[]; onDetail: (
 
   const sources = useMemo(() => [...new Set(cards.map((c) => c.source_label || "Diğer"))], [cards]);
   const cats = useMemo(() => [...new Set(cards.map((c) => c.category))], [cards]);
-  const risky = (c: CardRow) => c.ip_risk === "yuksek" || c.category === "politika";
+  // Yüksek telif riskli büyük olaylar (ör. ünlü vefatı) gizlenmez, riskiyle gösterilir; sadece siyaset varsayılan gizli
+  const risky = (c: CardRow) => c.category === "politika";
   const list = cards
     .filter(
       (c) =>
@@ -888,7 +904,7 @@ function FeedSection({ cards, onDetail, onGen }: { cards: CardRow[]; onDetail: (
           </select>
           <label className="flex items-center gap-1 text-xs">
             <input type="checkbox" checked={showRisky} onChange={(e) => setShowRisky(e.target.checked)} />
-            Siyaset ve yüksek isim riskli olanları da göster ({hiddenRisky})
+            Siyaset konularını da göster ({hiddenRisky})
           </label>
           <span className="ml-auto text-xs text-muted">{list.length} / {cards.length} trend</span>
         </div>
