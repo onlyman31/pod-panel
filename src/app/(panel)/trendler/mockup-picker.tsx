@@ -110,11 +110,14 @@ export function MockupPicker(props: {
 }) {
   const [all, setAll] = useState<Tpl[] | null>(null);
   // Şablon listesi: önce liste seçilir ("Tümü" de olabilir), sadece o listedekiler çizilir
-  const [list, setList] = useState<string | null | undefined>(undefined);
+  const [list, setList] = useState<string | null>(null);
+  // Önizleme kendiliğinden başlamaz: liste seçilip "Önizle"ye basılınca çizilir
+  const [started, setStarted] = useState(false);
   const lists = useMemo(() => [...new Set((all ?? []).flatMap((t) => t.lists ?? []))].sort((a, b) => a.localeCompare(b, "tr")), [all]);
-  const tpls = useMemo(() => (all && list !== undefined ? (list === null ? all : all.filter((t) => (t.lists ?? []).includes(list))) : null), [all, list]);
+  const tpls = useMemo(() => (all && started ? (list === null ? all : all.filter((t) => (t.lists ?? []).includes(list))) : null), [all, list, started]);
   const chooseList = (l: string | null) => {
     setList(l);
+    setStarted(false);
     const members = l === null ? all ?? [] : (all ?? []).filter((t) => (t.lists ?? []).includes(l));
     // daha önce seçimi kaydedilmiş tasarımda o seçim korunur; yeni tasarımda seçilen listenin tamamı seçilir
     if (!props.selected?.length) setSel(new Set(members.map((t) => t.id)));
@@ -167,8 +170,7 @@ export function MockupPicker(props: {
         setAll(got);
         const init = props.selected ? got.filter((t) => props.selected!.includes(t.id)) : got;
         setSel(new Set(init.map((t) => t.id)));
-        // hiç liste yoksa sormadan hepsi
-        if (!got.some((t) => (t.lists ?? []).length)) setList(null);
+
       })
       .catch(() => !dead && setErr("Şablonlar alınamadı."));
     return () => {
@@ -333,7 +335,7 @@ export function MockupPicker(props: {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {props.view && <img src={props.view} alt="tasarım" className="h-full w-full object-contain" />}
             </div>
-            {lists.length > 0 && (
+            {all && (
               <div className="flex flex-col gap-1.5">
                 <span className="text-xs font-semibold">Şablon listesi</span>
                 {[null, ...lists].map((l) => (
@@ -346,6 +348,17 @@ export function MockupPicker(props: {
                     {l ?? "Tümü"} <span className="text-muted">({l === null ? all?.length ?? 0 : (all ?? []).filter((t) => (t.lists ?? []).includes(l)).length})</span>
                   </button>
                 ))}
+                {lists.length === 0 && <span className="text-[10px] leading-snug text-muted">Liste yok. Mockup şablonları sayfasında şablonları seçip liste yapabilirsin.</span>}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (started) setTick((x) => x + 1);
+                    else setStarted(true);
+                  }}
+                  className="mt-1 h-9 cursor-pointer rounded-md bg-[#2f6fdb] text-sm font-semibold text-white hover:bg-[#2459b8]"
+                >
+                  {started ? "↻ Önizlemeyi yenile" : "▶ Önizle"}
+                </button>
               </div>
             )}
             <div className="flex flex-col gap-1.5">
@@ -381,21 +394,32 @@ export function MockupPicker(props: {
           </aside>
           <div className="min-h-0 flex-1 overflow-y-auto p-4">
             {!all && !err && <p className="text-sm text-muted">Şablonlar yükleniyor…</p>}
-            {all && list === undefined && (
-              <div className="flex flex-col items-center gap-3 py-10">
-                <p className="text-sm font-semibold">Hangi şablon listesini önizleyelim?</p>
+            {all && !started && (
+              <div className="flex flex-col items-center gap-4 py-10">
+                <p className="text-sm font-semibold">Önce şablon listesini seç, sonra “Önizle”ye bas.</p>
                 <div className="flex flex-wrap justify-center gap-2">
                   {[null, ...lists].map((l) => (
                     <button
                       key={l ?? "__all"}
                       type="button"
                       onClick={() => chooseList(l)}
-                      className="h-11 cursor-pointer rounded-xl border border-line-strong bg-white px-5 text-sm font-semibold hover:border-[#2f6fdb] hover:bg-[#eef4ff]"
+                      className={"h-11 cursor-pointer rounded-xl border px-5 text-sm font-semibold " + (list === l ? "border-[#2f6fdb] bg-[#eef4ff]" : "border-line-strong bg-white hover:border-[#2f6fdb]")}
                     >
+                      {list === l ? "✓ " : ""}
                       {l ?? "Tümü"} <span className="font-normal text-muted">({l === null ? all.length : all.filter((t) => (t.lists ?? []).includes(l)).length})</span>
                     </button>
                   ))}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (started) setTick((x) => x + 1);
+                    else setStarted(true);
+                  }}
+                  className="h-11 cursor-pointer rounded-xl bg-[#2f6fdb] px-8 text-sm font-semibold text-white hover:bg-[#2459b8]"
+                >
+                  ▶ Önizle ({list === null ? all.length : all.filter((t) => (t.lists ?? []).includes(list)).length} şablon)
+                </button>
               </div>
             )}
             {tpls && !tpls.length && <p className="text-sm text-muted">Bu ürün için etkin şablon yok. Mockup şablonları sayfasından ekle.</p>}
