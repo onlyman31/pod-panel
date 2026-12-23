@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { saveAppSettings } from "../actions";
 import { chromeProfiles, type LocalChromeProfile } from "@/lib/engine-client";
 import type { AppSettings, ChromeProfile, ShopMap } from "@/lib/app-settings";
@@ -166,8 +166,10 @@ export function MailsForm({ initial }: { initial: { email: string; note?: string
   const [rows, setRows] = useState(initial);
   const [add, setAdd] = useState("");
   const { pending, save, note, setMsg } = useSaver();
+  const addRef = useRef<HTMLInputElement>(null);
   const push = () => {
-    const e = add.trim().toLowerCase();
+    // Chrome otomatik doldurması bazen React state'ine yansımaz; kutunun gerçek değerini oku
+    const e = (addRef.current?.value || add).trim().toLowerCase();
     if (!/.+@.+\..+/.test(e)) return setMsg({ ok: false, text: "Geçerli bir e-posta yaz." });
     if (rows.some((r) => r.email === e)) return setMsg({ ok: false, text: "Bu adres zaten listede." });
     setRows((l) => [...l, { email: e }]);
@@ -191,7 +193,18 @@ export function MailsForm({ initial }: { initial: { email: string; note?: string
         ))}
       </div>
       <div className="flex items-center gap-2">
-        <input className={input + " max-w-sm"} value={add} onChange={(e) => setAdd(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), push())} placeholder="hesap@gmail.com" />
+        <input
+          ref={addRef}
+          type="email"
+          name="email"
+          autoComplete="email"
+          className={input + " max-w-sm"}
+          value={add}
+          onChange={(e) => setAdd(e.target.value)}
+          onInput={(e) => setAdd((e.target as HTMLInputElement).value)}
+          onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), push())}
+          placeholder="hesap@gmail.com"
+        />
         <button type="button" className={btn} onClick={push}>
           ＋ Ekle
         </button>
