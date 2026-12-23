@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { addTemplateArea, approveTemplate, quickDesignUrls, removeTemplateArea, saveApproveTemplate } from "../actions";
+import { previewFetch } from "@/lib/engine-client";
 
 export type ApproveItem = {
   id: string;
@@ -284,7 +285,7 @@ function Card({
     occTimer.current = setTimeout(() => {
       const seq = ++occSeq.current;
       occAsked.current = true;
-      fetch("/api/mockups/preview", {
+      previewFetch({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ templateId: it.id, designId: design, occluder: true, quads: quadsNow }),
@@ -312,7 +313,7 @@ function Card({
     const n0 = nudges.current;
     wait.then(() => !dead && slot(() => {
       if (!dead) setBusy(true);
-      return fetch("/api/mockups/preview", {
+      return previewFetch({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ templateId: it.id, designId: design, cache: true, placement: place }),

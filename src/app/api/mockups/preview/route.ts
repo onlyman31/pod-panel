@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
   const jwt = sess.session?.access_token;
   if (!jwt) return NextResponse.json({ ok: false, error: "Oturum bulunamadı, sayfayı yenile." }, { status: 401 });
 
-  const body = (await req.json().catch(() => null)) as { templateId?: string; designId?: string; cfg?: unknown; color?: string; cache?: boolean; occluder?: boolean; placement?: string; quads?: number[][][]; override?: TplOverride } | null;
+  const body = (await req.json().catch(() => null)) as { templateId?: string; designId?: string; cfg?: unknown; color?: string; cache?: boolean; occluder?: boolean; placement?: string; quads?: number[][][]; override?: TplOverride; plan?: boolean } | null;
   const { data: t } = await supabase.from("mockup_templates").select("id, storage_path, color, cfg").eq("id", String(body?.templateId ?? "")).maybeSingle();
   if (!t) return NextResponse.json({ ok: false, error: "Şablon bulunamadı." });
   const { data: d } = await supabase
@@ -128,10 +128,14 @@ export async function POST(req: NextRequest) {
   if (!ts) ts = (await supabase.storage.from("mockups").createSignedUrl(t.storage_path as string, 600)).data?.signedUrl;
   if (!ds || !ts) return NextResponse.json({ ok: false, error: "Dosya adresi alınamadı." });
 
+  const engineBody = { design_url: ds, template_url: ts, cfg, quality: 85, occluder: !!body?.occluder, ...(cfgScale ? { cfg_scale: cfgScale } : { max_side: body?.cache && placement === "buyuk" ? 1100 : 1600 }) };
+  // BİLGİSAYARDAKİ MOTOR: çizim işini tarayıcı senin bilgisayarındaki motora yaptırır (aynı kod, aynı ayar);
+  // burada sadece hazır iş tarifi döner. Motor yoksa tarayıcı normal yoldan (sunucu motoru) ister.
+  if (body?.plan) return NextResponse.json({ ok: true, engine: engineBody });
   const res = await fetch(`${req.nextUrl.origin}/api/mockup`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-    body: JSON.stringify({ design_url: ds, template_url: ts, cfg, quality: 85, occluder: !!body?.occluder, ...(cfgScale ? { cfg_scale: cfgScale } : { max_side: body?.cache && placement === "buyuk" ? 1100 : 1600 }) }),
+    body: JSON.stringify(engineBody),
     signal: AbortSignal.timeout(110000),
   }).catch(() => null);
   if (body?.occluder && res && res.ok && (res.headers.get("content-type") ?? "").startsWith("image/png")) {

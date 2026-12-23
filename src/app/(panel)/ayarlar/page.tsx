@@ -6,6 +6,7 @@ import { DriveOAuthForm } from "./drive-oauth-form";
 import { DriveForm } from "./drive-form";
 import { CompanyForm } from "./company-form";
 import { PodbulForm } from "./podbul-form";
+import { EngineForm } from "./engine-form";
 
 export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar">) {
   const sp = await searchParams;
@@ -49,6 +50,10 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
       </header>
 
       <div className="flex flex-wrap items-start gap-4">
+        <section id="motor" className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-white p-5">
+          <h2 className="font-display text-lg font-bold">Mockup motoru</h2>
+          <EngineForm />
+        </section>
         <section className="flex w-full max-w-md flex-col gap-3 rounded-xl border border-line bg-white p-5">
           <h2 className="font-display text-lg font-bold">Şirket</h2>
           <CompanyForm defaultName={profile?.company_name ?? ""} />

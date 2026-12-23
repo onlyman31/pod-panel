@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { setDesignPlacement, setDesignSaved, setMockOverride } from "../actions";
 import { nudgeQuad, placeQuad, placeStretch } from "@/lib/tpl-override";
 import { Quick, type ApproveItem } from "../mockuplar/onay/approve-grid";
+import { previewFetch } from "@/lib/engine-client";
 
 const PLACES: { id: string; label: string; hint: string }[] = [
   { id: "buyuk", label: "Büyük", hint: "Ön yüzün tamamı" },
@@ -176,7 +177,7 @@ export function MockupPicker(props: {
       while (!dead && k < jobs.length) {
         const t = jobs[k++];
         setPrev((p) => ({ ...p, [t.id]: { src: null, state: "run" } }));
-        const r = await fetch("/api/mockups/preview", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templateId: t.id, designId: props.id, cache: true, placement: place }) }).catch(() => null);
+        const r = await previewFetch({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templateId: t.id, designId: props.id, cache: true, placement: place }) }).catch(() => null);
         if (dead) return;
         if (r && r.ok && (r.headers.get("content-type") ?? "").startsWith("image/")) {
           const u = URL.createObjectURL(await r.blob());
@@ -207,7 +208,7 @@ export function MockupPicker(props: {
     renderTimer.current = setTimeout(async () => {
       const seq = ++renderSeq.current;
       setRendering(true);
-      const r = await fetch("/api/mockups/preview", {
+      const r = await previewFetch({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(o ? { templateId: id, designId: props.id, placement: place, override: { place, ...o } } : { templateId: id, designId: props.id, cache: true, placement: place }),

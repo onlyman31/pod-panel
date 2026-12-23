@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { autoFrameTemplate, saveTemplateArea } from "../actions";
+import { previewFetch } from "@/lib/engine-client";
 
 type Area = { rect: number[] | null; angle: number; folded: boolean; print_scale: number; fill?: boolean; corners?: number[][] | null };
 type Drag = { mode: "new" | "move" | "tl" | "tr" | "bl" | "br" | "c0" | "c1" | "c2" | "c3" | "e0" | "e1" | "e2" | "e3" | "cmove" | "rot"; x: number; y: number; r: number[]; c?: number[][] };
@@ -391,7 +392,7 @@ export function AreaEditor(props: {
     if (occBusy.current || !design || !(fill && corners)) return;
     occBusy.current = true;
     try {
-      const res = await fetch("/api/mockups/preview", {
+      const res = await previewFetch({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ templateId: props.id, designId: design, cfg: cfgNow(), color: props.color, occluder: true }),
@@ -456,7 +457,7 @@ export function AreaEditor(props: {
     setBusy(true);
     setMsg("Gerçek motorla deneniyor (~20 sn)…");
     try {
-      const res = await fetch("/api/mockups/preview", {
+      const res = await previewFetch({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ templateId: props.id, designId: design, cfg: cfgNow(), color: props.color, placement: place }),
