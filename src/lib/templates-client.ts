@@ -4,7 +4,7 @@
  * "Mockup seç" şablon listesi: tarayıcıda 10 dk saklanır, böylece pencere anında açılır.
  * Panel açıkken arka planda tazelenir (sunucu da "uyumaz", ilk açılışta 10 sn beklemez).
  */
-type Resp = { ok?: boolean; templates?: unknown[]; error?: string };
+type Resp = { ok?: boolean; templates?: unknown[]; listTotals?: Record<string, number>; error?: string };
 const cache = new Map<string, { at: number; p: Promise<Resp> }>();
 const TTL = 10 * 60_000;
 

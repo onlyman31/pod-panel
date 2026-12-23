@@ -20,6 +20,7 @@ type Props = {
   statDay: string | null;
   carts: Cart[];
   lastKopru: string | null;
+  soldCount?: number | null;
   totals: { visits: number; orders: number; revenue: number; conversion: number | null; favorites: number | null } | null;
 };
 
@@ -58,7 +59,7 @@ function downloadCsv(name: string, csv: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap, stats, all, statDay, carts, lastKopru, totals }: Props) {
+export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap, stats, all, statDay, carts, lastKopru, totals, soldCount }: Props) {
   const router = useRouter();
   const [tab, setTab] = useState<"ilan" | "kelime" | "reklam">("ilan");
   const [quick, setQuick] = useState<string | null>("tum");
@@ -272,7 +273,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
             <Kpi icon="♥" color="#d6336c" label={`Favori · ${periodLabel}`} value={nf.format(sumFavs)} sub={`ilan başı ${active.length ? (sumFavs / active.length).toFixed(2) : 0}`} />
             <Kpi icon="✦" color={avgScore >= 70 ? "#0f9d58" : "#d97706"} label="Ortalama SEO puanı" value={String(avgScore)} sub={`${counts.seo} ilan 50'nin altında`} warn={avgScore < 50} />
             {sumOrders != null ? (
-              <Kpi icon="📦" color="#0d9488" label={`Sipariş · ${periodLabel}`} value={nf.format(sumOrders)} sub={`dönüşüm %${totals?.conversion != null ? totals.conversion.toFixed(1) : sumVisits ? ((sumOrders / sumVisits) * 100).toFixed(1) : "0"}${totals ? " · Etsy toplamı" : ""}`} />
+              <Kpi icon="📦" color="#0d9488" label={`Sipariş · ${periodLabel}`} value={nf.format(sumOrders)} sub={`dönüşüm %${totals?.conversion != null ? totals.conversion.toFixed(1) : sumVisits ? ((sumOrders / sumVisits) * 100).toFixed(1) : "0"}${soldCount ? ` · ${nf.format(soldCount)} satış (ürün)` : totals ? " · Etsy toplamı" : ""}`} />
             ) : (
               <Kpi icon="📦" color="#0d9488" label={`Sipariş · ${periodLabel}`} value="—" sub="Köprü çekince gelir" pending />
             )}

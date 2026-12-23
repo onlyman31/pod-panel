@@ -15,8 +15,12 @@ export async function GET(req: NextRequest) {
   const list = (rows ?? []).filter((t) => t.product !== "tshirt" || !!(t.cfg as { approved?: boolean } | null)?.approved);
   const { data: sig } = list.length ? await supabase.storage.from("mockups").createSignedUrls(list.map((t) => t.storage_path as string), 3600) : { data: [] };
   const url = new Map((sig ?? []).map((s) => [s.path, s.signedUrl]));
+  // listeler: onaylı olmayan şablonlardaki listeler de görünsün (kaç tanesinin onaylı olduğu ayrıca yazılır)
+  const listTotals: Record<string, number> = {};
+  for (const t of rows ?? []) for (const n of ((t.cfg as { lists?: string[] } | null)?.lists ?? []) as string[]) listTotals[n] = (listTotals[n] ?? 0) + 1;
   return NextResponse.json({
     ok: true,
+    listTotals,
     templates: list.map((t) => {
       const a = ((t.cfg as { areas?: Record<string, unknown>[] } | null)?.areas?.[0] ?? {}) as Record<string, unknown>;
       return {

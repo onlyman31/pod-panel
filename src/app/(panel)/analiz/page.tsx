@@ -81,6 +81,17 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const { data: carts } = await supabase.from("shop_carts").select("period, carts, listings, revenue");
   const { data: lastRun } = await supabase.from("kopru_runs").select("created_at").order("created_at", { ascending: false }).limit(1).maybeSingle();
   const hasStats = Object.keys(all).length > 0;
+  // Etsy'nin mağaza sayfasında yazan toplam satış ("255 sales") — sadece tüm zamanlarda gösterilir
+  let soldCount: number | null = null;
+  if (period === "tum") {
+    try {
+      const { etsyCreds, etsyFetch } = await import("@/lib/etsy");
+      const c = await etsyCreds();
+      if (c.shop_id) soldCount = (await etsyFetch<{ transaction_sold_count?: number }>(`/shops/${c.shop_id}`)).transaction_sold_count ?? null;
+    } catch {
+      soldCount = null;
+    }
+  }
 
   return (
     <AnalysisView
@@ -95,6 +106,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
       statDay={statDay}
       carts={(carts ?? []) as { period: string; carts: number; listings: number; revenue: number }[]}
       lastKopru={(lastRun?.created_at as string) ?? null}
+      soldCount={soldCount}
       totals={tot ? { visits: tot.visits as number, orders: tot.orders as number, revenue: Number(tot.revenue), conversion: tot.conversion == null ? null : Number(tot.conversion), favorites: (tot.favorites as number | null) ?? null } : null}
     />
   );

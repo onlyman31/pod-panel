@@ -113,7 +113,8 @@ export function MockupPicker(props: {
   const [list, setList] = useState<string | null>(null);
   // Önizleme kendiliğinden başlamaz: liste seçilip "Önizle"ye basılınca çizilir
   const [started, setStarted] = useState(false);
-  const lists = useMemo(() => [...new Set((all ?? []).flatMap((t) => t.lists ?? []))].sort((a, b) => a.localeCompare(b, "tr")), [all]);
+  const [listTotals, setListTotals] = useState<Record<string, number>>({});
+  const lists = useMemo(() => [...new Set([...(all ?? []).flatMap((t) => t.lists ?? []), ...Object.keys(listTotals)])].sort((a, b) => a.localeCompare(b, "tr")), [all, listTotals]);
   const tpls = useMemo(() => (all && started ? (list === null ? all : all.filter((t) => (t.lists ?? []).includes(list))) : null), [all, list, started]);
   const chooseList = (l: string | null) => {
     setList(l);
@@ -168,8 +169,15 @@ export function MockupPicker(props: {
         if (!r?.ok) return setErr(r?.error ?? "Şablonlar alınamadı.");
         const got = (r.templates ?? []) as Tpl[];
         setAll(got);
+        setListTotals(r.listTotals ?? {});
         const init = props.selected ? got.filter((t) => props.selected!.includes(t.id)) : got;
         setSel(new Set(init.map((t) => t.id)));
+        // saklı liste eski olabilir (yeni liste yapıldıysa): arka planda tazele, sadece şablon/liste bilgisini güncelle
+        loadTemplates(props.productType, true).then((f) => {
+          if (dead || !f?.ok) return;
+          setAll((f.templates ?? []) as Tpl[]);
+          setListTotals(f.listTotals ?? {});
+        });
 
       })
       .catch(() => !dead && setErr("Şablonlar alınamadı."));
@@ -346,6 +354,9 @@ export function MockupPicker(props: {
                     className={"cursor-pointer rounded-md border px-2 py-1.5 text-left text-xs " + (list === l ? "border-[#2f6fdb] bg-[#eef4ff] font-semibold" : "border-line hover:border-line-strong")}
                   >
                     {l ?? "Tümü"} <span className="text-muted">({l === null ? all?.length ?? 0 : (all ?? []).filter((t) => (t.lists ?? []).includes(l)).length})</span>
+                    {l !== null && (listTotals[l] ?? 0) > (all ?? []).filter((t) => (t.lists ?? []).includes(l)).length && (
+                      <span className="block text-[10px] font-normal text-[#a16207]">{(listTotals[l] ?? 0) - (all ?? []).filter((t) => (t.lists ?? []).includes(l)).length} şablon henüz onaylı değil</span>
+                    )}
                   </button>
                 ))}
                 {lists.length === 0 && <span className="text-[10px] leading-snug text-muted">Liste yok. Mockup şablonları sayfasında şablonları seçip liste yapabilirsin.</span>}
