@@ -326,3 +326,70 @@ export async function removeTemplateArea(id: string, idx: number): Promise<{ ok:
   revalidatePath("/mockuplar");
   return { ok: !error };
 }
+
+/**
+ * Bir şablonda ayarlanan alanın BOYUTUNU ve KONUMUNU diğer şablonlara aktarır (başlangıç noktası; sonra her şablonda ince ayar yapılır).
+ * - Minimalist / cep: her şablonun kendi büyük alanına oranla (tişört fotoğrafta küçük/büyük, yamuk olsa da aynı yere, aynı büyüklükte).
+ * - Büyük: fotoğraf boyutuna oranla, yalnız aynı çekim türündeki şablonlara (katlı → katlı, modelli → modelli).
+ * Eski alanlar *_before_copy içinde yedeklenir.
+ */
+export async function applyPlaceSizeToAll(sourceId: string, place: string): Promise<{ ok: boolean; count?: number; message?: string }> {
+  if (place !== "orta" && place !== "cep" && place !== "buyuk") return { ok: false };
+  const { supabase } = await sb();
+  const { data: src } = await supabase.from("mockup_templates").select("id, product, kind, cfg").eq("id", sourceId).maybeSingle();
+  const scfg = (src?.cfg ?? null) as { areas?: Record<string, unknown>[]; size?: number[] } | null;
+  const sa = scfg?.areas?.[0];
+  const B = sa?.corners as number[][] | undefined;
+  if (!src || !sa || !B || B.length !== 4) return { ok: false, message: "Önce bu şablonun alanını kaydet." };
+  const C = place === "buyuk" ? B : (sa.place_corners as Record<string, number[][]> | undefined)?.[place];
+  if (!C || C.length !== 4) return { ok: false, message: "Önce bu şablonun alanını kaydet." };
+  const S = scfg?.size;
+  if (place === "buyuk" && !(S && S[0] > 0 && S[1] > 0)) return { ok: false, message: "Şablon boyutu bilinmiyor." };
+
+  // Referans çerçeve: büyük için fotoğrafın kendisi, diğerleri için şablonun büyük alanı
+  const frameOf = (cfg: { areas?: Record<string, unknown>[]; size?: number[] }) =>
+    place === "buyuk"
+      ? cfg.size && cfg.size[0] > 0 ? [[0, 0], [cfg.size[0], 0], [cfg.size[0], cfg.size[1]], [0, cfg.size[1]]] : null
+      : ((cfg.areas?.[0]?.corners as number[][] | undefined) ?? null);
+  const F = frameOf(scfg!)!;
+  const sub = (a: number[], b: number[]) => [a[0] - b[0], a[1] - b[1]];
+  const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1];
+  // köşeleri çerçevenin (u,v) eksenlerinde ifade et → hedef çerçevede aynı oranla yeniden kur (boy + konum + açı)
+  const fo = F[0], fu = sub(F[1], F[0]), fv = sub(F[3], F[0]);
+  const det = fu[0] * fv[1] - fu[1] * fv[0];
+  if (!det) return { ok: false };
+  const rel = C.map((p) => {
+    const d = sub(p, fo);
+    return [(d[0] * fv[1] - d[1] * fv[0]) / det, (fu[0] * d[1] - fu[1] * d[0]) / det];
+  });
+  void dot;
+  const stretch = place === "buyuk" ? !!sa.stretch : !!(sa.place_stretch as Record<string, boolean> | undefined)?.[place];
+
+  let q = supabase.from("mockup_templates").select("id, cfg").eq("product", src.product).neq("id", sourceId);
+  if (place === "buyuk") q = q.eq("kind", src.kind);
+  const { data: all } = await q;
+  let count = 0;
+  for (const tp of all ?? []) {
+    const cfg = (tp.cfg ?? null) as { areas?: Record<string, unknown>[]; size?: number[] } & Record<string, unknown>;
+    const a0 = cfg?.areas?.[0];
+    const TF = cfg ? frameOf(cfg) : null;
+    if (!cfg || !a0 || !TF || TF.length !== 4) continue;
+    const to = TF[0], tu = sub(TF[1], TF[0]), tv = sub(TF[3], TF[0]);
+    const n = rel.map(([a, b]) => [Math.round(to[0] + tu[0] * a + tv[0] * b), Math.round(to[1] + tu[1] * a + tv[1] * b)]);
+    const areas = [...cfg.areas!];
+    if (place === "buyuk") {
+      const xs = n.map((p) => p[0]), ys = n.map((p) => p[1]);
+      areas[0] = { ...a0, corners: n, rect: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], stretch, corners_before_copy: a0.corners ?? null };
+    } else {
+      const old = (a0.place_corners as Record<string, number[][]> | undefined)?.[place] ?? null;
+      const before = { ...((a0.place_corners_before_copy as Record<string, unknown> | undefined) ?? {}), [place]: old };
+      const pc = { ...((a0.place_corners as Record<string, number[][]> | undefined) ?? {}), [place]: n };
+      const ps = { ...((a0.place_stretch as Record<string, boolean> | undefined) ?? {}), [place]: stretch };
+      areas[0] = { ...a0, place_corners: pc, place_stretch: ps, place_corners_before_copy: before };
+    }
+    const { error } = await supabase.from("mockup_templates").update({ cfg: { ...cfg, areas } }).eq("id", tp.id);
+    if (!error) count++;
+  }
+  revalidatePath("/mockuplar");
+  return { ok: true, count };
+}

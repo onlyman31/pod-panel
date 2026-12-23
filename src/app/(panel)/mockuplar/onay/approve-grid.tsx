@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { addTemplateArea, approveTemplate, quickDesignUrls, removeTemplateArea, saveApproveTemplate } from "../actions";
+import { addTemplateArea, applyPlaceSizeToAll, approveTemplate, quickDesignUrls, removeTemplateArea, saveApproveTemplate } from "../actions";
 import { previewFetch } from "@/lib/engine-client";
 
 export type ApproveItem = {
@@ -338,6 +338,7 @@ function Card({
   }, [it.id, design, place, ver]);
 
   const [saving, setSaving] = useState(false);
+  const [sizeBusy, setSizeBusy] = useState(false);
   // önizleme yüklenirken ayar düğmesine basıldıysa, geç gelen eski önizleme ayar görünümünü kapatmasın
   const nudges = useRef(0);
   // ayar ekranda anında yapılır; kaydetme ve gerçek önizleme "Onayla"da
@@ -548,6 +549,26 @@ function Card({
                 ? "✓ Onayla (kaydet)"
                 : "✓ Onayla"}
       </button>
+      {ai === 0 && (
+        <button
+          type="button"
+          disabled={busy || saving || quick || sizeBusy}
+          title={quick ? "Önce bu alanı kaydet" : ""}
+          onClick={async () => {
+            const name = place === "cep" ? "cep" : place === "orta" ? "minimalist" : "büyük";
+            const kime = place === "buyuk" ? `aynı çekim türündeki (${KIND[it.kind] ?? it.kind}) bütün şablonlara` : "diğer bütün şablonlara";
+            if (!window.confirm(`Bu şablondaki ${name} alanının BOYU ve KONUMU ${kime} uygulansın mı? Onların mevcut ${name} ayarı bununla değişir (eski hali yedekte saklanır); sonra farklı duranları tek tek düzeltirsin.`)) return;
+            setSizeBusy(true);
+            const r = await applyPlaceSizeToAll(it.id, place);
+            setSizeBusy(false);
+            window.alert(r.ok ? `${r.count} şablona uygulandı. Sayfa yenileniyor.` : r.message ?? "Olmadı");
+            if (r.ok) window.location.reload();
+          }}
+          className="h-8 cursor-pointer rounded-lg border border-dashed border-accent text-xs font-semibold text-accent hover:bg-[#eef4ff] disabled:opacity-40"
+        >
+          {sizeBusy ? "Uygulanıyor…" : (place === "buyuk" ? "⇲ Boy ve konumu aynı türdeki şablonlara uygula" : "⇲ Boy ve konumu tüm şablonlara uygula")}
+        </button>
+      )}
     </>
   );
   return (
@@ -625,6 +646,8 @@ export function ApproveGrid({ items, designs, single }: { items: ApproveItem[]; 
   useEffect(() => {
     let dead = false;
     if (!design) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setDs({ light: null, dark: null }); // eski tasarım hızlı görünümde görünmesin
     // küçük tasarım kopyası ilk önizlemeyle oluşur: bulunana kadar birkaç kez tekrar dene
     let n = 0;
     let t: ReturnType<typeof setTimeout>;
