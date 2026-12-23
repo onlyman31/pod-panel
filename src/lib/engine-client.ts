@@ -22,6 +22,29 @@ export function setLocalEngine(on: boolean) {
   alive = null;
 }
 
+/** Sunucudaki (Vercel) motor yedek olarak kullanılsın mı? Varsayılan: evet */
+const KEY_VERCEL = "podMotorVercelKapali";
+export function vercelEngineOn(): boolean {
+  try {
+    return localStorage.getItem(KEY_VERCEL) !== "1";
+  } catch {
+    return true;
+  }
+}
+export function setVercelEngine(on: boolean) {
+  try {
+    if (on) localStorage.removeItem(KEY_VERCEL);
+    else localStorage.setItem(KEY_VERCEL, "1");
+  } catch {}
+}
+
+function noEngine(): Response {
+  return new Response(
+    JSON.stringify({ ok: false, error: "Bilgisayardaki mockup motoru açık değil, Vercel de kapalı (Ayarlar → Mockup motoru)." }),
+    { status: 503, headers: { "Content-Type": "application/json" } },
+  );
+}
+
 let alive: { ok: boolean; at: number } | null = null;
 export async function localEngineAlive(force = false): Promise<boolean> {
   if (!force && alive && Date.now() - alive.at < 20000) return alive.ok;
@@ -56,6 +79,17 @@ export async function previewFetch(init: RequestInit): Promise<Response> {
     } catch {
       /* aşağıda sunucuya düşer */
     }
+  }
+  if (!vercelEngineOn()) {
+    // Vercel kapalı: sunucudaki motoru çalıştırma. Önbellekte hazır görsel varsa onu ver, yoksa hata.
+    try {
+      const body = JSON.parse(String(init.body ?? "{}"));
+      const r = await fetch("/api/mockups/preview", { ...init, body: JSON.stringify({ ...body, plan: true }) });
+      if ((r.headers.get("content-type") ?? "").startsWith("image/")) return r;
+      const j = (await r.json().catch(() => null)) as { engine?: unknown } | null;
+      if (j && !j.engine) return new Response(JSON.stringify(j), { status: r.status, headers: { "Content-Type": "application/json" } });
+    } catch {}
+    return noEngine();
   }
   return fetch("/api/mockups/preview", init);
 }
