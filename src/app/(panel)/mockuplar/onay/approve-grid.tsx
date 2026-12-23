@@ -353,6 +353,7 @@ function Card({
 
   const [saving, setSaving] = useState(false);
   const [sizeBusy, setSizeBusy] = useState(false);
+  const [edgeOpen, setEdgeOpen] = useState(false);
   const [inclApproved, setInclApproved] = useState(false);
   // minimalist / cep için ayrı onay: o yerleşim bu şablonda kaydedildi mi
   const [placeOk, setPlaceOk] = useState<Record<string, boolean>>(() => ({ ...(it.approvedPlaces ?? {}) }));
@@ -408,6 +409,8 @@ function Card({
     return () => window.removeEventListener("keydown", k);
   }, [zoom]);
   const btn = "h-8 min-w-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs font-semibold hover:border-ink disabled:opacity-40";
+  // ana ayar düğmeleri (boyut ve konum): biraz daha büyük, kolay basılsın
+  const bigBtn = "h-10 min-w-10 cursor-pointer rounded-lg border border-line-strong bg-white px-2.5 text-base font-semibold hover:border-ink disabled:opacity-40";
   const [areaBusy, setAreaBusy] = useState(false);
   const controls = (
     <>
@@ -464,76 +467,63 @@ function Card({
           </button>
         )}
       </div>
-      <div className="flex flex-wrap gap-1">
-        <button type="button" className={btn} onClick={() => nudge("buyut")}>
-          Büyüt
+      <div className="flex flex-wrap items-center gap-1 text-[11px]">
+        <span className="w-12 text-muted">Boyut:</span>
+        <button type="button" className={bigBtn} onClick={() => nudge("buyut")} title="Oranı koruyarak büyüt">
+          ＋ Büyüt
         </button>
-        <button type="button" className={btn} onClick={() => nudge("kucult")}>
-          Küçült
-        </button>
-        <button type="button" className={btn} onClick={() => nudge("yukari")} title="Yukarı">
-          ↑
-        </button>
-        <button type="button" className={btn} onClick={() => nudge("asagi")} title="Aşağı">
-          ↓
-        </button>
-        <button type="button" className={btn} onClick={() => nudge("sola")} title="Sola">
-          ←
-        </button>
-        <button type="button" className={btn} onClick={() => nudge("saga")} title="Sağa">
-          →
-        </button>
-        <button type="button" className={btn} onClick={() => nudge("sol_don")} title="Sola döndür (1°)">
-          ↺
-        </button>
-        <button type="button" className={btn} onClick={() => nudge("sag_don")} title="Sağa döndür (1°)">
-          ↻
+        <button type="button" className={bigBtn} onClick={() => nudge("kucult")} title="Oranı koruyarak küçült">
+          － Küçült
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-1 text-[11px]">
-        <span className="text-muted">Genişlet{stretchNow ? " (tasarım esner)" : ""}:</span>
-        <button type="button" className={btn} onClick={() => nudge("gen_sol")} title="Sol kenarı genişlet">
-          ⇤ Sol
-        </button>
-        <button type="button" className={btn} onClick={() => nudge("gen_sag")} title="Sağ kenarı genişlet">
-          Sağ ⇥
-        </button>
-        <button type="button" className={btn} onClick={() => nudge("gen_ust")} title="Üst kenarı genişlet">
-          ⤒ Üst
-        </button>
-        <button type="button" className={btn} onClick={() => nudge("gen_alt")} title="Alt kenarı genişlet">
-          ⤓ Alt
-        </button>
+        <span className="w-12 text-muted">Konum:</span>
+        <button type="button" className={bigBtn} onClick={() => nudge("yukari")} title="Yukarı">↑</button>
+        <button type="button" className={bigBtn} onClick={() => nudge("asagi")} title="Aşağı">↓</button>
+        <button type="button" className={bigBtn} onClick={() => nudge("sola")} title="Sola">←</button>
+        <button type="button" className={bigBtn} onClick={() => nudge("saga")} title="Sağa">→</button>
+        <button type="button" className={bigBtn} onClick={() => nudge("sol_don")} title="Sola döndür (1°)">↺</button>
+        <button type="button" className={bigBtn} onClick={() => nudge("sag_don")} title="Sağa döndür (1°)">↻</button>
       </div>
-      <div className="flex flex-wrap items-center gap-1 text-[11px]">
-        <span className="text-muted">Daralt:</span>
-        <button type="button" className={btn} onClick={() => nudge("dar_sol")} title="Sol kenarı içeri al">
-          Sol ⇥
+      {stretchNow && (
+        <button
+          type="button"
+          className={btn + " self-start"}
+          title="Esnetmeyi kapat: tasarım kendi oranıyla sığar"
+          onClick={() => {
+            nudges.current++;
+            setSmap((l) => l.map((m, i) => (i === ai ? { ...m, [place]: false } : m)));
+            setQuick(true);
+          }}
+        >
+          Oranı koru (esnetmeyi kapat)
         </button>
-        <button type="button" className={btn} onClick={() => nudge("dar_sag")} title="Sağ kenarı içeri al">
-          ⇤ Sağ
-        </button>
-        <button type="button" className={btn} onClick={() => nudge("dar_ust")} title="Üst kenarı aşağı al">
-          ⤓ Üst
-        </button>
-        <button type="button" className={btn} onClick={() => nudge("dar_alt")} title="Alt kenarı yukarı al">
-          ⤒ Alt
-        </button>
-        {stretchNow && (
-          <button
-            type="button"
-            className={btn}
-            title="Esnetmeyi kapat: tasarım kendi oranıyla sığar"
-            onClick={() => {
-              nudges.current++;
-              setSmap((l) => l.map((m, i) => (i === ai ? { ...m, [place]: false } : m)));
-              setQuick(true);
-            }}
-          >
-            Oranı koru
-          </button>
-        )}
-      </div>
+      )}
+      <button
+        type="button"
+        onClick={() => setEdgeOpen((v) => !v)}
+        className="self-start cursor-pointer text-[11px] font-semibold text-muted hover:text-ink"
+      >
+        {edgeOpen ? "▾" : "▸"} Kenarları ayrı ayarla (genişlet / daralt)
+      </button>
+      {edgeOpen && (
+        <div className="flex flex-col gap-1 rounded-md bg-[#f6f7f9] p-1.5">
+          <div className="flex flex-wrap items-center gap-1 text-[11px]">
+            <span className="w-14 text-muted">Genişlet{stretchNow ? " (esner)" : ""}:</span>
+            <button type="button" className={btn} onClick={() => nudge("gen_sol")} title="Sol kenarı genişlet">⇤ Sol</button>
+            <button type="button" className={btn} onClick={() => nudge("gen_sag")} title="Sağ kenarı genişlet">Sağ ⇥</button>
+            <button type="button" className={btn} onClick={() => nudge("gen_ust")} title="Üst kenarı genişlet">⤒ Üst</button>
+            <button type="button" className={btn} onClick={() => nudge("gen_alt")} title="Alt kenarı genişlet">⤓ Alt</button>
+          </div>
+          <div className="flex flex-wrap items-center gap-1 text-[11px]">
+            <span className="w-14 text-muted">Daralt:</span>
+            <button type="button" className={btn} onClick={() => nudge("dar_sol")} title="Sol kenarı içeri al">Sol ⇥</button>
+            <button type="button" className={btn} onClick={() => nudge("dar_sag")} title="Sağ kenarı içeri al">⇤ Sağ</button>
+            <button type="button" className={btn} onClick={() => nudge("dar_ust")} title="Üst kenarı aşağı al">⤓ Üst</button>
+            <button type="button" className={btn} onClick={() => nudge("dar_alt")} title="Alt kenarı yukarı al">⤒ Alt</button>
+          </div>
+        </div>
+      )}
       <button
         type="button"
         disabled={busy || saving}
