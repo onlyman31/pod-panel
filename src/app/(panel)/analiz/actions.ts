@@ -74,7 +74,7 @@ export async function finishSync(startedAt: string) {
 }
 
 /** Köprü eklentisini panele bağlamak için: köprü anahtarı + mağaza no + tarayıcı ayarları (sadece bu hesaba) */
-export async function getKopruPairing(): Promise<{ ok: true; token: string; shopId: number; delaySec: number; nightHour: number } | { ok: false; error: string }> {
+export async function getKopruPairing(): Promise<{ ok: true; token: string; kwToken: string | null; shopId: number; delaySec: number; nightHour: number } | { ok: false; error: string }> {
   try {
     const supabase = await createClient();
     const { data: token, error } = await supabase.rpc("kopru_token_get");
@@ -85,7 +85,8 @@ export async function getKopruPairing(): Promise<{ ok: true; token: string; shop
     const { data: s } = await supabase.from("app_settings").select("data").maybeSingle();
     const { normalizeSettings } = await import("@/lib/app-settings");
     const st = normalizeSettings((s?.data as Record<string, unknown>) ?? {});
-    return { ok: true, token: token as string, shopId: c.shop_id, delaySec: st.browser.delaySec, nightHour: st.browser.nightHour };
+    const { data: kw } = await supabase.rpc("kw_token_get");
+    return { ok: true, token: token as string, kwToken: (kw as string) ?? null, shopId: c.shop_id, delaySec: st.browser.delaySec, nightHour: st.browser.nightHour };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Bilinmeyen hata" };
   }

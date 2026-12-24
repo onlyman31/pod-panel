@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "POD Panel Köprü",
-  "version": "1.2.0",
-  "description": "Etsy İstatistik sayfasındaki ilan rakamlarını insan hızında okuyup POD Panel'e yazar. Etsy'de hiçbir şeyi değiştirmez.",
+  "version": "1.3.0",
+  "description": "Etsy İstatistik ve eRank'i senin oturumunla, insan hızında okuyup POD Panel'e yazar. Etsy'de hiçbir şeyi değiştirmez.",
   "permissions": [
     "alarms",
     "storage",
@@ -10,7 +10,8 @@
   ],
   "host_permissions": [
     "https://www.etsy.com/*",
-    "https://pod-panel.vercel.app/*"
+    "https://pod-panel.vercel.app/*",
+    "https://members.erank.com/*"
   ],
   "background": {
     "service_worker": "background.js"

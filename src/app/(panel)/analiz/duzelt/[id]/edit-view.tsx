@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { runErankNow } from "@/lib/kopru-client";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { repeatedWords } from "@/lib/seo-score";
 import { scoreListing } from "@/lib/shop-analysis";
@@ -25,6 +27,8 @@ export function EditView({ initial }: { initial: EditData }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, start] = useTransition();
   const fileRef = useRef<HTMLInputElement>(null);
+  const router = useRouter();
+  const [erank, setErank] = useState<string | null>(null);
 
   const live = useMemo(() => scoreListing({ title, tags }), [title, tags]);
   const old = useMemo(() => scoreListing(saved), [saved]);
@@ -280,15 +284,20 @@ export function EditView({ initial }: { initial: EditData }) {
                   onClick={() =>
                     start(async () => {
                       const r = await askErank(unknown);
-                      if (r.ok) {
-                        setPending([...pending, ...unknown.map(norm)]);
-                        setMsg({ ok: true, text: `${r.data} kelime eRank kuyruğuna eklendi; günlük eRank görevi bakınca rakamları burada görürsün.` });
-                      } else setMsg({ ok: false, text: r.error });
+                      if (!r.ok) return setMsg({ ok: false, text: r.error });
+                      setPending([...pending, ...unknown.map(norm)]);
+                      setErank("eRank'te aranıyor…");
+                      const res = await runErankNow((st) => setErank(st.running ? `${st.msg} (${st.done}/${st.total})` : st.msg));
+                      setErank(null);
+                      if (res.ok) {
+                        setMsg({ ok: true, text: "eRank'te arandı; rakamlar ve öneriler güncellendi." });
+                        router.refresh();
+                      } else setMsg({ ok: false, text: `${res.reason ?? "eRank'e ulaşılamadı."} Kelimeler kuyrukta; gece görevi arayacak.` });
                     })
                   }
                   className="h-9 cursor-pointer rounded-xl border border-line-strong bg-white px-3.5 text-sm font-semibold hover:border-accent hover:text-accent"
                 >
-                  🔎 Bakılmamış {unknown.length} kelimeyi eRank&apos;e sor
+                  {erank ?? <>🔎 Bakılmamış {unknown.length} kelimeyi eRank&apos;te şimdi ara</>}
                 </button>
               )}
             </div>

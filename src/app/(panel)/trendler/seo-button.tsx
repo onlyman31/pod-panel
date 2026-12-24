@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { SeoResult } from "@/lib/seo";
 import { MATERIALS, seoScore } from "@/lib/seo-score";
+import { runErankNow } from "@/lib/kopru-client";
 
 const fmt = (n: number) => n.toLocaleString("tr-TR");
 
@@ -15,13 +16,27 @@ export function SeoButton({ designId, initial, images = 0 }: { designId: string;
   const [copied, setCopied] = useState("");
   const [tpl, setTpl] = useState<string | null>(null);
   const [tplSaved, setTplSaved] = useState(false);
+  const [erank, setErank] = useState<string | null>(null);
 
   const run = async (fresh = false, personal?: "none" | "photo" | "text") => {
     setBusy(true);
     setErr("");
     try {
       const r = await fetch("/api/designs/seo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ designId, fresh, ...(personal ? { personal } : {}) }) });
-      const j = (await r.json()) as { ok: boolean; seo?: SeoResult; error?: string };
+      let j = (await r.json()) as { ok: boolean; seo?: SeoResult; error?: string };
+      // eRank verisi yoksa: köprü eRank'te şimdi arasın, gelince SEO kendiliğinden yeniden yazılsın (en fazla 2 tur)
+      for (let round = 0; round < 2 && j.ok && j.seo?.status === "waiting"; round++) {
+        setSeo(j.seo);
+        setErank("eRank'te şimdi aranıyor…");
+        const res = await runErankNow((st) => setErank(st.running ? `${st.msg} (${st.done}/${st.total})` : st.msg));
+        setErank(null);
+        if (!res.ok) {
+          setErr(`${res.reason ?? "eRank'e ulaşılamadı."} Aramalar kuyrukta; gece görevi arayınca tekrar bas.`);
+          break;
+        }
+        const r2 = await fetch("/api/designs/seo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ designId, ...(personal ? { personal } : {}) }) });
+        j = (await r2.json()) as { ok: boolean; seo?: SeoResult; error?: string };
+      }
       if (j.ok && j.seo) setSeo(j.seo);
       else setErr(j.error ?? "Yazılamadı.");
     } catch {
@@ -78,7 +93,7 @@ export function SeoButton({ designId, initial, images = 0 }: { designId: string;
               </select>
               <span className="text-xs text-muted">Değiştirince SEO yeniden yazılır: başlık &quot;Custom/Personalized&quot; ile başlar, açıklamaya kişiselleştirme bölümü girer.</span>
             </label>
-            {busy && <p className="text-sm">Yazılıyor… (yaklaşık 30 sn)</p>}
+            {busy && <p className="text-sm">{erank ? `🔎 ${erank}` : "Yazılıyor… (yaklaşık 30 sn)"}</p>}
             {err && <p className="text-sm font-semibold text-warn">{err}</p>}
 
             {!busy && seo?.status === "waiting" && (

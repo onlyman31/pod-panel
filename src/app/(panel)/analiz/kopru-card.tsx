@@ -4,27 +4,10 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getKopruPairing } from "./actions";
 
-// Eklentinin sabit kimliği (manifest'teki key'den gelir)
-export const KOPRU_ID = "podkkipfohgbgegjgccobokaibajophl";
+import { KOPRU_ID, kopruSend as send } from "@/lib/kopru-client";
+export { KOPRU_ID };
 
-type Ping = { ok: boolean; version: string; paired: boolean; lastRun: number | null; lastError: string | null; progress: { state: string; msg: string } | null; running: boolean };
-type ChromeRt = { runtime?: { sendMessage?: (id: string, msg: unknown, cb: (r: unknown) => void) => void; lastError?: unknown } };
-
-function send<T>(msg: unknown): Promise<T | null> {
-  return new Promise((resolve) => {
-    const c = (window as unknown as { chrome?: ChromeRt }).chrome;
-    if (!c?.runtime?.sendMessage) return resolve(null);
-    try {
-      c.runtime.sendMessage(KOPRU_ID, msg, (r) => {
-        void c.runtime?.lastError;
-        resolve((r as T) ?? null);
-      });
-    } catch {
-      resolve(null);
-    }
-    setTimeout(() => resolve(null), 4000);
-  });
-}
+type Ping = { ok: boolean; version: string; paired: boolean; kw?: boolean; lastRun: number | null; lastError: string | null; progress: { state: string; msg: string } | null; running: boolean };
 
 export function KopruCard({ lastPanelRun }: { lastPanelRun: string | null }) {
   const router = useRouter();
@@ -40,6 +23,11 @@ export function KopruCard({ lastPanelRun }: { lastPanelRun: string | null }) {
       setSt("yok");
       return null;
     }
+    if (p.paired && p.kw === false) {
+      // eski eşleşme: eRank anahtarını da ver (köprü eRank'te anlık arama yapabilsin)
+      const pr = await getKopruPairing();
+      if (pr.ok) await send({ type: "pair", token: pr.token, kwToken: pr.kwToken, shopId: pr.shopId, delaySec: pr.delaySec, nightHour: pr.nightHour });
+    }
     if (!p.paired) {
       const pr = await getKopruPairing();
       if (!pr.ok) {
@@ -47,7 +35,7 @@ export function KopruCard({ lastPanelRun }: { lastPanelRun: string | null }) {
         setSt("hata");
         return p;
       }
-      await send({ type: "pair", token: pr.token, shopId: pr.shopId, delaySec: pr.delaySec, nightHour: pr.nightHour });
+      await send({ type: "pair", token: pr.token, kwToken: pr.kwToken, shopId: pr.shopId, delaySec: pr.delaySec, nightHour: pr.nightHour });
       const p2 = await send<Ping>({ type: "ping" });
       setPing(p2);
       setSt(p2?.paired ? "hazir" : "hata");
@@ -76,7 +64,7 @@ export function KopruCard({ lastPanelRun }: { lastPanelRun: string | null }) {
     setErr(null);
     // ayarlar değişmiş olabilir: her çekimden önce yeniden eşle
     const pr = await getKopruPairing();
-    if (pr.ok) await send({ type: "pair", token: pr.token, shopId: pr.shopId, delaySec: pr.delaySec, nightHour: pr.nightHour });
+    if (pr.ok) await send({ type: "pair", token: pr.token, kwToken: pr.kwToken, shopId: pr.shopId, delaySec: pr.delaySec, nightHour: pr.nightHour });
     const r = await send<{ ok: boolean }>({ type: "run" });
     if (!r?.ok) {
       setErr("Köprüye ulaşılamadı.");

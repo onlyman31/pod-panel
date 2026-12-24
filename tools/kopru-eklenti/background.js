@@ -194,19 +194,122 @@ async function runJob(ranges, why) {
   }
 }
 
+// ---------- eRank: bekleyen aramaları ŞİMDİ, kullanıcının eRank oturumuyla, arka planda ara ----------
+const ERANK_API = `${PANEL}/api/keywords/erank`;
+
+// eRank sayfasının içinde çalışır: bir aramanın ilgili kelimeleri (en fazla 2 sayfa) + rekabet
+async function erankSearch(seed) {
+  const sleepIn = (ms) => new Promise((r) => setTimeout(r, ms));
+  const counter = (document.body.innerText.match(/Searches:\s*(\d+)\s*\/\s*(\d+)/) || []).slice(1).map(Number);
+  if (counter.length === 2 && counter[1] - counter[0] < 5) return { stop: true, error: `eRank günlük arama hakkı doldu (${counter[0]}/${counter[1]})` };
+  const items = [];
+  for (let page = 1; page <= 2; page++) {
+    const q = new URLSearchParams({
+      keyword: seed, marketplace: "etsy", country: "USA",
+      "opensearch_filters[exact_match]": "false", "opensearch_filters[phrase_match]": "false",
+      "opensearch_filters[default_match]": "true", "opensearch_filters[broad_match]": "false",
+      page: String(page), per_page: "100",
+    });
+    const r = await fetch("/api/keyword-tool/related-searches?" + q, { headers: { accept: "application/json", "x-requested-with": "XMLHttpRequest" }, credentials: "include" });
+    if (r.status === 401 || r.status === 403 || r.status === 419) return { stop: true, error: "eRank oturumu kapalı; bu Chrome'da eRank'e giriş yap." };
+    if (!r.ok) return { error: "eRank " + r.status };
+    const j = await r.json();
+    for (const k of j.data || []) {
+      items.push({
+        keyword: k.keyword,
+        searches: k.avg_searches?.order_value ?? 0,
+        clicks: k.avg_clicks?.order_value ?? 0,
+        ctr: k.ctr?.order_value ?? 0,
+        competition: k.competition?.order_value ? k.competition.order_value : null,
+        chars: k.character_count ?? (k.keyword || "").length,
+        trend: (k.search_trend || []).map((t) => ({ date: t.date, value: t.value })),
+      });
+    }
+    if (page * 100 >= (j.meta?.total ?? 0)) break;
+    await sleepIn(1500 + Math.random() * 1500);
+  }
+  const xsrf = decodeURIComponent((document.cookie.match(/XSRF-TOKEN=([^;]+)/) || [])[1] || "");
+  const need = items.filter((i) => i.searches >= 20).map((i) => i.keyword);
+  for (let k = 0; k < need.length; k += 100) {
+    const r = await fetch("/api/keyword-tool/competition", {
+      method: "POST", credentials: "include",
+      headers: { "Content-Type": "application/json", accept: "application/json", "x-requested-with": "XMLHttpRequest", "X-XSRF-TOKEN": xsrf },
+      body: JSON.stringify({ keyword: seed, marketplace: "etsy", country: "USA", keywords: need.slice(k, k + 100) }),
+    });
+    if (r.ok) {
+      const c = await r.json();
+      for (const it of items) if (c[it.keyword] && c[it.keyword].order_value != null) it.competition = c[it.keyword].order_value;
+    }
+    await sleepIn(800 + Math.random() * 800);
+  }
+  return { items };
+}
+
+let erankRunning = false;
+async function runErank(kwToken) {
+  if (erankRunning) return;
+  erankRunning = true;
+  const state = { running: true, done: 0, total: 0, msg: "eRank açılıyor…", error: null, at: Date.now() };
+  const save = () => set({ erank: { ...state, at: Date.now() } });
+  await save();
+  let tabId = null;
+  const post = (b) => fetch(ERANK_API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: kwToken, ...b }) }).then((r) => r.json());
+  try {
+    const first = await post({ action: "pending", limit: 15 });
+    const seeds = first.seeds || [];
+    if (first.error) throw new Error("Panel: " + first.error);
+    state.total = seeds.length;
+    if (!seeds.length) {
+      state.msg = "Bekleyen arama yok";
+      return;
+    }
+    const tab = await chrome.tabs.create({ url: "https://members.erank.com/keyword-tool", active: false });
+    tabId = tab.id;
+    await waitTabLoaded(tabId);
+    await sleep(2500);
+    for (const seed of seeds) {
+      state.msg = `eRank'te aranıyor: ${seed}`;
+      await save();
+      const [{ result }] = await chrome.scripting.executeScript({ target: { tabId }, func: erankSearch, args: [seed] });
+      if (result?.stop) throw new Error(result.error);
+      if (result?.error) await post({ action: "ingest", seed, items: [], failed: true, note: result.error });
+      else await post({ action: "ingest", seed, items: result?.items ?? [] });
+      state.done++;
+      await save();
+      await sleep(2000 + Math.random() * 2000);
+    }
+    state.msg = "Bitti";
+  } catch (e) {
+    state.error = String(e.message || e);
+    state.msg = state.error;
+  } finally {
+    if (tabId) chrome.tabs.remove(tabId).catch(() => null);
+    state.running = false;
+    await save();
+    erankRunning = false;
+  }
+}
+
 // Panelden gelen mesajlar (sadece pod-panel.vercel.app)
 chrome.runtime.onMessageExternal.addListener((msg, sender, reply) => {
   if (!sender.origin || !sender.origin.startsWith(PANEL)) return;
   (async () => {
     if (msg?.type === "ping") {
-      const s = await get(["token", "lastRun", "lastError", "progress", "delaySec", "nightHour"]);
-      return reply({ ok: true, version: VERSION, paired: !!s.token, lastRun: s.lastRun ?? null, lastError: s.lastError ?? null, progress: s.progress ?? null, running });
+      const s = await get(["token", "kwToken", "lastRun", "lastError", "progress", "delaySec", "nightHour", "erank"]);
+      return reply({ ok: true, version: VERSION, paired: !!s.token, kw: !!s.kwToken, erank: s.erank ?? null, lastRun: s.lastRun ?? null, lastError: s.lastError ?? null, progress: s.progress ?? null, running });
     }
     if (msg?.type === "pair") {
       if (!/^[0-9a-f]{48}$/.test(msg.token || "") || !msg.shopId) return reply({ ok: false, error: "Geçersiz eşleşme" });
+      if (/^[0-9a-f]{48}$/.test(msg.kwToken || "")) await set({ kwToken: msg.kwToken });
       await set({ token: msg.token, shopId: String(msg.shopId), delaySec: Math.min(60, Math.max(5, Number(msg.delaySec) || 8)), nightHour: Math.min(23, Math.max(0, Number(msg.nightHour) || 3)) });
       await scheduleNight();
       return reply({ ok: true });
+    }
+    if (msg?.type === "erank") {
+      const { kwToken } = await get("kwToken");
+      if (!kwToken) return reply({ ok: false, error: "Köprü eRank anahtarını almamış; Mağaza analizi sayfasını bir kez aç." });
+      runErank(kwToken);
+      return reply({ ok: true, started: true });
     }
     if (msg?.type === "run") {
       const ranges = Array.isArray(msg.ranges) ? msg.ranges.filter((r) => RANGES.includes(r)) : RANGES;
