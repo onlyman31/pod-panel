@@ -266,6 +266,7 @@ function AmbigBox({ rows }: { rows: Ambig[] }) {
   const router = useRouter();
   const [busy, start] = useTransition();
   const [done, setDone] = useState<Record<number, number>>({});
+  const [copied, setCopied] = useState<number | null>(null);
   const multi = rows.filter((r) => r.candidates.length > 1 && !done[r.id]);
   const none = rows.filter((r) => r.candidates.length === 0);
   if (!multi.length && !none.length) return null;
@@ -290,21 +291,34 @@ function AmbigBox({ rows }: { rows: Ambig[] }) {
               </div>
               <div className="flex flex-wrap gap-2">
                 {r.candidates.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => pick(r.id, c.id)}
-                    title={c.title}
-                    className="flex w-[260px] cursor-pointer items-center gap-2 rounded-lg border border-line-strong bg-white p-2 text-left text-[12px] hover:border-accent disabled:opacity-60"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {c.image ? <img src={c.image} alt="" className="h-12 w-12 shrink-0 rounded-md object-cover" /> : <span className="h-12 w-12 shrink-0 rounded-md bg-[#eef0f4]" />}
-                    <span className="min-w-0">
-                      <span className="line-clamp-2 font-semibold">{c.title}</span>
-                      <span className="text-[11px] text-muted">#{c.id} · {c.state === "active" ? "aktif" : c.state}</span>
-                    </span>
-                  </button>
+                  <div key={c.id} className="flex w-[280px] flex-col gap-1.5 rounded-lg border border-line-strong bg-white p-2 text-[12px]">
+                    <div className="flex items-center gap-2">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      {c.image ? <img src={c.image} alt="" className="h-12 w-12 shrink-0 rounded-md object-cover" /> : <span className="h-12 w-12 shrink-0 rounded-md bg-[#eef0f4]" />}
+                      <span className="line-clamp-2 min-w-0 font-semibold" title={c.title}>{c.title}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(String(c.id));
+                          setCopied(c.id);
+                          setTimeout(() => setCopied((x) => (x === c.id ? null : x)), 1500);
+                        }}
+                        title="İlan numarasını kopyala"
+                        className="cursor-pointer rounded-md bg-[#eef1f6] px-2 py-1 font-mono text-[11px] font-semibold text-[#4b5563] hover:bg-[#e2e7ef]"
+                      >
+                        {copied === c.id ? "✓ kopyalandı" : `📋 ${c.id}`}
+                      </button>
+                      <a href={`https://www.etsy.com/listing/${c.id}`} target="_blank" rel="noreferrer" className="rounded-md px-1.5 py-1 text-[11px] font-semibold text-accent hover:underline">
+                        Etsy&apos;de aç ↗
+                      </a>
+                      <span className="text-[11px] text-muted">{c.state === "active" ? "aktif" : c.state}</span>
+                    </div>
+                    <button type="button" disabled={busy} onClick={() => pick(r.id, c.id)} className="h-8 cursor-pointer rounded-md bg-accent text-[12px] font-semibold text-white hover:brightness-105 disabled:opacity-60">
+                      Bu ilan
+                    </button>
+                  </div>
                 ))}
               </div>
             </div>
