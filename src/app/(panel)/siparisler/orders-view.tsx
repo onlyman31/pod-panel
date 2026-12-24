@@ -207,7 +207,7 @@ export function OrdersView({
                     )}
                     {o.status === "ExternalOrder" && (
                       <Link href={`/siparisler/esle/${encodeURIComponent(o.id)}`} className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#4f46e5] px-3 text-[12.5px] font-semibold text-white hover:brightness-110">
-                        🔗 Eşle ve tasarımı yerleştir
+                        🖼 Baskı dosyasını hazırla
                       </Link>
                     )}
                     {o.status === "ExternalOrder" && <MappingHint row={o} rules={rules} />}

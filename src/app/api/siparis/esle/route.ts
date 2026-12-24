@@ -5,7 +5,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import sharp from "sharp";
 import { createClient, getAuth } from "@/lib/supabase/server";
-import { createOrder, getCatalog, getOrder, PodbulError, type CatalogProduct } from "@/lib/podbul";
+import { getCatalog, getOrder, PodbulError, type CatalogProduct } from "@/lib/podbul";
 import { etsyFetch } from "@/lib/etsy";
 import { downloadFile, searchDesignsWide, FILE_ID_RE } from "@/lib/drive";
 
@@ -177,11 +177,8 @@ export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient();
     const order = await getOrder(b.id);
-    if (order.orderStatus !== "ExternalOrder") return NextResponse.json({ ok: false, error: `Bu sipariş "Eşleme bekliyor" durumunda değil (${order.orderStatus}). İkinci kez gönderilmez.` });
+
     const receiptId = order.orderIdFromMarketPlace ?? "";
-    // Aynı Etsy siparişi için panelden daha önce sipariş açılmış mı? (çift sipariş olmasın)
-    const { data: prev } = await supabase.from("podbul_panel_orders").select("podbul_id").eq("receipt_id", receiptId).maybeSingle();
-    if (prev) return NextResponse.json({ ok: false, error: `Bu Etsy siparişi için panelden zaten sipariş açılmış (Podbul: ${prev.podbul_id}). İkinci kez gönderilmez.` });
 
     const product = (await getCatalog()).find((p) => p.id === b.productId);
     if (!product) return NextResponse.json({ ok: false, error: "Ürün katalogda bulunamadı." });
@@ -199,7 +196,7 @@ export async function POST(req: NextRequest) {
     } else return NextResponse.json({ ok: false, error: "Tasarım seçilmedi." });
 
     // Baskı dosyası: Podbul'un kutusuyla aynı oran, 300 DPI. Kutu ölçüsü katalogdan (yoksa 14×16 inç).
-    const art = (product.artworkSizes ?? []).find((a) => /front/i.test(a.side)) ?? null;
+    const art = (product.artworkSizes ?? []).find((a) => ((b.printArea ?? 0) === 1 ? /back/i : /front/i).test(a.side)) ?? null;
     const ratio = art && art.printAreaWidthPx > 0 && art.printAreaHeightPx > 0 ? art.printAreaHeightPx / art.printAreaWidthPx : 16 / 14;
     const W = 4200;
     const H = Math.round(W * ratio);
@@ -226,44 +223,21 @@ export async function POST(req: NextRequest) {
     // Tasarımın baskıdaki gerçek çözünürlüğü: kaynak piksel ÷ basılan inç (Podbul 300 DPI istiyor)
     const dpi = Math.round(sw / (w / 300));
 
-    // Podbul dosyayı internetten indirir: 7 gün geçerli imzalı bağlantı
+    // Baskı dosyası panelde saklanır; Ercan indirip Podbul editörüne yükler (Podbul API'si Etsy siparişini eşleyemiyor:
+    // panelden sipariş açmak ayrı bir "özel sipariş" yaratıyordu → iki kez basılma riski, takip numarası Etsy'ye geçmiyor)
+    const safe = (x: string) => x.replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40);
+    const fname = `Siparis${receiptId}_${safe(product.name.match(/1717|6014/)?.[0] ?? "urun")}_${safe(color.name)}_${safe(size.name)}_${dpi}dpi.png`;
     const path = `${me.id}/siparis/baski-${receiptId}-${Date.now()}.png`;
     const up = await supabase.storage.from("designs").upload(path, png, { contentType: "image/png", upsert: true });
     if (up.error) return NextResponse.json({ ok: false, error: "Baskı dosyası kaydedilemedi." });
-    const { data: signed } = await supabase.storage.from("designs").createSignedUrl(path, 7 * 86400);
-    if (!signed?.signedUrl) return NextResponse.json({ ok: false, error: "Baskı dosyası bağlantısı oluşturulamadı." });
+    const { data: signed } = await supabase.storage.from("designs").createSignedUrl(path, 7 * 86400, { download: fname });
+    if (!signed?.signedUrl) return NextResponse.json({ ok: false, error: "İndirme bağlantısı oluşturulamadı." });
 
-    // Adres Etsy'den
-    const { data: c } = await supabase.from("etsy_oauth").select("shop_id").maybeSingle();
-    const r = await etsyFetch<Receipt>(`/shops/${c?.shop_id}/receipts/${encodeURIComponent(receiptId)}`);
-    const tx = r.transactions?.[0];
-    const podbulId = await createOrder({
-      storeOrderId: receiptId,
-      customerEmail: r.buyer_email,
-      customerUsername: r.name,
-      isGift: !!r.is_gift,
-      giftMessage: r.gift_message,
-      shipTo: { name: r.name, street1: r.first_line, street2: r.second_line, city: r.city, state: r.state ?? "", postalCode: r.zip, country: r.country_iso },
-      items: [
-        {
-          name: tx?.title?.slice(0, 200) ?? product.name,
-          categoryId: product.categoryId,
-          productId: product.id,
-          colorId: color.id,
-          sizeId: size.id,
-          printArea: b.printArea ?? 0,
-          quantity: tx?.quantity ?? 1,
-          imageUrl1: signed.signedUrl,
-          sku: tx?.sku ?? null,
-        },
-      ],
-    });
     // Seçilen tasarımı ilana bağla: aynı ilanın sonraki siparişinde kendiliğinden gelir
     if (b.listingId && Number.isFinite(b.listingId)) {
       await supabase.from("listing_designs").upsert({ listing_id: b.listingId, drive_id: b.design.driveId ?? null, storage_path: b.design.driveId ? null : (b.design.storagePath ?? null), name: String(b.designName ?? "").slice(0, 300), updated_at: new Date().toISOString() });
     }
-    await supabase.from("podbul_panel_orders").insert({ receipt_id: receiptId, podbul_id: podbulId, external_id: order.id, print_path: path, product_id: product.id, color_id: color.id, size_id: size.id, place: { ...b.place, factor: f } });
-    return NextResponse.json({ ok: true, podbulId, dpi, factor: f });
+    return NextResponse.json({ ok: true, url: signed.signedUrl, fileName: fname, dpi, factor: f });
   } catch (e) {
     return NextResponse.json({ ok: false, error: e instanceof PodbulError ? e.message : e instanceof Error ? e.message : "Hata" });
   }

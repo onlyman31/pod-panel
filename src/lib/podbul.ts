@@ -367,3 +367,9 @@ export async function createOrder(o: { storeOrderId: string; customerEmail?: str
   const r = await call<{ id: string }>("/orders/create", { method: "POST", body: JSON.stringify(o), token });
   return r.id;
 }
+
+/** Ödenmemiş bir siparişi iptal eder (para hareketi yok). Sadece panelin kendi açtığı siparişler için kullanılır. */
+export async function cancelOrder(id: string) {
+  const token = await getToken();
+  await call<unknown>(`/orders/${encodeURIComponent(id)}/cancel`, { method: "POST", token });
+}

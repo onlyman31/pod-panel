@@ -5,7 +5,6 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { DesignPicker, type PickedDesign } from "../../../eslemeler/design-picker";
-import { PayBox } from "../../pay-box";
 import { createBrowser } from "@/lib/supabase/browser";
 
 type Product = {
@@ -92,7 +91,7 @@ export function Editor({ d }: { d: Data }) {
 
   // Yerleşim (L kutusuna göre): w = tasarım genişliği / kutu genişliği; top = üst kenar / kutu yüksekliği; cx = merkez / kutu genişliği
   const [place, setPlace] = useState({ w: 1, top: 0, cx: 0.5 });
-  const art = product?.artwork.find((a) => /front/i.test(a.side)) ?? null;
+  const art = product?.artwork.find((a) => (area === 1 ? /back/i : /front/i).test(a.side)) ?? null;
   const ratio = art && art.w > 0 ? art.h / art.w : 16 / 14;
   const BOX_H = Math.round(BOX_W * ratio);
   const isLong = !!product && /6014|long/i.test(product.name);
@@ -142,8 +141,7 @@ export function Editor({ d }: { d: Data }) {
   };
 
   const [busy, start] = useTransition();
-  const [confirm, setConfirm] = useState(false);
-  const [res, setRes] = useState<{ ok: boolean; error?: string; podbulId?: string; dpi?: number; factor?: number } | null>(null);
+  const [res, setRes] = useState<{ ok: boolean; error?: string; url?: string; fileName?: string; dpi?: number; factor?: number } | null>(null);
   const ready = !!(product && size && color && design && d.etsy);
   const send = () =>
     start(async () => {
@@ -168,7 +166,6 @@ export function Editor({ d }: { d: Data }) {
         .then((x) => x.json())
         .catch(() => ({ ok: false, error: "Sunucuya ulaşılamadı." }));
       setRes(r);
-      setConfirm(false);
     });
 
   return (
@@ -284,7 +281,7 @@ export function Editor({ d }: { d: Data }) {
           <div>
             <span className={lbl}>Baskı alanı</span>
             <select className={sel} value={area} disabled={!product} onChange={(e) => setArea(Number(e.target.value))}>
-              {(product?.printAreas ?? [0]).map((a) => <option key={a} value={a} disabled={a !== 0}>{AREAS[a] ?? a}{a !== 0 ? " (yakında)" : ""}</option>)}
+              {(product?.printAreas ?? [0]).map((a) => <option key={a} value={a} disabled={a !== 0 && a !== 1}>{AREAS[a] ?? a}{a !== 0 && a !== 1 ? " (Podbul'da tek tek)" : ""}</option>)}
             </select>
           </div>
 
@@ -321,34 +318,18 @@ export function Editor({ d }: { d: Data }) {
           </div>
 
           <div className="mt-1 border-t border-line pt-3">
-            {res?.ok ? (
-              <div className="flex flex-col gap-2">
-                <div className="rounded-lg bg-ok-bg px-3 py-2 text-[12.5px] font-semibold text-ok">
-                  ✓ Sipariş Podbul&apos;da açıldı (Oluşturuldu). Para çekilmedi.
-                  {res.dpi ? <span className="block font-normal">Baskı çözünürlüğü: {res.dpi} DPI{res.dpi < 250 ? " · düşük, kontrol et" : ""}</span> : null}
-                </div>
-                <PayBox orderId={res.podbulId!} productCost={null} />
+            {res && !res.ok && <p className="mb-2 rounded-lg bg-warn-bg px-3 py-2 text-[12.5px] font-semibold text-warn">{res.error}</p>}
+            {res?.ok && res.url ? (
+              <div className="mb-2 flex flex-col gap-2 rounded-lg bg-ok-bg px-3 py-2.5 text-[12.5px] text-ok">
+                <b>✓ Baskı dosyası hazır · {res.dpi} DPI{res.dpi && res.dpi < 300 ? " (300'ün altında, kontrol et)" : ""}</b>
+                <a href={res.url} className="inline-flex h-10 items-center justify-center rounded-lg bg-[#16a34a] text-sm font-semibold text-white hover:brightness-110">⬇ Dosyayı indir</a>
+                <span className="font-normal text-[#2f5d3a]">Podbul&apos;da siparişi aç → Ürünü Eşle → aynı ürün/beden/renk → Tasarım Yükle → bu dosyayı seç → &quot;Genişliği doldur&quot;. Dosya Podbul kutusunun tam ölçüsünde, yerleşim ve bedene göre küçültme içinde.</span>
               </div>
-            ) : (
-              <>
-                {res && !res.ok && <p className="mb-2 rounded-lg bg-warn-bg px-3 py-2 text-[12.5px] font-semibold text-warn">{res.error}</p>}
-                {!confirm ? (
-                  <button type="button" disabled={!ready || busy} onClick={() => setConfirm(true)} className="h-11 w-full cursor-pointer rounded-lg bg-accent text-sm font-semibold text-white hover:brightness-105 disabled:opacity-50">
-                    Kaydet ve Podbul&apos;a gönder
-                  </button>
-                ) : (
-                  <div className="flex flex-col gap-2 rounded-lg border border-accent bg-[#f3f7ff] p-3 text-[12.5px]">
-                    <b>Podbul&apos;da sipariş açılsın mı?</b>
-                    <span>{product?.name} · {size?.name} · {color?.name} · {AREAS[area]}{f < 1 ? ` · tasarım %${Math.round(f * 100)}` : ""}</span>
-                    <span className="text-muted">Sipariş &quot;Oluşturuldu&quot; olarak düşer, para çekilmez. Ödeme bir sonraki adımda kargo seçince ve sen onaylayınca yapılır.</span>
-                    <div className="flex gap-2">
-                      <button type="button" disabled={busy} onClick={send} className="h-9 flex-1 cursor-pointer rounded-lg bg-accent font-semibold text-white disabled:opacity-60">{busy ? "Hazırlanıyor…" : "Evet, gönder"}</button>
-                      <button type="button" disabled={busy} onClick={() => setConfirm(false)} className="h-9 cursor-pointer rounded-lg border border-line-strong px-3 font-semibold">Vazgeç</button>
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
+            ) : null}
+            <button type="button" disabled={!ready || busy} onClick={send} className="h-11 w-full cursor-pointer rounded-lg bg-accent text-sm font-semibold text-white hover:brightness-105 disabled:opacity-50">
+              {busy ? "Hazırlanıyor…" : res?.ok ? "Yeniden hazırla" : "🖼 Baskı dosyasını hazırla"}
+            </button>
+            <p className="mt-1.5 text-center text-[11.5px] text-muted">Podbul&apos;a sipariş gönderilmez, para çekilmez. Eşleme Podbul&apos;da yapılır; takip numarası Etsy&apos;ye kendiliğinden geçer.</p>
           </div>
         </section>
       </div>
