@@ -5,14 +5,20 @@ export type TxRow = { transaction_id: number; receipt_id: number; listing_id: nu
 export type CostRow = { receipt_id: string | null; cost: number; refund: number; created_at: string | null; supplier: string };
 export type Expense = { id: number; company: string; day: string; description: string; amount: number; currency: "USD" | "TRY"; recurring: boolean; source: string };
 
-export type LedgerKind = "satis" | "reklam" | "iade" | "odeme" | "kesinti";
+export type LedgerKind = "satis" | "reklam" | "iade" | "odeme" | "kesinti" | "vergi";
 /** Etsy ödeme hesabı kaydının türü (açıklama + tip metninden) */
 export function ledgerKind(l: Pick<LedgerRow, "description" | "ledger_type" | "amount">): LedgerKind {
   const t = `${l.ledger_type} ${l.description}`.toLowerCase();
   if (/deposit|disburse|transfer to|withdraw|payout/.test(t)) return "odeme";
-  if (/\bads?\b|advertis|promoted|offsite/.test(t) && !/offsite.*refund/.test(t)) return l.amount < 0 ? "reklam" : "kesinti";
+  // müşteriden toplanan satış vergisi: Etsy eyalete öder, bizim gelirimiz değil (gelirden düşülür, ayrı gösterilmez)
+  if (/sales_tax|sales tax|\bvat\b|\bgst\b/.test(t)) return "vergi";
+  // prolist = Etsy Ads, offsite_ads_fee = Offsite Ads
+  if (/prolist|ads|advertis|promoted|offsite/.test(t) && !/offsite.*refund/.test(t)) return l.amount < 0 ? "reklam" : "kesinti";
+  // ücret iadesi (transaction_refund vb.) Etsy kesintisinin geri gelmesidir, müşteri iadesi değil
+  if (/(transaction|listing|fee|processing|shipping)[_ ]?(fee[_ ]?)?refund/.test(t)) return "kesinti";
   if (/refund|reversal|chargeback|case/.test(t)) return "iade";
-  if (l.amount > 0 && /sale|payment|order|transaction(?! fee)/.test(t)) return "satis";
+  // satış: brüt ödeme (PAYMENT_GROSS = indirim sonrası ürün + kargo + vergi); billing_payment gibi fatura ödemeleri satış değil
+  if (l.amount > 0 && /payment_gross|\bsale\b|^sale/.test(t)) return "satis";
   return "kesinti"; // işlem / ödeme işleme / ilan / vergi / Etsy Plus vb. (+ olanlar geri iade edilen kesintidir)
 }
 
@@ -39,7 +45,7 @@ export function expandExpenses(list: Expense[], from: string, to: string, usdTry
 export type ListingProfit = { listing_id: number; title: string; qty: number; revenue: number; cost: number; fees: number; ads: number; refunds: number; net: number; orders: number; firstSale: string; suggestion: string };
 
 /** İlan bazında kâr: gelir − üretim maliyeti − Etsy kesintisi − reklam − iade. Sipariş bazlı tutarlar ilanlara fiyat payına göre dağıtılır. */
-export function listingProfit(tx: TxRow[], ledger: LedgerRow[], costs: CostRow[], adSpend: Record<number, number>): ListingProfit[] {
+export function listingProfit(tx: TxRow[], ledger: LedgerRow[], costs: CostRow[], adSpend: Record<number, number>, scale = 1): ListingProfit[] {
   const byReceipt = new Map<string, TxRow[]>();
   for (const t of tx) {
     const k = String(t.receipt_id);
@@ -58,7 +64,7 @@ export function listingProfit(tx: TxRow[], ledger: LedgerRow[], costs: CostRow[]
   for (const t of tx) {
     const p = get(t);
     p.qty += t.quantity;
-    p.revenue += t.price * t.quantity + t.shipping;
+    p.revenue += (t.price * t.quantity + t.shipping) * scale; // scale: liste fiyatından indirim sonrası gerçek tahsilata
     if (t.created_at < p.firstSale) p.firstSale = t.created_at;
   }
   for (const [, list] of byReceipt) for (const id of new Set(list.map((t) => t.listing_id ?? 0))) m.get(id)!.orders++;
@@ -74,7 +80,7 @@ export function listingProfit(tx: TxRow[], ledger: LedgerRow[], costs: CostRow[]
   const txById = new Map(tx.map((t) => [String(t.transaction_id), t]));
   for (const l of ledger) {
     const k = ledgerKind(l);
-    if (k === "satis" || k === "odeme" || k === "reklam") continue;
+    if (k === "satis" || k === "odeme" || k === "reklam" || k === "vergi") continue;
     const amt = -l.amount; // kesinti pozitif gider olsun
     const field = k === "iade" ? "refunds" : "fees";
     const rt = l.reference_type.toLowerCase();

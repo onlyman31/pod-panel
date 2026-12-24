@@ -56,13 +56,18 @@ export default async function FinansPage({ searchParams }: { searchParams: Promi
   const num = (x: unknown) => Number(x ?? 0);
   const L = ledger.map((l) => ({ ...l, amount: num(l.amount) }));
   const T = tx.map((t) => ({ ...t, price: num(t.price), shipping: num(t.shipping) }));
-  const rows = listingProfit(T, L, costs, adSpend);
+  const byKind = (k: string) => L.filter((l) => ledgerKind(l) === k).reduce((s, l) => s + l.amount, 0);
+  // gelir: Etsy ödeme hesabındaki brüt tahsilat (indirim sonrası) eksi müşteriden toplanan vergi.
+  // Ödeme kaydı yoksa liste fiyatlarına düşer. İlan gelirleri aynı orana çekilir (indirim payı).
+  const listTotal = T.reduce((s, t) => s + t.price * t.quantity + t.shipping, 0);
+  const gross = byKind("satis");
+  const revenue = gross > 0 ? gross + byKind("vergi") : listTotal;
+  const scale = gross > 0 && listTotal > 0 ? revenue / listTotal : 1;
+  const rows = listingProfit(T, L, costs, adSpend, scale);
 
   // özet
-  const revenue = T.reduce((s, t) => s + t.price * t.quantity + t.shipping, 0);
   const orders = receipts.length;
   const cost = rows.reduce((s, r) => s + r.cost, 0);
-  const byKind = (k: string) => L.filter((l) => ledgerKind(l) === k).reduce((s, l) => s + l.amount, 0);
   const fees = -byKind("kesinti");
   const adsLedger = -byKind("reklam");
   const refunds = -byKind("iade");

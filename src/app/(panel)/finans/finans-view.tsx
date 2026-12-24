@@ -34,7 +34,7 @@ const sub = (cb: () => void) => {
   return () => window.removeEventListener("storage", cb);
 };
 const ist = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
-const KIND_TR: Record<string, string> = { satis: "Satış", reklam: "Reklam", iade: "İade", odeme: "Ödeme / yatış", kesinti: "Etsy kesintisi" };
+const KIND_TR: Record<string, string> = { satis: "Satış", reklam: "Reklam", iade: "İade", odeme: "Ödeme / yatış", kesinti: "Etsy kesintisi", vergi: "Satış vergisi (Etsy öder)" };
 
 export function FinansView(p: Props) {
   const router = useRouter();
