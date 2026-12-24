@@ -91,6 +91,19 @@ export default async function FinansPage({ searchParams }: { searchParams: Promi
     podbul = null;
   }
 
+  // Mercury (bağlıysa): bakiye + dönem hareketleri (salt okunur)
+  let mercury: { total: number; accounts: { name: string; availableBalance: number }[] } | null = null;
+  let mercuryErr: string | null = null;
+  try {
+    const { getMercuryBalance } = await import("@/lib/mercury");
+    const uid = (await supabase.auth.getUser()).data.user?.id ?? "";
+    const m = await getMercuryBalance(uid);
+    mercury = m ? { total: m.total, accounts: m.accounts.map((a) => ({ name: a.name, availableBalance: Number(a.availableBalance ?? 0) })) } : null;
+  } catch (e) {
+    mercuryErr = e instanceof Error ? e.message : "Mercury okunamadı";
+  }
+  const { data: mtx } = await supabase.from("mercury_tx").select("id, created_at, amount, status, kind, counterparty, description, category, account_name").gte("created_at", fromTs).lte("created_at", toTs).order("created_at", { ascending: false }).limit(500);
+
   // ilan görselleri
   const ids = rows.map((r) => r.listing_id);
   const imgs: Record<number, string | null> = {};
@@ -109,9 +122,10 @@ export default async function FinansPage({ searchParams }: { searchParams: Promi
       synced={(syncRow?.created_at as string) ?? null}
       hasData={T.length > 0 || L.length > 0}
       summary={{ revenue, orders, cost, fees, ads: adsLedger, refunds, external: extUsd, net }}
-      goals={{ daily_orders: goals?.daily_orders ?? 10, monthly_profit: num(goals?.monthly_profit ?? 2000), low_wallet: num(goals?.low_wallet ?? 250) }}
+      goals={{ daily_orders: goals?.daily_orders ?? 10, monthly_profit: num(goals?.monthly_profit ?? 2000), low_wallet: num(goals?.low_wallet ?? 50) }}
       progress={{ todayOrders, weekAvg: week / 7 }}
-      cash={{ podbul, etsy: lastBal ? num(lastBal.balance) : null }}
+      cash={{ podbul, etsy: lastBal ? num(lastBal.balance) : null, mercury, mercuryErr }}
+      mercuryTx={((mtx ?? []) as { id: string; created_at: string; amount: number; status: string; kind: string; counterparty: string; description: string; category: string; account_name: string }[]).map((t) => ({ ...t, amount: num(t.amount) }))}
       rows={rows.map((r) => ({ ...r, image: imgs[r.listing_id] ?? null }))}
       expenses={((exp ?? []) as Expense[]).map((e) => ({ ...e, amount: num(e.amount) }))}
       external={external.map((e) => ({ id: e.id, date: e.date, description: e.description, usd: e.usd, amount: e.amount, currency: e.currency, recurring: e.recurring, company: e.company, source: e.source }))}

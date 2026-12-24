@@ -10,7 +10,7 @@ const START = Date.parse("2025-01-01T00:00:00Z") / 1000; // mağazanın açılı
 const OLD_START = Date.parse("2026-07-01T00:00:00Z") / 1000; // ilk sürüm buradan başlatıyordu
 
 /** Etsy (satış kalemleri + ödeme hesabı kayıtları), Podbul maliyetleri ve günün kurunu çeker. Sadece okur. */
-export async function syncFinance(): Promise<R<{ tx: number; ledger: number; costs: number; rate: number | null }>> {
+export async function syncFinance(): Promise<R<{ tx: number; ledger: number; costs: number; rate: number | null; mercury: number }>> {
   try {
     const supabase = await createClient();
     const { etsyCreds, etsyFetch } = await import("@/lib/etsy");
@@ -109,10 +109,41 @@ export async function syncFinance(): Promise<R<{ tx: number; ledger: number; cos
       /* Podbul bağlı değilse atla */
     }
 
-    // 4) günün kuru (TCMB)
+    // 4) Mercury hareketleri (bağlıysa, salt okunur): son kayıttan itibaren, ilk seferde mağaza açılışından
+    let mN = 0;
+    try {
+      const { getMercuryToken, listAccounts, listTransactions } = await import("@/lib/mercury");
+      const token = await getMercuryToken();
+      const { data: lastM } = await supabase.from("mercury_tx").select("created_at").order("created_at", { ascending: false }).limit(1).maybeSingle();
+      const start = lastM?.created_at ? new Date(new Date(lastM.created_at as string).getTime() - 7 * 86_400_000).toISOString().slice(0, 10) : "2025-01-01";
+      const end = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+      for (const a of await listAccounts(token)) {
+        const txs = await listTransactions(token, a.id, start, end);
+        const rows = txs.map((t) => ({
+          id: t.id,
+          account_id: a.id,
+          account_name: (a.name ?? "").slice(0, 100),
+          amount: Number(t.amount ?? 0),
+          status: t.status ?? "",
+          kind: t.kind ?? "",
+          counterparty: (t.counterpartyName ?? "").slice(0, 200),
+          description: (t.bankDescription ?? t.note ?? "").slice(0, 300),
+          category: t.mercuryCategory ?? "",
+          note: (t.note ?? "").slice(0, 300),
+          created_at: t.createdAt,
+          posted_at: t.postedAt,
+        }));
+        for (let i = 0; i < rows.length; i += 500) await supabase.from("mercury_tx").upsert(rows.slice(i, i + 500), { onConflict: "owner_id,id" });
+        mN += rows.length;
+      }
+    } catch {
+      /* Mercury bağlı değilse atla */
+    }
+
+    // 5) günün kuru (TCMB)
     const rate = await todayRate(supabase);
     revalidatePath("/finans");
-    return { ok: true, data: { tx: txN, ledger: lN, costs: cN, rate } };
+    return { ok: true, data: { tx: txN, ledger: lN, costs: cN, rate, mercury: mN } };
   } catch (e) {
     const m = e instanceof Error ? e.message : "";
     if (/scope|izin eksik|insufficient/i.test(m)) return { ok: false, error: "Etsy satış ve ödeme kayıtlarını okumak için izin gerekiyor: Ayarlar → Etsy → \"Yeniden bağlan\"a bas, Etsy'de onayla." };

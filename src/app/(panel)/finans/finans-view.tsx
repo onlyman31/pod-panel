@@ -21,7 +21,8 @@ type Props = {
   summary: Summary;
   goals: { daily_orders: number; monthly_profit: number; low_wallet: number };
   progress: { todayOrders: number; weekAvg: number };
-  cash: { podbul: number | null; etsy: number | null };
+  cash: { podbul: number | null; etsy: number | null; mercury: { total: number; accounts: { name: string; availableBalance: number }[] } | null; mercuryErr: string | null };
+  mercuryTx: { id: string; created_at: string; amount: number; status: string; kind: string; counterparty: string; description: string; category: string; account_name: string }[];
   rows: (ListingProfit & { image: string | null })[];
   expenses: Expense[];
   external: Ext[];
@@ -69,14 +70,16 @@ export function FinansView(p: Props) {
     start(async () => {
       setMsg(null);
       const r = await syncFinance();
-      setMsg(r.ok ? { ok: true, text: `Güncellendi: ${r.data.tx} satış kalemi, ${r.data.ledger} Etsy kaydı, ${r.data.costs} üretim maliyeti${r.data.rate ? ` · kur ${r.data.rate.toFixed(2)} ₺` : ""}.` } : { ok: false, text: r.error });
+      setMsg(r.ok ? { ok: true, text: `Güncellendi: ${r.data.tx} satış kalemi, ${r.data.ledger} Etsy kaydı, ${r.data.costs} üretim maliyeti${r.data.mercury ? `, ${r.data.mercury} Mercury hareketi` : ""}${r.data.rate ? ` · kur ${r.data.rate.toFixed(2)} ₺` : ""}.` } : { ok: false, text: r.error });
       router.refresh();
     });
 
   const s = p.summary;
   const monthProfitPct = p.goals.monthly_profit ? Math.max(0, Math.min(100, (s.net / p.goals.monthly_profit) * 100)) : 0;
+  // Podbul cüzdanı: uyarı sınırının altı turuncu, 10 $ altı kırmızı
   const lowWallet = p.cash.podbul != null && p.cash.podbul < p.goals.low_wallet;
-  const kasa = (p.cash.podbul ?? 0) + (p.cash.etsy ?? 0);
+  const critWallet = p.cash.podbul != null && p.cash.podbul < 10;
+  const kasa = (p.cash.podbul ?? 0) + (p.cash.etsy ?? 0) + (p.cash.mercury?.total ?? 0);
   // kâr marjı: net kârın satışa oranı (satış = iadeler düşülmüş, Etsy'deki gibi)
   const marjOf = (net: number, sales: number) => (sales > 0 ? (net / sales) * 100 : null);
   const pct = (x: number | null) => (x == null ? "—" : `%${x.toFixed(1).replace(".", ",")}`);
@@ -164,13 +167,29 @@ export function FinansView(p: Props) {
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         <div className={card}>
           <div className="flex items-center gap-2 text-[12.5px] font-semibold text-muted"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#f1ecfd]">🏦</span> Mercury bakiyesi</div>
-          <div className="mt-2 text-xl font-bold text-muted">Bağlı değil</div>
-          <div className="mt-1 text-xs text-muted">Sıradaki adım: Ayarlar&apos;a sadece okuma izinli Mercury anahtarı</div>
+          {p.cash.mercury ? (
+            <>
+              <div className="mt-2 text-2xl font-extrabold">{f(p.cash.mercury.total)}</div>
+              <div className="mt-1 truncate text-xs text-muted" title={p.cash.mercury.accounts.map((a) => `${a.name}: ${f(a.availableBalance)}`).join(" · ")}>
+                {p.cash.mercury.accounts.length} hesap · kullanılabilir bakiye
+              </div>
+            </>
+          ) : p.cash.mercuryErr ? (
+            <>
+              <div className="mt-2 text-xl font-bold text-warn">Okunamadı</div>
+              <div className="mt-1 text-xs text-muted">{p.cash.mercuryErr}</div>
+            </>
+          ) : (
+            <>
+              <div className="mt-2 text-xl font-bold text-muted">Bağlı değil</div>
+              <Link href="/ayarlar" className="mt-1 inline-block text-xs font-semibold text-accent">Ayarlar → Mercury bağlantısı ›</Link>
+            </>
+          )}
         </div>
-        <div className={card + (lowWallet ? " border-[#f3c7b1]" : "")}>
+        <div className={card + (critWallet ? " border-[#f5b5b5] bg-[#fff3f3]" : lowWallet ? " border-[#f3c7b1]" : "")}>
           <div className="flex items-center gap-2 text-[12.5px] font-semibold text-muted"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#fff1ea]">👛</span> Podbul cüzdanı</div>
-          <div className={"mt-2 text-2xl font-extrabold " + (lowWallet ? "text-warn" : "")}>{p.cash.podbul == null ? "—" : f(p.cash.podbul)}</div>
-          <div className="mt-1 text-xs text-muted">{lowWallet ? `⚠ ${f(p.goals.low_wallet)} sınırının altında` : `uyarı sınırı ${f(p.goals.low_wallet)}`}</div>
+          <div className={"mt-2 text-2xl font-extrabold " + (critWallet ? "text-[#c81e1e]" : lowWallet ? "text-warn" : "")}>{p.cash.podbul == null ? "—" : f(p.cash.podbul)}</div>
+          <div className={"mt-1 text-xs " + (critWallet ? "font-semibold text-[#c81e1e]" : "text-muted")}>{critWallet ? "⛔ $10'un altında: siparişler basılamayabilir, hemen yükle" : lowWallet ? `⚠ ${f(p.goals.low_wallet)} sınırının altında` : `uyarı sınırı ${f(p.goals.low_wallet)}`}</div>
         </div>
         <div className={card}>
           <div className="flex items-center gap-2 text-[12.5px] font-semibold text-muted"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#fff6dc]">⏳</span> Etsy hesabındaki bakiye</div>
@@ -180,7 +199,7 @@ export function FinansView(p: Props) {
         <div className="rounded-2xl bg-gradient-to-br from-[#2f6fdb] to-[#6d4ad8] p-4 text-white shadow-sm">
           <div className="text-[12.5px] font-semibold text-[#dfe6ff]">💰 Toplam kasa</div>
           <div className="mt-2 text-2xl font-extrabold">{f(kasa)}</div>
-          <div className="mt-1 text-xs text-[#dfe6ff]">Podbul + Etsy bakiye (Mercury bağlanınca eklenecek)</div>
+          <div className="mt-1 text-xs text-[#dfe6ff]">{p.cash.mercury ? "Mercury + Podbul + Etsy bakiye" : "Podbul + Etsy bakiye (Mercury bağlanınca eklenecek)"}</div>
         </div>
       </div>
 
@@ -213,7 +232,7 @@ export function FinansView(p: Props) {
 
       {/* Bölümler */}
       <div className="flex flex-wrap gap-2">
-        {[["ilan", "📋 İlan kârlılığı"], ["gider", "🧾 Harici giderler"], ["rapor", "📑 Raporlar"], ["kayit", "🧮 Etsy ödeme kayıtları"]].map(([id, l]) => (
+        {[["ilan", "📋 İlan kârlılığı"], ["gider", "🧾 Harici giderler"], ["rapor", "📑 Raporlar"], ["kayit", "🧮 Etsy ödeme kayıtları"], ["mercury", "🏦 Mercury hareketleri"]].map(([id, l]) => (
           <button key={id} type="button" onClick={() => go({ sekme: id })} className={"h-11 cursor-pointer rounded-xl border px-4 text-sm font-bold " + (p.tab === id ? "border-accent bg-accent text-white shadow-sm" : "border-line-strong bg-white text-ink hover:border-accent hover:text-accent")}>{l}</button>
         ))}
       </div>
@@ -306,6 +325,32 @@ export function FinansView(p: Props) {
             <span className="tabular-nums">{pct(marj)}</span>
           </div>
           <p className="mt-3 text-xs text-muted">Tarihi üstteki takvimden seç (bu ay, geçen ay ya da iki tarih arası). İadeler, Etsy&apos;nin geri verdiği ve vermediği kesintilerle birlikte gerçek tutarlarla düşülür.</p>
+        </div>
+      )}
+
+      {p.tab === "mercury" && (
+        <div className="overflow-hidden rounded-2xl border border-line bg-white">
+          <table className="w-full text-[13px]">
+            <thead className="bg-[#f8f9fb] text-[10.5px] uppercase tracking-wide text-muted">
+              <tr><th className="px-4 py-2.5 text-left">Tarih</th><th className="px-2 py-2.5 text-left">Karşı taraf</th><th className="px-2 py-2.5 text-left">Açıklama</th><th className="px-2 py-2.5 text-left">Kategori</th><th className="px-2 py-2.5 text-left">Durum</th><th className="px-4 py-2.5 text-right">Tutar</th></tr>
+            </thead>
+            <tbody>
+              {p.mercuryTx.length === 0 && (
+                <tr><td colSpan={6} className="px-4 py-10 text-center text-muted">{p.cash.mercury ? "Bu dönemde hareket yok. \"Etsy'den güncelle\" Mercury hareketlerini de çeker." : "Mercury bağlı değil. Ayarlar → Mercury bağlantısı."}</td></tr>
+              )}
+              {p.mercuryTx.map((t) => (
+                <tr key={t.id} className="border-t border-line">
+                  <td className="px-4 py-2 text-muted">{new Date(t.created_at).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })}</td>
+                  <td className="px-2 font-semibold">{t.counterparty || "—"}</td>
+                  <td className="max-w-[320px] truncate px-2 text-muted">{t.description || "—"}</td>
+                  <td className="px-2">{t.category ? <span className="rounded-full bg-[#eef1f6] px-2 py-0.5 text-[11px] font-semibold text-[#4b5563]">{t.category}</span> : "—"}</td>
+                  <td className="px-2 text-[12px] text-muted">{t.status}</td>
+                  <td className={"px-4 text-right font-semibold tabular-nums " + (t.amount >= 0 ? "text-ok" : "text-warn")}>{f(t.amount, true)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="border-t border-line px-4 py-2.5 text-[11.5px] text-muted">Mercury hareketleri sadece gösterilir; kâra eklenmez (Etsy yatışları ve Podbul yüklemeleri zaten başka kalemlerde sayılıyor).</p>
         </div>
       )}
 

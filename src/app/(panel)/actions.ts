@@ -77,6 +77,30 @@ export async function savePodbulCredentials(_prev: FormState, formData: FormData
   return { error: null, ok: true };
 }
 
+export async function saveMercuryToken(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase, user } = await requireUser();
+  const token = String(formData.get("token") ?? "").trim();
+  if (token.length < 10) return { error: "Mercury API anahtarını yapıştır." };
+  // Önce Mercury'de dene (sadece hesap listesini okur); çalışmıyorsa kaydetme
+  const { listAccounts, MercuryError, clearMercuryCache } = await import("@/lib/mercury");
+  try {
+    await listAccounts(token);
+  } catch (e) {
+    return { error: e instanceof MercuryError ? e.message : "Mercury bu anahtarı kabul etmedi." };
+  }
+  const { error } = await supabase.rpc("mercury_save_token", { p_token: token });
+  if (error) return { error: "Anahtar kaydedilemedi. Tekrar dene." };
+  clearMercuryCache(user.id);
+  revalidatePath("/", "layout");
+  return { error: null, ok: true };
+}
+
+export async function deleteMercuryToken() {
+  const { supabase } = await requireUser();
+  await supabase.rpc("mercury_delete_token");
+  revalidatePath("/", "layout");
+}
+
 export async function deletePodbulCredentials() {
   const { supabase } = await requireUser();
   await supabase.rpc("podbul_delete_credentials");

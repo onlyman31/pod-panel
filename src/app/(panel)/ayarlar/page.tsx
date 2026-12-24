@@ -1,5 +1,5 @@
 import { createClient, getAuth } from "@/lib/supabase/server";
-import { deleteDriveKey, deleteDriveOAuth, deleteEtsyOAuth, deleteOpenAiKey, deletePodbulCredentials, deleteTelegram } from "../actions";
+import { deleteDriveKey, deleteDriveOAuth, deleteEtsyOAuth, deleteOpenAiKey, deletePodbulCredentials, deleteTelegram, deleteMercuryToken } from "../actions";
 import { BrowserJobsForm, MailsForm, ProfilesForm, ShopMapForm } from "./accounts-form";
 import { TelegramForm } from "./telegram-form";
 import { ConnTestButton } from "./conn-test";
@@ -10,6 +10,7 @@ import { DriveOAuthForm } from "./drive-oauth-form";
 import { DriveForm } from "./drive-form";
 import { CompanyForm } from "./company-form";
 import { PodbulForm } from "./podbul-form";
+import { MercuryForm } from "./mercury-form";
 import { EngineForm } from "./engine-form";
 
 export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar">) {
@@ -18,7 +19,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
   const me = await getAuth();
   const uid = me?.id ?? "";
 
-  const [{ data: profile }, { data: conn }, { data: drive }, { data: ai }, { data: dw }, { data: et }, { data: appRow }, { data: shopRows }, { data: tg }] = await Promise.all([
+  const [{ data: profile }, { data: conn }, { data: drive }, { data: ai }, { data: dw }, { data: et }, { data: appRow }, { data: shopRows }, { data: tg }, { data: merc }] = await Promise.all([
     supabase.from("profiles").select("company_name").eq("id", uid).maybeSingle(),
     supabase.from("podbul_connections").select("key_hint, updated_at").eq("owner_id", uid).maybeSingle(),
     supabase.from("drive_connections").select("client_email").eq("owner_id", uid).maybeSingle(),
@@ -28,6 +29,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
     supabase.from("app_settings").select("data").eq("owner_id", uid).maybeSingle(),
     supabase.from("shops").select("id, name").order("created_at", { ascending: true }),
     supabase.from("telegram_connections").select("token_hint, chat_id").eq("owner_id", uid).maybeSingle(),
+    supabase.from("mercury_connections").select("token_hint, updated_at").eq("owner_id", uid).maybeSingle(),
   ]);
   const st = normalizeSettings(appRow?.data);
   const shops = (shopRows ?? []) as { id: string; name: string }[];
@@ -228,6 +230,46 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
                     type="submit"
                     className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white"
                   >
+                    Evet, kaldır
+                  </button>
+                </form>
+              </details>
+            )}
+          </div>
+        </details>
+        <details className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Mercury bağlantısı (banka, sadece okuma)</h2>
+            <span className="flex items-center gap-3">
+              {merc ? (
+                <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı</span>
+              ) : (
+                <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
+              )}
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
+            {merc ? (
+              <p className="text-sm leading-relaxed text-muted">
+                Kayıtlı anahtar: <span className="font-mono text-ink">••••{merc.token_hint}</span>
+                <br />
+                Panel bu anahtarla sadece bakiyeyi ve hesap hareketlerini okur; para göndermez, transfer yapmaz.
+              </p>
+            ) : (
+              <ol className="list-decimal space-y-1 pl-5 text-sm leading-relaxed text-muted">
+                <li>Mercury&apos;de sağ üstten <b>Settings → Developers (API Tokens)</b> sayfasını aç.</li>
+                <li><b>Create new token</b> de, izin olarak <b>Read Only</b> seç. IP kısıtlaması sorarsa boş bırak (panel Vercel&apos;den çalışıyor).</li>
+                <li>Oluşan anahtarı kopyala, aşağıya yapıştır ve <b>Bağla</b>&apos;ya bas. Anahtarı sohbete yazma.</li>
+              </ol>
+            )}
+            <MercuryForm connected={!!merc} />
+            {merc && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
+                <form action={deleteMercuryToken} className="mt-2 flex items-center gap-2">
+                  <span className="text-xs text-muted">Anahtar panelden silinir. Mercury hesabına dokunulmaz.</span>
+                  <button type="submit" className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white">
                     Evet, kaldır
                   </button>
                 </form>
