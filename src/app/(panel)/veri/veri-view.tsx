@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { KINDS, type VeriKind } from "./kinds";
 import { enableReminders, markDone } from "./actions";
 
-type Report = { okRows: number; unsure: string[]; unmatched: string[]; warnings: string[]; period: string; day?: string | null; totals?: { visits: number | null; orders: number | null; revenue: number | null; favorites: number | null; carts: number | null } | null };
+type Report = { okRows: number; dup?: number; unsure: string[]; unmatched: string[]; warnings: string[]; period: string; day?: string | null; totals?: { visits: number | null; orders: number | null; revenue: number | null; favorites: number | null; carts: number | null } | null };
 type Upload = { kind: string; period: string; summary: { okRows?: number; unsure?: number; unmatched?: number; images?: number }; created_at: string };
 
 const RANGES: Record<VeriKind, { id: string; label: string }[]> = {
@@ -16,7 +16,7 @@ const RANGES: Record<VeriKind, { id: string; label: string }[]> = {
     { id: "son30", label: "Son 30 gün" },
     { id: "tum", label: "Tüm zamanlar" },
   ],
-  reklam: [{ id: "son30", label: "Son 30 gün" }, { id: "son7", label: "Son 7 gün" }],
+  reklam: [{ id: "son30", label: "Son 30 gün" }, { id: "son7", label: "Son 7 gün" }, { id: "yil", label: "Bu yıl (This year)" }],
   kelime: [{ id: "son30", label: "Son 30 gün" }, { id: "son7", label: "Son 7 gün" }],
   arama: [{ id: "son7", label: "Son 7 gün" }, { id: "son30", label: "Son 30 gün" }],
 };
@@ -178,7 +178,7 @@ export function VeriView({ kind, uploads, days, done }: { kind: VeriKind; upload
           {res && !res.ok && <div className="rounded-xl bg-warn-bg px-4 py-3 text-sm font-semibold text-warn">{res.error}</div>}
           {res?.ok && res.report && (
             <div className="flex flex-col gap-2 rounded-xl border border-[#bfe3cf] bg-ok-bg/60 p-4 text-[13px]">
-              <div className="font-bold text-ok">✓ {res.report.okRows} satır kaydedildi {res.report.period ? `· Etsy'de görünen dönem: ${res.report.period}` : ""}{res.report.day ? ` · gün: ${trDay(res.report.day)}` : ""}</div>
+              <div className="font-bold text-ok">✓ {res.report.okRows} satır kaydedildi{res.report.dup ? ` (${res.report.dup} tekrar eden satır bir kez sayıldı)` : ""} {res.report.period ? `· Etsy'de görünen dönem: ${res.report.period}` : ""}{res.report.day ? ` · gün: ${trDay(res.report.day)}` : ""}</div>
               {res.report.totals && (
                 <div className="text-ink">
                   Özet: {res.report.totals.visits ?? "—"} ziyaret · {res.report.totals.orders ?? "—"} sipariş · ${res.report.totals.revenue ?? "—"} gelir · {res.report.totals.favorites ?? "—"} favori · {res.report.totals.carts ?? "—"} sepet

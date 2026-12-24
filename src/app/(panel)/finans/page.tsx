@@ -62,10 +62,16 @@ export default async function FinansPage({ searchParams }: { searchParams: Promi
 
   // reklam: ekran görüntüsünden gelen ilan harcamaları (son 30 gün yüklemesi), dönem uzunluğuna göre oranlanır
   const days = Math.max(1, Math.round((new Date(toTs).getTime() - new Date(fromTs).getTime()) / 86_400_000));
+  // Dönem 31 günden uzunsa "Bu yıl" yüklemesi (yıl başından bugüne) kullanılır; kısaysa son 30 / son 7 gün yüklemesi.
+  // Seçili dönem yüklemenin kapsadığı süreden kısaysa harcama gün oranıyla bölünür.
+  const yearDays = Math.max(1, Math.round((new Date(today + "T12:00:00+03:00").getTime() - new Date(today.slice(0, 4) + "-01-01T00:00:00+03:00").getTime()) / 86_400_000));
+  const allAds = (ads ?? []) as { listing_id: number; spend: number; period: string }[];
+  const has = (p: string) => allAds.some((a) => a.period === p);
+  const src = days > 31 && has("yil") ? "yil" : has("son30") ? "son30" : has("son7") ? "son7" : has("yil") ? "yil" : null;
+  const span = src === "yil" ? yearDays : src === "son7" ? 7 : 30;
   const adSpend: Record<number, number> = {};
-  for (const a of (ads ?? []) as { listing_id: number; spend: number; period: string }[]) {
-    const per = a.period === "son7" ? 7 : 30;
-    adSpend[a.listing_id] = (adSpend[a.listing_id] ?? 0) + (Number(a.spend) * Math.min(days, per)) / per;
+  for (const a of allAds.filter((x) => x.period === src)) {
+    adSpend[a.listing_id] = (adSpend[a.listing_id] ?? 0) + (Number(a.spend) * Math.min(days, span)) / span;
   }
 
   const num = (x: unknown) => Number(x ?? 0);

@@ -93,7 +93,7 @@ export async function POST(req: NextRequest) {
       return c.length === 1 ? c[0].id : null;
     };
 
-    const report = { okRows: 0, unsure: [] as string[], unmatched: [] as string[], warnings: [] as string[], period: "" };
+    const report = { okRows: 0, dup: 0, unsure: [] as string[], unmatched: [] as string[], warnings: [] as string[], period: "" };
     const tok = async () => (await supabase.rpc("kopru_token_get")).data as string;
 
     if (kind === "istatistik") {
@@ -190,9 +190,23 @@ export async function POST(req: NextRequest) {
         report.unsure.push(...g.bad);
         for (const r of g.ok) out.push({ title: r.title, listing_id: matchId(r.title), views: r.views ?? 0, clicks: r.clicks ?? 0, orders: r.orders ?? 0, revenue: r.revenue ?? 0, spend: r.spend ?? 0, period: range });
       }
-      await supabase.from("ad_listings").delete().eq("period", range);
-      if (out.length) await supabase.from("ad_listings").insert(out);
-      report.okRows = out.length;
+      // Aynı satır iki görüntüde (sayfalar üst üste binerse) bir kez sayılır: başlık + rakamların hepsi aynıysa tekrardır.
+      // (Başlığı aynı, rakamları farklı satırlar ayrı ilandır; ikisi de kalır.)
+      const key = (o: (typeof out)[number]) => `${norm(o.title)}|${o.views}|${o.clicks}|${o.orders}|${o.revenue}|${o.spend}`;
+      const uniq = [...new Map(out.map((o) => [key(o), o])).values()];
+      // 30 dakika içindeki yüklemeler aynı oturum sayılır, üst üste eklenir (sayfa sayfa yapıştırma);
+      // daha eskiyse bu dönemin eski listesi tamamen yenilenir.
+      const { data: lastUp } = await supabase.from("ad_listings").select("uploaded_at").eq("period", range).order("uploaded_at", { ascending: false }).limit(1).maybeSingle();
+      const sameSession = lastUp?.uploaded_at && Date.now() - new Date(lastUp.uploaded_at as string).getTime() < 30 * 60_000;
+      if (!sameSession) await supabase.from("ad_listings").delete().eq("period", range);
+      else {
+        const { data: prev } = await supabase.from("ad_listings").select("id, title, views, clicks, orders, revenue, spend").eq("period", range);
+        const have = new Set(((prev ?? []) as { title: string; views: number; clicks: number; orders: number; revenue: number; spend: number }[]).map((o) => key({ ...o, listing_id: null, period: range, revenue: Number(o.revenue), spend: Number(o.spend) })));
+        for (let i = uniq.length - 1; i >= 0; i--) if (have.has(key(uniq[i]))) uniq.splice(i, 1);
+      }
+      if (uniq.length) await supabase.from("ad_listings").insert(uniq);
+      report.okRows = uniq.length;
+      report.dup = out.length - uniq.length;
       report.unmatched = out.filter((o) => !o.listing_id).map((o) => o.title.slice(0, 60));
     } else if (kind === "kelime") {
       let n = 0;
