@@ -6,16 +6,29 @@ export const dynamic = "force-dynamic";
 
 const ist = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(d);
 
+/** Supabase 1000 satır sınırı: sayfaları 4'erli paralel çeker (sıra korunur) */
 async function fetchAll<T>(q: (a: number, b: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> {
   const out: T[] = [];
-  for (let a = 0; a < 50_000; a += 1000) {
-    const { data } = await q(a, a + 999);
-    if (!data?.length) break;
-    out.push(...data);
-    if (data.length < 1000) break;
+  for (let a = 0; a < 50_000; a += 4000) {
+    const pages = await Promise.all([0, 1, 2, 3].map((k) => q(a + k * 1000, a + k * 1000 + 999)));
+    let done = false;
+    for (const { data } of pages) {
+      if (!data?.length) {
+        done = true;
+        break;
+      }
+      out.push(...data);
+      if (data.length < 1000) {
+        done = true;
+        break;
+      }
+    }
+    if (done) break;
   }
   return out;
 }
+
+const chunk = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
 export default async function FinansPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; sekme?: string }> }) {
   const sp = await searchParams;
@@ -42,7 +55,8 @@ export default async function FinansPage({ searchParams }: { searchParams: Promi
     supabase.from("mercury_tx").select("id, created_at, amount, status, kind, counterparty, description, category, account_name").gte("created_at", fromTs).lte("created_at", toTs).order("created_at", { ascending: false }).limit(500),
   ]);
 
-  const [tx, ledger, { data: exp }, { data: goals }, { data: fx }, { data: lastBal }, { data: ads }, { data: syncRow }] = await Promise.all([
+  const day0 = new Date(today + "T00:00:00+03:00").getTime();
+  const [tx, ledger, { data: exp }, { data: goals }, { data: fx }, { data: lastBal }, { data: ads }, { data: syncRow }, { data: wk }] = await Promise.all([
     fetchAll<TxRow>((a, b) => supabase.from("etsy_tx").select("transaction_id, receipt_id, listing_id, title, quantity, price, shipping, created_at").gte("created_at", fromTs).lt("created_at", toTs).order("created_at").range(a, b)),
     fetchAll<LedgerRow>((a, b) => supabase.from("etsy_ledger").select("entry_id, created_at, description, ledger_type, reference_type, reference_id, amount, balance").gte("created_at", fromTs).lt("created_at", toTs).order("created_at").range(a, b)),
     supabase.from("expenses").select("id, company, day, description, amount, currency, recurring, source").order("day", { ascending: false }),
@@ -51,13 +65,18 @@ export default async function FinansPage({ searchParams }: { searchParams: Promi
     supabase.from("etsy_ledger").select("balance, created_at").not("balance", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle(),
     supabase.from("ad_listings").select("listing_id, spend, period").not("listing_id", "is", null),
     supabase.from("etsy_tx").select("created_at").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("etsy_tx").select("receipt_id, created_at").gte("created_at", new Date(day0 - 7 * 86_400_000).toISOString()),
   ]);
   const receipts = [...new Set(tx.map((t) => String(t.receipt_id)))];
-  const costs: CostRow[] = [];
-  for (let i = 0; i < receipts.length; i += 300) {
-    const { data } = await supabase.from("prod_costs").select("receipt_id, cost, refund, created_at, supplier").in("receipt_id", receipts.slice(i, i + 300));
-    costs.push(...((data ?? []) as CostRow[]).map((c) => ({ ...c, cost: Number(c.cost), refund: Number(c.refund) })));
-  }
+  // maliyetler ve ilan görselleri aynı anda (parçalar paralel)
+  const lids = [...new Set(tx.map((t) => t.listing_id))];
+  const [costParts, imgParts] = await Promise.all([
+    Promise.all(chunk(receipts, 300).map((c) => supabase.from("prod_costs").select("receipt_id, cost, refund, created_at, supplier").in("receipt_id", c))),
+    Promise.all(chunk(lids, 300).map((c) => supabase.from("shop_listings").select("listing_id, image_url").in("listing_id", c))),
+  ]);
+  const costs: CostRow[] = costParts.flatMap(({ data }) => ((data ?? []) as CostRow[]).map((c) => ({ ...c, cost: Number(c.cost), refund: Number(c.refund) })));
+  const imgs: Record<number, string | null> = {};
+  for (const { data } of imgParts) for (const r of (data ?? []) as { listing_id: number; image_url: string | null }[]) imgs[r.listing_id] = r.image_url;
   const rate = fx ? Number(fx.usd_try) : 0;
 
   // reklam: ekran görüntüsünden gelen ilan harcamaları (son 30 gün yüklemesi), dönem uzunluğuna göre oranlanır
@@ -100,22 +119,19 @@ export default async function FinansPage({ searchParams }: { searchParams: Promi
   const net = revenue - cost - fees - adsLedger - refunds - extUsd;
 
   // hedefler: bugün ve son 7 gün sipariş, bu ayın kârı (ay içindeyse)
-  const day0 = new Date(today + "T00:00:00+03:00").getTime();
-  const { data: wk } = await supabase.from("etsy_tx").select("receipt_id, created_at").gte("created_at", new Date(day0 - 7 * 86_400_000).toISOString());
   const wkRows = (wk ?? []) as { receipt_id: number; created_at: string }[];
   const todayOrders = new Set(wkRows.filter((r) => new Date(r.created_at).getTime() >= day0).map((r) => r.receipt_id)).size;
   const week = new Set(wkRows.filter((r) => new Date(r.created_at).getTime() < day0).map((r) => r.receipt_id)).size;
 
+  // tabloda olup görseli gelmemiş ilan kaldıysa (ör. sadece iadesi olan) onları da al
+  const missingImg = rows.map((r) => r.listing_id).filter((id) => !(id in imgs));
+  if (missingImg.length) {
+    for (const { data } of await Promise.all(chunk(missingImg, 300).map((c) => supabase.from("shop_listings").select("listing_id, image_url").in("listing_id", c))))
+      for (const r of (data ?? []) as { listing_id: number; image_url: string | null }[]) imgs[r.listing_id] = r.image_url;
+  }
   const [podbul, mres, { data: mtx }] = await extP;
   const { mercury, mercuryErr } = mres;
 
-  // ilan görselleri
-  const ids = rows.map((r) => r.listing_id);
-  const imgs: Record<number, string | null> = {};
-  for (let i = 0; i < ids.length; i += 300) {
-    const { data } = await supabase.from("shop_listings").select("listing_id, image_url").in("listing_id", ids.slice(i, i + 300));
-    for (const r of (data ?? []) as { listing_id: number; image_url: string | null }[]) imgs[r.listing_id] = r.image_url;
-  }
 
   // Tabloda görünmeyen reklam: (1) bu dönemde satış yapmamış ilanların reklamı, (2) hiçbir ilana bağlanamayan kısım
   const inTable = new Set(rows.map((r) => r.listing_id));

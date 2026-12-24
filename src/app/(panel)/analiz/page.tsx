@@ -10,21 +10,66 @@ const TOTAL_RANGE: Record<string, string> = { bugun: "today", dun: "yesterday", 
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 
+/** Supabase 1000 satır sınırı: sayfaları 4'erli paralel çeker (sıra korunur) */
 async function fetchAll<T>(q: (from: number, to: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> {
   const out: T[] = [];
-  for (let from = 0; from < 50_000; from += 1000) {
-    const { data } = await q(from, from + 999);
-    if (!data?.length) break;
-    out.push(...data);
-    if (data.length < 1000) break;
+  for (let from = 0; from < 50_000; from += 4000) {
+    const pages = await Promise.all([0, 1, 2, 3].map((k) => q(from + k * 1000, from + k * 1000 + 999)));
+    let done = false;
+    for (const { data } of pages) {
+      if (!data?.length) {
+        done = true;
+        break;
+      }
+      out.push(...data);
+      if (data.length < 1000) {
+        done = true;
+        break;
+      }
+    }
+    if (done) break;
   }
   return out;
+}
+
+// Etsy'deki toplam satış sayısı: her sayfa açılışında Etsy'ye gitmesin (10 dk önbellek)
+const soldCache = new Map<string, { n: number | null; at: number }>();
+async function getSoldCount(): Promise<number | null> {
+  try {
+    const { etsyCreds, etsyFetch } = await import("@/lib/etsy");
+    const c = await etsyCreds();
+    if (!c.shop_id) return null;
+    const hit = soldCache.get(String(c.shop_id));
+    if (hit && Date.now() - hit.at < 600_000) return hit.n;
+    const n = (await etsyFetch<{ transaction_sold_count?: number }>(`/shops/${c.shop_id}`)).transaction_sold_count ?? null;
+    soldCache.set(String(c.shop_id), { n, at: Date.now() });
+    return n;
+  } catch {
+    return null;
+  }
 }
 
 export default async function AnalysisPage({ searchParams }: { searchParams: Promise<{ donem?: string }> }) {
   const sp = await searchParams;
   const period = sp.donem && (PERIODS[sp.donem] || sp.donem === "dun" || sp.donem === "bugun") ? sp.donem : "tum";
   const supabase = await createClient();
+
+  // Birbirine bağlı olmayan sorgular aynı anda başlar (sayfa daha hızlı açılır)
+  const pFirstSnap = supabase.from("listing_snapshots").select("day").order("day", { ascending: true }).limit(1).maybeSingle();
+  const pAtRow = supabase.from("listing_stats").select("fetched_at").eq("range", "all_time").order("fetched_at", { ascending: false }).limit(1).maybeSingle();
+  const pTdRow = supabase.from("listing_stats").select("fetched_at").eq("range", "today").order("fetched_at", { ascending: false }).limit(1).maybeSingle();
+  const pTot0 = supabase.from("shop_totals").select("visits, orders, revenue, conversion, favorites, fetched_at").eq("range", TOTAL_RANGE[period] ?? "all_time").maybeSingle();
+  const pTdTot = supabase.from("shop_totals").select("visits, orders, revenue, favorites, fetched_at").eq("range", "today").maybeSingle();
+  const pCarts = supabase.from("shop_carts").select("period, carts, listings, revenue");
+  const pDsrc = supabase.from("designs").select("card_id, ref_id, etsy").not("etsy->listingId", "is", null).limit(3000);
+  const pAdl = supabase.from("ad_listings").select("period, listing_id, title, views, clicks, orders, revenue, spend, uploaded_at").order("spend", { ascending: false }).limit(200);
+  const pAdk = supabase.from("ad_keywords").select("id, period, listing_id, listing_title, keyword, views, clicks, orders, revenue, spend, closed, uploaded_at").order("spend", { ascending: false }).limit(500);
+  const pBdg = supabase.from("listing_badges").select("listing_id, badges");
+  const pLastRun = supabase.from("kopru_runs").select("created_at").order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const pSold: Promise<number | null> = period !== "tum" ? Promise.resolve(null) : getSoldCount();
+  type SRow0 = { listing_id: number; range: string; visits: number; favorites: number; orders: number; revenue: number };
+  const ranges0 = [...new Set([STAT_RANGE[period] ?? "all_time", "all_time"])];
+  const pSrows = period === "dun" ? Promise.resolve([] as SRow0[]) : fetchAll<SRow0>((a, b) => supabase.from("listing_stats").select("listing_id, range, visits, favorites, orders, revenue").in("range", ranges0).order("listing_id").range(a, b));
 
   const rows = await fetchAll<ListingRow & { synced_at: string }>((a, b) =>
     supabase
@@ -39,7 +84,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   // Dönem: iki günlük kayıt arasındaki fark. Kayıt yeterince eski değilse en eski kayıttan bu yana.
   let base: Record<number, { v: number; f: number }> | null = null;
   let baseDay: string | null = null;
-  const { data: firstSnap } = await supabase.from("listing_snapshots").select("day").order("day", { ascending: true }).limit(1).maybeSingle();
+  const { data: firstSnap } = await pFirstSnap;
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
   if (PERIODS[period] && firstSnap?.day && firstSnap.day < today) {
     const cutoff = daysAgo(PERIODS[period]);
@@ -55,8 +100,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
 
   // Köprü (Etsy İstatistik): dönem + tüm zamanlar
   type SRow = { listing_id: number; range: string; visits: number; favorites: number; orders: number; revenue: number };
-  const ranges = [...new Set([STAT_RANGE[period] ?? "all_time", "all_time"])];
-  const srows = period === "dun" ? [] : await fetchAll<SRow>((a, b) => supabase.from("listing_stats").select("listing_id, range, visits, favorites, orders, revenue").in("range", ranges).order("listing_id").range(a, b));
+  const srows: SRow[] = await pSrows;
   const pick = (r: SRow): Stat => ({ visits: r.visits, favorites: r.favorites, orders: r.orders, revenue: Number(r.revenue) });
   const stats: Record<number, Stat> = {};
   const all: Record<number, Stat> = {};
@@ -66,11 +110,11 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   }
   // Tüm zamanlar = son tam çekim (çekildiği günün kısmi rakamı düşülür) + sonraki günlerin "Dün" yüklemeleri (çift sayım yok)
   const istDay = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date(iso));
-  const { data: atRow } = await supabase.from("listing_stats").select("fetched_at").eq("range", "all_time").order("fetched_at", { ascending: false }).limit(1).maybeSingle();
+  const { data: atRow } = await pAtRow;
   let addFrom: string | null = null;
   let subToday = false;
   if (atRow?.fetched_at) {
-    const { data: tdRow } = await supabase.from("listing_stats").select("fetched_at").eq("range", "today").order("fetched_at", { ascending: false }).limit(1).maybeSingle();
+    const { data: tdRow } = await pTdRow;
     subToday = !!tdRow?.fetched_at && Math.abs(new Date(tdRow.fetched_at as string).getTime() - new Date(atRow.fetched_at as string).getTime()) < 15 * 60_000;
     const d0 = istDay(atRow.fetched_at as string);
     addFrom = subToday ? d0 : new Date(new Date(d0 + "T12:00:00Z").getTime() + 86400_000).toISOString().slice(0, 10);
@@ -105,11 +149,11 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
     const allRows = await fetchAll<SRow>((a, b) => supabase.from("listing_stats").select("listing_id, range, visits, favorites, orders, revenue").eq("range", "all_time").order("listing_id").range(a, b));
     for (const r of allRows) all[r.listing_id] = pick(r);
   }
-  const { data: tot0 } = await supabase.from("shop_totals").select("visits, orders, revenue, conversion, favorites, fetched_at").eq("range", TOTAL_RANGE[period] ?? "all_time").maybeSingle();
+  const { data: tot0 } = await pTot0;
   let tot = tot0;
   // tüm zamanlar kartı: aynı kural (son tam çekim − o günün kısmı + sonraki günlük özetler)
   if (tot0 && (TOTAL_RANGE[period] ?? "all_time") === "all_time" && tot0.fetched_at) {
-    const { data: tdTot } = await supabase.from("shop_totals").select("visits, orders, revenue, favorites, fetched_at").eq("range", "today").maybeSingle();
+    const { data: tdTot } = await pTdTot;
     const same = !!tdTot?.fetched_at && Math.abs(new Date(tdTot.fetched_at as string).getTime() - new Date(tot0.fetched_at as string).getTime()) < 15 * 60_000;
     const d0 = istDay(tot0.fetched_at as string);
     const from = same ? d0 : new Date(new Date(d0 + "T12:00:00Z").getTime() + 86400_000).toISOString().slice(0, 10);
@@ -121,15 +165,15 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
       tot = { ...tot0, visits: (tot0.visits as number) - sub("visits") + sum("visits"), orders: (tot0.orders as number) - sub("orders") + sum("orders"), revenue: Number(tot0.revenue) - sub("revenue") + sum("revenue"), favorites: tot0.favorites == null ? null : (tot0.favorites as number) - sub("favorites") + sum("favorites") };
     }
   }
-  const { data: carts } = await supabase.from("shop_carts").select("period, carts, listings, revenue");
+  const { data: carts } = await pCarts;
   // Kaynak: panelden çıkan ilanlar nereden geldi (trend / referans / ürün ailesi-grup)
-  const { data: dsrc } = await supabase.from("designs").select("card_id, ref_id, etsy").not("etsy->listingId", "is", null).limit(3000);
+  const { data: dsrc } = await pDsrc;
   const refIds = [...new Set(((dsrc ?? []) as { ref_id: string | null }[]).map((d) => d.ref_id).filter((x): x is string => !!x))];
   const winnerRefs = new Set<string>();
-  for (let i = 0; i < refIds.length; i += 200) {
-    const { data: rr } = await supabase.from("design_refs").select("id, analysis").in("id", refIds.slice(i, i + 200));
+  const chunks: string[][] = [];
+  for (let i = 0; i < refIds.length; i += 200) chunks.push(refIds.slice(i, i + 200));
+  for (const { data: rr } of await Promise.all(chunks.map((c) => supabase.from("design_refs").select("id, analysis").in("id", c))))
     for (const r of (rr ?? []) as { id: string; analysis: { winner?: unknown } | null }[]) if (r.analysis?.winner) winnerRefs.add(r.id);
-  }
   const sources: Record<number, "trend" | "referans" | "aile"> = {};
   for (const d of (dsrc ?? []) as { card_id: string | null; ref_id: string | null; etsy: { listingId?: number } | null }[]) {
     const lid = d.etsy?.listingId;
@@ -137,25 +181,15 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
     sources[lid] = d.ref_id ? (winnerRefs.has(d.ref_id) ? "aile" : "referans") : d.card_id ? "trend" : sources[lid] ?? "trend";
   }
   // Reklam (Veri yükleme'den)
-  const { data: adl } = await supabase.from("ad_listings").select("period, listing_id, title, views, clicks, orders, revenue, spend, uploaded_at").order("spend", { ascending: false }).limit(200);
-  const { data: adk } = await supabase.from("ad_keywords").select("id, period, listing_id, listing_title, keyword, views, clicks, orders, revenue, spend, closed, uploaded_at").order("spend", { ascending: false }).limit(500);
+  const [{ data: adl }, { data: adk }] = await Promise.all([pAdl, pAdk]);
   // tablo henüz yoksa (göç çalışmadıysa) boş döner
-  const { data: bdg } = await supabase.from("listing_badges").select("listing_id, badges");
+  const { data: bdg } = await pBdg;
   const badges: Record<number, string[]> = {};
   for (const b of (bdg ?? []) as { listing_id: number; badges: string[] }[]) if (b.badges?.length) badges[b.listing_id] = b.badges;
-  const { data: lastRun } = await supabase.from("kopru_runs").select("created_at").order("created_at", { ascending: false }).limit(1).maybeSingle();
+  const { data: lastRun } = await pLastRun;
   const hasStats = Object.keys(all).length > 0;
   // Etsy'nin mağaza sayfasında yazan toplam satış ("255 sales") — sadece tüm zamanlarda gösterilir
-  let soldCount: number | null = null;
-  if (period === "tum") {
-    try {
-      const { etsyCreds, etsyFetch } = await import("@/lib/etsy");
-      const c = await etsyCreds();
-      if (c.shop_id) soldCount = (await etsyFetch<{ transaction_sold_count?: number }>(`/shops/${c.shop_id}`)).transaction_sold_count ?? null;
-    } catch {
-      soldCount = null;
-    }
-  }
+  const soldCount = await pSold;
 
   return (
     <AnalysisView

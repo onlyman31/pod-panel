@@ -1,7 +1,7 @@
 "use client";
 
 import Link, { useLinkStatus } from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 const groups: { title: string | null; items: { href: string; label: string; tip?: string }[] }[] = [
   {
@@ -51,6 +51,7 @@ function Pending() {
 export function Nav() {
   const path = usePathname();
   const search = useSearchParams();
+  const router = useRouter();
   return (
     <div className="flex flex-col gap-4">
       {groups.map((g) => (
@@ -65,6 +66,9 @@ export function Nav() {
                   <Link
                     href={it.href}
                     aria-current={active ? "page" : undefined}
+                    // HIZ: fare menüye gelince sayfa arkadan hazırlanır; tıklayınca anında açılır
+                    onMouseEnter={() => router.prefetch(it.href)}
+                    onFocus={() => router.prefetch(it.href)}
                     className={"flex min-h-10 items-center rounded-lg px-3 text-sm " + (active ? "bg-[#2a303b] font-semibold text-white" : "text-[#c9ced8] hover:bg-[#232833]")}
                   >
                     {it.label}
