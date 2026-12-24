@@ -133,7 +133,8 @@ export function EditView({ initial }: { initial: EditData }) {
     if (sug) return sug;
     setMsg(null);
     setSugStep("Ürüne ve etiketlere bakılıyor…");
-    const p = await prepareSuggest(d.listingId, title, tags, images[0]?.full ?? images[0]?.url ?? null);
+    // Öneri her zaman Etsy'deki (kayıtlı) başlık ve etiketlere bakar; ekranda yapılan değişiklikler tasarımın ana kelimelerini (ör. fishing, cryptid) kaybettirmesin
+    const p = await prepareSuggest(d.listingId, saved.title, saved.tags, images[0]?.full ?? images[0]?.url ?? null);
     if (!p.ok) {
       setSugStep(null);
       setMsg({ ok: false, text: p.error });
@@ -145,7 +146,7 @@ export function EditView({ initial }: { initial: EditData }) {
       if (!res.ok) setMsg({ ok: false, text: `${res.reason ?? "eRank'e ulaşılamadı."} Eldeki eRank verisiyle öneriliyor.` });
     }
     setSugStep("Doğrulanmış kelimelerle öneri yazılıyor…");
-    const b = await buildSuggest(d.listingId, title, tags, p.data.seeds, p.data.words, p.data.brief);
+    const b = await buildSuggest(d.listingId, saved.title, saved.tags, p.data.seeds, p.data.words, p.data.brief);
     setSugStep(null);
     if (!b.ok) {
       setMsg({ ok: false, text: b.error });
