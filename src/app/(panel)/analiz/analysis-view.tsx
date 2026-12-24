@@ -34,6 +34,7 @@ const QUICK: { id: string; emoji: string; label: string; test: (r: Row) => boole
   { id: "satis", emoji: "💰", label: "Satış alanlar", test: (r: Row) => (r.all?.orders ?? 0) > 0 },
   { id: "olu", emoji: "😴", label: "30+ gün, hiç ziyaret ve favori yok", test: (r: Row) => r.state === "active" && r.age >= 30 && isDead(r) },
   { id: "fav", emoji: "💔", label: "30+ gün, hiç favori yok", test: (r: Row) => r.state === "active" && r.age >= 30 && r.favorites === 0 },
+  { id: "ilgi", emoji: "🛒", label: "İlgi var, satış yok / dönüşüm düşük", test: (r: Row) => interestAlert(r) !== null },
   { id: "seo", emoji: "📝", label: "Zayıf başlık / etiket", test: (r: Row) => r.state === "active" && r.score < 50 },
   { id: "taslak", emoji: "🗂", label: "Taslaklar", test: (r: Row) => r.state === "draft" },
 ];
@@ -41,6 +42,7 @@ const QUICK: { id: string; emoji: string; label: string; test: (r: Row) => boole
 const FCOL: Record<string, { bg: string; border: string; solid: string }> = {
   olu: { bg: "#fff1ea", border: "#f6cdb8", solid: "#d9542b" },
   fav: { bg: "#fdeef3", border: "#f4c4d4", solid: "#c2416e" },
+  ilgi: { bg: "#eef6ff", border: "#bcd8f7", solid: "#1f6fb2" },
   seo: { bg: "#fff7e0", border: "#f1dc9c", solid: "#b7860b" },
   taslak: { bg: "#eef1f6", border: "#d5dbe6", solid: "#4b5563" },
   tum: { bg: "#edf3fe", border: "#c7d7f6", solid: "#2f6fdb" },
@@ -54,6 +56,20 @@ type SortKey = "age" | "views" | "favorites" | "score" | "conv" | "visits" | "or
 /** Dönüşüm: ziyaretin yüzde kaçı siparişe döndü (köprü verisi; 20 ziyaretten azsa güvenilmez) */
 const conv = (r: Row) => (r.st && r.st.visits > 0 ? (r.st.orders / r.st.visits) * 100 : -1);
 const nf = new Intl.NumberFormat("tr-TR");
+
+/**
+ * İlgi var ama satış yok / dönüşüm düşük: tüm zamanlar verisiyle (ilan başına sepet sayısını Etsy göstermiyor,
+ * o yüzden favori + ziyaret + sipariş). Dönen metin uyarının nedeni; null ise uyarı yok.
+ */
+export function interestAlert(r: Row): { reason: string; kind: "nosale" | "lowconv" } | null {
+  if (r.state !== "active" || !r.all) return null;
+  const fav = Math.max(r.all.favorites, r.favorites);
+  const { visits, orders } = r.all;
+  if (orders === 0 && (fav >= 5 || visits >= 40)) return { kind: "nosale", reason: `${fav} favori, ${visits} ziyaret, hiç satış yok` };
+  if (orders > 0 && visits >= 60 && (orders / visits) * 100 < 1) return { kind: "lowconv", reason: `${visits} ziyaretten ${orders} satış (dönüşüm %${((orders / visits) * 100).toFixed(1)})` };
+  if (orders > 0 && fav >= 15 && fav / orders >= 15) return { kind: "lowconv", reason: `${fav} favoriye ${orders} satış` };
+  return null;
+}
 const tone: Record<string, string> = {
   warn: "bg-warn-bg text-warn",
   mid: "bg-[#fff6dc] text-[#92650a]",
@@ -428,6 +444,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                                     <div className="max-w-[340px] truncate font-semibold text-ink group-hover:text-accent">{r.title}</div>
                                     <div className="mt-1 flex flex-wrap items-center gap-1">
                                       <span className="rounded bg-[#f1ecfd] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#6d4ad8]">{r.sku ?? `#${r.listing_id}`}</span>
+                                      {interestAlert(r) && <span title={interestAlert(r)!.reason} className="rounded bg-[#eef6ff] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#1f6fb2]">{interestAlert(r)!.kind === "nosale" ? "🛒 İlgi var, satış yok" : "🛒 Dönüşüm düşük"}</span>}
                                     </div>
                                   </div>
                                 </div>
@@ -671,6 +688,7 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel, onEdit, badges, onBa
                 );
               })}
             </div>
+            {interestAlert(r) && <InterestBox r={r} />}
             {r.all && r.all.orders > 0 && <WinnerBox r={r} />}
             {d.fix.length > 0 && (
               <div className="rounded-xl bg-[#f7f8fa] p-3">
@@ -1214,6 +1232,52 @@ function CartCard({ carts }: { carts: Cart[] }) {
           </div>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** İlgi var, satış yok: inceleme adımları + elle girilen rakip fiyatıyla karşılaştırma (Etsy'de otomatik tarama yok) */
+function InterestBox({ r }: { r: Row }) {
+  const a = interestAlert(r)!;
+  const key = `podRakip:${r.listing_id}`;
+  const [txt, setTxt] = useState(() => {
+    try { return localStorage.getItem(key) ?? ""; } catch { return ""; }
+  });
+  const prices = txt.split(/[^0-9.,]+/).map((x) => parseFloat(x.replace(",", "."))).filter((n) => n > 0 && n < 1000);
+  const avg = prices.length ? prices.reduce((s, n) => s + n, 0) / prices.length : null;
+  const mine = r.price;
+  const diff = avg != null && mine ? ((mine - avg) / avg) * 100 : null;
+  const q = (r.tags[0] ?? r.title.split(" ").slice(0, 4).join(" ")).trim();
+  const save = (v: string) => { setTxt(v); try { localStorage.setItem(key, v); } catch {} };
+  return (
+    <div className="rounded-xl border border-[#bcd8f7] bg-gradient-to-br from-[#f3f8ff] to-[#e9f2fd] p-3">
+      <div className="mb-1 text-[13px] font-bold">🛒 İlgi var, satış yok · neden alınmıyor?</div>
+      <p className="mb-2 text-[12px] leading-relaxed text-[#2a4f7a]">{a.reason}. İnsanlar beğeniyor ama karar anında vazgeçiyor.</p>
+      <ol className="mb-2.5 list-decimal space-y-1 pl-4 text-[12px] leading-relaxed text-[#2a4f7a]">
+        <li>İlanı incele: kapak dışındaki fotoğraflar, renk ve beden görselleri, kargo süresi.</li>
+        <li>
+          Rakip fiyatlarına bak: Etsy&apos;de{" "}
+          <a href={`https://www.etsy.com/search?q=${encodeURIComponent(q)}`} target="_blank" rel="noreferrer" className="font-semibold text-accent underline">“{q}” aramasını aç ↗</a>
+          , ilk sayfadaki benzer tişörtlerin fiyatlarını aşağıya yaz.
+        </li>
+        <li>Rakipler senden ucuzsa önce indirimi artırmayı ya da fiyatı biraz düşürmeyi dene; 14 gün izle.</li>
+      </ol>
+      <label className="mb-1 block text-[11.5px] font-semibold text-[#2a4f7a]">Rakip fiyatları ($, boşluk ya da virgülle)</label>
+      <input value={txt} onChange={(e) => save(e.target.value)} placeholder="ör. 24.99 22.50 27" className="w-full rounded-lg border border-[#bcd8f7] bg-white px-2.5 py-1.5 text-[13px] tabular-nums outline-none focus:border-accent" />
+      {avg != null && (
+        <div className="mt-2 rounded-lg bg-white/80 px-2.5 py-2 text-[12px] leading-relaxed">
+          Rakip ortalaması <b className="tabular-nums">${avg.toFixed(2)}</b> ({prices.length} fiyat)
+          {mine ? <> · senin fiyatın <b className="tabular-nums">${mine.toFixed(2)}</b></> : " · ilanın fiyatı panelde yok"}
+          {diff != null && (
+            <div className={"mt-1 font-semibold " + (diff > 5 ? "text-warn" : "text-ok")}>
+              {diff > 5
+                ? `Rakiplerden %${diff.toFixed(0)} pahalısın. Öneri: indirimi artırmayı ya da fiyatı düşürmeyi dene.`
+                : "Fiyatın rakiplerle uyumlu. Sorun büyük ihtimalle fotoğraflarda ya da kargo süresinde."}
+            </div>
+          )}
+          <div className="mt-1 text-[11px] text-muted">Sadece öneri; fiyatı panel değiştirmez.</div>
+        </div>
+      )}
     </div>
   );
 }
