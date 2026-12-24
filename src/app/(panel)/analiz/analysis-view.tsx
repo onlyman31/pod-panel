@@ -619,9 +619,12 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Ma
               <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-muted">SEO kontrolü</div>
               {r.checks.map((c) => (
                 <div key={c.label} className="flex items-center justify-between gap-2 border-b border-dashed border-line py-1.5 text-[13px] last:border-0">
-                  <span>{c.label}</span>
-                  <span className={"whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold " + (c.ok ? tone.ok : tone.warn)}>
-                    {c.ok ? "✓ " : ""}
+                  <span>
+                    {c.label}
+                    {c.goal && <span className="block text-[11px] leading-snug text-muted">{c.goal}</span>}
+                  </span>
+                  <span className={"whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold " + (c.infoOnly ? "bg-[#eef1f6] text-[#4b5563]" : c.ok ? tone.ok : tone.warn)}>
+                    {c.ok && !c.infoOnly ? "✓ " : ""}
                     {c.info}
                   </span>
                 </div>

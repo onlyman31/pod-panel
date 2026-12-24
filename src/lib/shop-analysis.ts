@@ -19,7 +19,8 @@ export type ListingRow = {
 export type Stat = { visits: number; favorites: number; orders: number; revenue: number };
 /** Dönem rakamı eklenmiş satır (dönem verisi yoksa null). st = Etsy İstatistik (köprü) dönem rakamı, all = tüm zamanlar */
 export type Row = ListingRow & { age: number; pViews: number | null; pFavs: number | null; score: number; checks: Check[]; st: Stat | null; all: Stat | null };
-export type Check = { label: string; ok: boolean; info: string };
+/** goal: hedef açıklaması (ekranda küçük yazı); infoOnly: puanı etkilemez, sadece bilgi */
+export type Check = { label: string; ok: boolean; info: string; goal?: string; infoOnly?: boolean };
 
 const DAY = 86_400_000;
 export const ageDays = (iso: string | null) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / DAY)) : 0);
@@ -33,16 +34,31 @@ export function scoreListing(l: Pick<ListingRow, "title" | "tags">): { score: nu
   const multi = tags.filter((x) => x.trim().includes(" ")).length;
   const inTitle = tags.filter((x) => low.includes(x.toLowerCase())).length;
   const ccPos = low.indexOf("comfort colors");
+  const words = low.match(/[a-z0-9']+/g) ?? [];
+  const times = (w: string) => words.filter((x) => x === w).length;
   const checks: Check[] = [
-    { label: "Başlık uzunluğu (≤140)", ok: t.length >= 60 && t.length <= 140, info: `${t.length} karakter` },
-    { label: "Tekrar eden kelime yok", ok: rep.length === 0, info: rep.length ? rep.map((w) => `"${w}"`).join(", ") : "temiz" },
-    { label: "13 etiketin hepsi dolu", ok: tags.length >= 13, info: `${tags.length}/13` },
-    { label: "Etiketler uzun kuyruk (2+ kelime)", ok: multi >= 10, info: `${multi}/${tags.length || 13}` },
-    { label: "Etiketler başlıkta geçiyor", ok: inTitle >= 3, info: `${inTitle} etiket` },
-    { label: '"Comfort Colors" başa yakın', ok: ccPos >= 0 && ccPos <= 40, info: ccPos < 0 ? "yok" : ccPos <= 40 ? "başta" : "sonda" },
+    { label: "Başlık uzunluğu", ok: t.length >= 60 && t.length <= 140, info: `${t.length} karakter`, goal: "Hedef: 60–140 karakter" },
+    {
+      label: "Başlıkta tekrar eden kelime",
+      ok: rep.length === 0,
+      info: rep.length ? rep.map((w) => `"${w}" ${times(w)} kez`).join(", ") : "yok",
+      goal: rep.length ? "Aynı kelime başlıkta bir kez geçmeli; fazlasını çıkar, yerine yeni bir arama kelimesi koy" : "Her kelime bir kez geçiyor",
+    },
+    { label: "13 etiketin hepsi dolu", ok: tags.length >= 13, info: `${tags.length}/13`, goal: "Hedef: 13/13" },
+    { label: "Etiketler uzun kuyruk (2+ kelime)", ok: multi >= 10, info: `${multi}/${tags.length || 13}`, goal: "Hedef: en az 10 etiket 2+ kelime" },
+    { label: "Etiketler başlıkta geçiyor", ok: inTitle >= 3, info: `${inTitle}/${tags.length || 13}`, goal: "Hedef: en az 3 etiket başlıkta aynen geçmeli" },
+    {
+      label: '"Comfort Colors" başa yakın',
+      ok: ccPos >= 0 && ccPos <= 40,
+      info: ccPos < 0 ? "başlıkta yok" : ccPos <= 40 ? "başta" : "sonda",
+      goal: "Puanı etkilemez · Etsy: kelimenin yeri sıralamayı değiştirmez, sadece müşteri başta görür",
+      infoOnly: true,
+    },
   ];
-  const w = [15, 20, 25, 15, 15, 10];
-  const score = Math.round(checks.reduce((s, c, i) => s + (c.ok ? w[i] : 0), 0));
+  // Ağırlıklar; "Comfort Colors başa yakın" bilgi amaçlı (0). Toplam 90 → 100'e ölçeklenir.
+  const w = [15, 20, 25, 15, 15, 0];
+  const total = w.reduce((a, b) => a + b, 0);
+  const score = Math.round((checks.reduce((s, c, i) => s + (c.ok ? w[i] : 0), 0) / total) * 100);
   return { score, checks };
 }
 
@@ -96,7 +112,7 @@ export function diagnose(r: Row, swaps: SwapForListing[]): { why: string[]; fix:
     why.push(`${r.views} kez görüntülenmiş ama hiç favori almamış → görünüyor, ilgi çekmiyor.`);
     fix.push("Kapak görselini dene: en çok satan ilanlarındaki gibi katlı Ivory mockup.");
   }
-  for (const c of r.checks) if (!c.ok) why.push(`${c.label}: ${c.info}.`);
+  for (const c of r.checks) if (!c.ok && !c.infoOnly) why.push(`${c.label}: ${c.info}.`);
   if (r.tags.length < 13) fix.push(`${13 - r.tags.length} boş etiket yerini doldur.`);
   if (r.checks[1] && !r.checks[1].ok) fix.push("Başlıkta tekrar eden kelimeyi çıkar, yerine yeni bir arama kelimesi koy.");
   if (swaps.length) fix.push(`Kelime havuzundan ${swaps.length} değişiklik önerisi var (Etiketler sekmesi).`);

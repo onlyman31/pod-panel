@@ -75,6 +75,8 @@ export async function loadListingForEdit(lid: number): Promise<Result<EditData>>
     const mine = new Set(keys);
     const ideas = ((rel ?? []) as { keyword: string; avg_searches: number; competition: number | null }[])
       .filter((r) => !mine.has(norm(r.keyword)))
+      // sadece tişört/hediye aramaları (ör. "heart disease", "light switch cover" gibi alakasızlar çıkar)
+      .filter((r) => /\b(shirt|shirts|tee|tees|tshirt|t shirt|gift|gifts)\b/.test(norm(r.keyword)) && !/\b(sweatshirt|hoodie|svg|png|sticker|mug|decal)\b/.test(norm(r.keyword)))
       .slice(0, 24)
       .map((r) => ({ keyword: r.keyword, searches: r.avg_searches, competition: r.competition }));
 
@@ -202,5 +204,97 @@ export async function applyImageDelete(lid: number, imageId: number, confirmed: 
     return { ok: true, data: now };
   } catch (e) {
     return fail(e);
+  }
+}
+
+/* ---------------- Başlık / etiket önerisi (anlık eRank + yapay zekâ) ---------------- */
+
+export type Suggestion = { title: string; tags: { k: string; searches: number; competition: number | null; low?: boolean }[]; notes: string[] };
+
+/** 1. adım: ürünün kapak görseline, başlığına ve etiketlerine bakıp eRank'te aranacak kelimeleri çıkarır;
+ *  eRank'te aranmamış olanları kuyruğa koyar (köprü hemen arar). Etsy'ye dokunmaz. */
+export async function prepareSuggest(lid: number, title: string, tags: string[], cover: string | null): Promise<Result<{ seeds: string[]; words: string[]; brief: string; waiting: boolean }>> {
+  try {
+    const { askJson } = await import("@/lib/openai");
+    const { isBlocked, normKw } = await import("@/lib/seo");
+    const { loadIpTerms } = await import("@/lib/trend-data");
+    const supabase = await createClient();
+    const custom = await loadIpTerms(supabase);
+    const r = await askJson<{ brief: string; seeds: string[]; design_words: string[] }>({
+      system:
+        "You are an Etsy SEO expert for a US print-on-demand shop selling Comfort Colors t-shirts. Look at the listing's cover image (the shirt design), its current title and tags. Return: brief = 1-2 English sentences describing exactly what is printed on the shirt (text, subject, style) and who would buy it; seeds = 4 short Etsy search phrases (2-4 words, lowercase) real US shoppers type to find exactly this shirt, each a different angle (main theme, occasion, recipient, style), ending in shirt/tee where natural; design_words = 4-8 lowercase English words or 2-word phrases for what is actually drawn or written on the design. Never use brands, teams, celebrities, characters, movies, songs or trademarks, nor 'most likely to' or 'road trip'.",
+      user: JSON.stringify({ title, tags }),
+      images: cover ? [cover] : undefined,
+      schemaName: "listing_seeds",
+      schema: {
+        type: "object",
+        additionalProperties: false,
+        required: ["brief", "seeds", "design_words"],
+        properties: { brief: { type: "string" }, seeds: { type: "array", items: { type: "string" } }, design_words: { type: "array", items: { type: "string" } } },
+      },
+      timeoutMs: 60000,
+    });
+    const seeds = [...new Set((r.seeds ?? []).map(normKw))].filter((x) => x.split(" ").length >= 2 && x.length <= 60 && !isBlocked(x, custom)).slice(0, 4);
+    const words = [...new Set((r.design_words ?? []).map(normKw))].filter((w) => w.length >= 3 && !isBlocked(w, custom)).slice(0, 10);
+    if (!seeds.length) return { ok: false, error: "Arama kelimesi çıkarılamadı, tekrar dene." };
+    // aranacaklar: tohumlar + ilanın eRank'te bakılmamış etiketleri
+    const tagKeys = [...new Set(tags.map(norm))];
+    const { data: have } = tagKeys.length ? await supabase.from("keyword_bank").select("keyword").in("keyword", tagKeys) : { data: [] };
+    const haveSet = new Set(((have ?? []) as { keyword: string }[]).map((h) => h.keyword));
+    const want = [...seeds, ...tagKeys.filter((t) => !haveSet.has(t))];
+    const { data: st } = await supabase.from("keyword_seeds").select("seed, status").in("seed", want);
+    const known = new Map(((st ?? []) as { seed: string; status: string }[]).map((x) => [x.seed, x.status]));
+    const missing = want.filter((x) => !known.has(x));
+    if (missing.length) await supabase.from("keyword_seeds").upsert(missing.map((seed) => ({ seed, status: "pending" })), { onConflict: "owner_id,seed", ignoreDuplicates: true });
+    const waiting = want.some((x) => (known.get(x) ?? "pending") === "pending");
+    return { ok: true, data: { seeds, words, brief: r.brief ?? "", waiting } };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** 2. adım: eRank'te doğrulanmış kelimelerle başlık + 13 etiket önerir (Etsy'ye dokunmaz; uygulamak senin onayınla) */
+export async function buildSuggest(lid: number, title: string, tags: string[], seeds: string[], words: string[], brief: string): Promise<Result<Suggestion>> {
+  try {
+    const { writeSeo } = await import("@/lib/seo");
+    type BankRow = { keyword: string; avg_searches: number; competition: number | null; chars: number; trend?: { value: number }[] | null; peak?: boolean };
+    const { loadIpTerms } = await import("@/lib/trend-data");
+    const supabase = await createClient();
+    const custom = await loadIpTerms(supabase);
+    const tagKeys = [...new Set(tags.map(norm))];
+    const cols = "keyword, avg_searches, competition, chars, trend";
+    const { data: bySeed } = await supabase.from("keyword_bank").select(cols).in("seed", [...seeds, ...tagKeys]).order("avg_searches", { ascending: false }).limit(5000);
+    const { data: mineRows } = tagKeys.length ? await supabase.from("keyword_bank").select(cols).in("keyword", tagKeys) : { data: [] };
+    const { data: prodRows } = await supabase
+      .from("keyword_bank")
+      .select("keyword, avg_searches, competition, chars")
+      .or("keyword.ilike.%comfort colors%,keyword.ilike.%garment dyed%,keyword.ilike.%oversized tee%,keyword.ilike.%oversized shirt%")
+      .gte("avg_searches", 20)
+      .order("avg_searches", { ascending: false })
+      .limit(60);
+    const SK = new Set(["shirt", "shirts", "tee", "tees", "tshirt", "funny", "cute", "vintage", "retro", "graphic", "comfort", "colors", "gift", "gifts", "design", "lover", "style", "cozy"]);
+    const tokens = [...new Set([...words.flatMap((x) => x.split(" ")), ...seeds.flatMap((x) => x.split(" "))])]
+      .map((x) => x.replace(/[^a-z0-9]/g, ""))
+      .filter((x) => x.length >= 4 && !SK.has(x))
+      .slice(0, 12);
+    const { data: related } = tokens.length
+      ? await supabase.from("keyword_bank").select(cols).or(tokens.map((t) => `keyword.ilike.%${t}%`).join(",")).order("avg_searches", { ascending: false }).limit(3000)
+      : { data: [] };
+    const eff = (r: BankRow) => {
+      const peak = Math.max(0, ...((r.trend ?? []).map((t) => Number(t.value) || 0)));
+      return peak > r.avg_searches ? { ...r, avg_searches: peak, peak: true } : r;
+    };
+    const all = [...((bySeed ?? []) as BankRow[]), ...((mineRows ?? []) as BankRow[]), ...((related ?? []) as BankRow[])].map(eff);
+    const seenL = new Set<string>();
+    const lowPool = all.filter((r) => r.avg_searches < 20 && r.avg_searches > 0 && !seenL.has(r.keyword) && !!seenL.add(r.keyword));
+    const seen = new Set<string>();
+    const pool = [...all, ...((prodRows ?? []) as BankRow[])].filter((r) => r.avg_searches >= 20).filter((r) => !seen.has(r.keyword) && !!seen.add(r.keyword));
+    if (pool.length < 5) return { ok: false, error: "eRank'te bu ilanın konusu için yeterli aranan kelime yok. Köprü eRank'te aradıktan sonra tekrar dene." };
+    const concept = `${brief}\nCurrent Etsy title: ${title}\nCurrent tags: ${tags.join(", ")}`;
+    const w = await writeSeo({ concept, productLabel: "Comfort Colors t-shirt", pool, lowPool, words, seeds, usedLeads: [], custom });
+    return { ok: true, data: { title: w.title, tags: w.tags, notes: w.notes } };
+  } catch (e) {
+    const { AiError } = await import("@/lib/openai");
+    return { ok: false, error: e instanceof AiError ? e.message : e instanceof Error ? e.message : "Öneri yazılamadı, tekrar dene." };
   }
 }

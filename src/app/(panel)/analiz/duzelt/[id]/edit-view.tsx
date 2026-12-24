@@ -6,7 +6,7 @@ import { runErankNow } from "@/lib/kopru-client";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { repeatedWords } from "@/lib/seo-score";
 import { scoreListing } from "@/lib/shop-analysis";
-import { applyImageDelete, applyImageOrder, applyTextEdit, askErank, type EditData, type EditImage } from "../../edit-actions";
+import { applyImageDelete, applyImageOrder, applyTextEdit, askErank, buildSuggest, prepareSuggest, type EditData, type EditImage, type Suggestion } from "../../edit-actions";
 
 const nf = new Intl.NumberFormat("tr-TR");
 const norm = (s: string) => s.toLowerCase().trim().replace(/\s+/g, " ");
@@ -29,6 +29,10 @@ export function EditView({ initial }: { initial: EditData }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
   const [erank, setErank] = useState<string | null>(null);
+  const [sug, setSug] = useState<Suggestion | null>(null);
+  const [sugStep, setSugStep] = useState<string | null>(null);
+  const [showSugTitle, setShowSugTitle] = useState(false);
+  const [fresh, setFresh] = useState<string[]>([]);
 
   const live = useMemo(() => scoreListing({ title, tags }), [title, tags]);
   const old = useMemo(() => scoreListing(saved), [saved]);
@@ -44,6 +48,52 @@ export function EditView({ initial }: { initial: EditData }) {
     setMsg({ ok, text });
     setConfirm(null);
   };
+
+  /** eRank'te anlık arayıp (köprü) yapay zekâyla başlık + etiket önerisi hazırlar; Etsy'ye dokunmaz */
+  const getSuggestion = async (): Promise<Suggestion | null> => {
+    if (sug) return sug;
+    setMsg(null);
+    setSugStep("Ürüne ve etiketlere bakılıyor…");
+    const p = await prepareSuggest(d.listingId, title, tags, images[0]?.full ?? images[0]?.url ?? null);
+    if (!p.ok) {
+      setSugStep(null);
+      setMsg({ ok: false, text: p.error });
+      return null;
+    }
+    if (p.data.waiting) {
+      setSugStep("eRank'te şimdi aranıyor…");
+      const res = await runErankNow((st) => setSugStep(st.running ? `eRank: ${st.msg} (${st.done}/${st.total})` : st.msg));
+      if (!res.ok) setMsg({ ok: false, text: `${res.reason ?? "eRank'e ulaşılamadı."} Eldeki eRank verisiyle öneriliyor.` });
+    }
+    setSugStep("Doğrulanmış kelimelerle öneri yazılıyor…");
+    const b = await buildSuggest(d.listingId, title, tags, p.data.seeds, p.data.words, p.data.brief);
+    setSugStep(null);
+    if (!b.ok) {
+      setMsg({ ok: false, text: b.error });
+      return null;
+    }
+    setSug(b.data);
+    return b.data;
+  };
+  const suggestTitle = () =>
+    start(async () => {
+      const s2 = await getSuggestion();
+      if (s2) setShowSugTitle(true);
+    });
+  /** Zayıf etiketleri (eRank'te < 20/ay ya da verisi olmayan) önerilenlerle değiştirir; güçlüler kalır */
+  const useSuggestedTags = () =>
+    start(async () => {
+      const s2 = await getSuggestion();
+      if (!s2) return;
+      const strong = (t: string) => (d.bank[norm(t)]?.searches ?? 0) >= 20;
+      const keep = tags.filter(strong);
+      const add = s2.tags.map((x) => x.k).filter((k) => !keep.some((t) => norm(t) === norm(k)));
+      const next = [...keep, ...add].slice(0, 13);
+      const added = next.filter((t) => !tags.some((x) => norm(x) === norm(t)));
+      setTags(next);
+      setFresh(added.map(norm));
+      setMsg({ ok: true, text: added.length ? `${added.length} zayıf etiket eRank'te aranan etiketlerle değişti (mor olanlar). Beğenirsen sağdan onayla.` : "Etiketlerin zaten güçlü; değiştirilecek etiket yok." });
+    });
 
   const move = (k: number, dir: -1 | 1) => {
     const j = k + dir;
@@ -264,10 +314,32 @@ export function EditView({ initial }: { initial: EditData }) {
           <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_1px_3px_rgba(16,24,40,.06)]">
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-base font-bold">✍️ Başlık</h2>
-              <span className={"text-xs font-semibold " + (title.length > 140 ? "text-warn" : "text-muted")}>{title.length}/140</span>
+              <span className="flex items-center gap-3">
+                <span className={"text-xs font-semibold " + (title.length > 140 ? "text-warn" : "text-muted")}>{title.length}/140</span>
+                <button type="button" disabled={busy} onClick={suggestTitle} className="h-9 cursor-pointer rounded-xl bg-gradient-to-r from-[#7c5cf0] to-[#4f7cf7] px-3.5 text-sm font-semibold text-white shadow-sm hover:brightness-105 disabled:opacity-60">
+                  {sugStep && !showSugTitle ? `⏳ ${sugStep}` : "✨ Başlık öner"}
+                </button>
+              </span>
             </div>
             <textarea value={title} onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))} rows={3} className="w-full resize-none rounded-xl border border-line-strong px-3.5 py-3 text-[15px] leading-relaxed outline-none focus:border-accent" />
-            {rep.length > 0 && <p className="mt-1.5 text-xs font-semibold text-warn">Tekrar eden kelime: {rep.map((w) => `"${w}"`).join(", ")}</p>}
+            {rep.length > 0 && <p className="mt-1.5 text-xs font-semibold text-warn">Tekrar eden kelime: {rep.map((w) => `"${w}"`).join(", ")} — başlıkta birden fazla geçiyor; birini çıkar, yerine yeni bir arama kelimesi koy.</p>}
+            {showSugTitle && sug && (
+              <div className="mt-3 rounded-xl border border-[#d9ccfa] bg-[#f6f2fe] p-3.5">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#6d4ad8]">✨ Önerilen başlık · eRank&apos;te doğrulanmış kelimelerle</span>
+                  <span className="text-xs font-semibold text-muted">{sug.title.length}/140 · puan {scoreListing({ title: sug.title, tags }).score}</span>
+                </div>
+                <p className="text-[15px] font-medium leading-relaxed">{sug.title}</p>
+                <div className="mt-2.5 flex gap-2">
+                  <button type="button" onClick={() => { setTitle(sug.title); setShowSugTitle(false); setMsg({ ok: true, text: "Önerilen başlık yazıldı. Beğenirsen sağdan onayla; Etsy'de ancak o zaman değişir." }); }} className="h-9 cursor-pointer rounded-xl bg-[#6d4ad8] px-3.5 text-sm font-semibold text-white hover:brightness-110">
+                    Bu başlığı kullan
+                  </button>
+                  <button type="button" onClick={() => setShowSugTitle(false)} className="h-9 cursor-pointer rounded-xl border border-line-strong bg-white px-3.5 text-sm font-semibold">
+                    Kapat
+                  </button>
+                </div>
+              </div>
+            )}
           </section>
 
           {/* Etiketler */}
@@ -277,6 +349,10 @@ export function EditView({ initial }: { initial: EditData }) {
                 <h2 className="text-base font-bold">🏷 Etiketler <span className="text-sm font-semibold text-muted">{tags.length}/13</span></h2>
                 <p className="text-xs text-muted">Her etiketin yanında eRank&apos;teki aylık aranma sayısı yazar.</p>
               </div>
+              <div className="flex flex-wrap gap-2">
+              <button type="button" disabled={busy} onClick={useSuggestedTags} className="h-9 cursor-pointer rounded-xl bg-gradient-to-r from-[#7c5cf0] to-[#4f7cf7] px-3.5 text-sm font-semibold text-white shadow-sm hover:brightness-105 disabled:opacity-60">
+                {sugStep && !showSugTitle ? `⏳ ${sugStep}` : "✨ Önerilen etiketleri kullan"}
+              </button>
               {unknown.length > 0 && (
                 <button
                   type="button"
@@ -300,15 +376,20 @@ export function EditView({ initial }: { initial: EditData }) {
                   {erank ?? <>🔎 Bakılmamış {unknown.length} kelimeyi eRank&apos;te şimdi ara</>}
                 </button>
               )}
+              </div>
             </div>
             <div className="flex flex-wrap gap-2">
               {tags.map((t) => {
                 const b = d.bank[norm(t)];
                 const wait = pending.includes(norm(t));
+                const sg = sug?.tags.find((x) => norm(x.k) === norm(t));
+                const isNew = fresh.includes(norm(t));
+                const n = b?.searches ?? sg?.searches;
                 return (
-                  <span key={t} className={"inline-flex items-center gap-2 rounded-xl border py-1.5 pl-3 pr-1.5 text-[13px] font-semibold " + (b ? (b.searches >= 20 ? "border-[#bfe3cf] bg-ok-bg text-ok" : "border-[#f3c7b1] bg-warn-bg text-warn") : "border-line-strong bg-white text-ink")}>
+                  <span key={t} className={"inline-flex items-center gap-2 rounded-xl border py-1.5 pl-3 pr-1.5 text-[13px] font-semibold " + (isNew ? "border-[#c9b8f5] bg-[#f1ecfd] text-[#6d4ad8]" : n != null ? (n >= 20 ? "border-[#bfe3cf] bg-ok-bg text-ok" : "border-[#f3c7b1] bg-warn-bg text-warn") : "border-line-strong bg-white text-ink")}>
+                    {isNew && <span className="rounded-md bg-[#6d4ad8] px-1.5 py-0.5 text-[10px] font-bold text-white">YENİ</span>}
                     {t}
-                    <span className="text-[11px] font-medium opacity-80">{b ? (b.searches >= 20 ? `${nf.format(b.searches)}/ay` : "<20/ay") : wait ? "sırada" : "bakılmadı"}</span>
+                    <span className="text-[11px] font-medium opacity-80">{n != null ? (n >= 20 ? `${nf.format(n)}/ay` : "<20/ay") : wait ? "sırada" : "bakılmadı"}</span>
                     <button type="button" onClick={() => setTags(tags.filter((x) => x !== t))} className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg hover:bg-black/5" title="Çıkar">✕</button>
                   </span>
                 );
@@ -326,10 +407,12 @@ export function EditView({ initial }: { initial: EditData }) {
             </div>
 
             <div className="mt-5 border-t border-line pt-4">
-              <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-muted">Öneriler · eRank&apos;te doğrulanmış (aylık ≥ 20 arama), bu tasarımı anlatan kelimeler</div>
-              {d.ideas.length ? (
+              <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-muted">
+                {sug ? "Öneriler · bu tasarıma bakılarak seçildi, eRank'te doğrulanmış" : "Öneriler · eRank'te doğrulanmış (aylık ≥ 20 arama) · tek tek eklemek için tıkla, hepsi için \"Önerilen etiketleri kullan\""}
+              </div>
+              {(sug ? sug.tags.length : d.ideas.length) ? (
                 <div className="flex flex-wrap gap-2">
-                  {d.ideas.map((i) => {
+                  {(sug ? sug.tags.map((x) => ({ keyword: x.k, searches: x.searches, competition: x.competition })) : d.ideas).map((i) => {
                     const used = tags.some((t) => norm(t) === norm(i.keyword));
                     return (
                       <button
@@ -347,7 +430,7 @@ export function EditView({ initial }: { initial: EditData }) {
                   })}
                 </div>
               ) : (
-                <p className="text-[13px] text-muted">Bu tasarımın kelimeleri için eRank bankasında henüz veri yok. &quot;eRank&apos;e sor&quot; ile kuyruğa ekleyebilirsin.</p>
+                <p className="text-[13px] text-muted">Henüz öneri yok. &quot;✨ Önerilen etiketleri kullan&quot;a bas: eRank&apos;te şimdi arar ve bu tasarıma uygun etiketleri getirir.</p>
               )}
             </div>
           </section>
@@ -369,9 +452,12 @@ export function EditView({ initial }: { initial: EditData }) {
             <div className="mt-4">
               {live.checks.map((c) => (
                 <div key={c.label} className="flex items-center justify-between gap-2 border-b border-dashed border-line py-2 text-[13px] last:border-0">
-                  <span>{c.label}</span>
-                  <span className={"whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold " + (c.ok ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>
-                    {c.ok ? "✓ " : ""}
+                  <span>
+                    {c.label}
+                    {c.goal && <span className="block text-[11px] leading-snug text-muted">{c.goal}</span>}
+                  </span>
+                  <span className={"whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold " + (c.infoOnly ? "bg-[#eef1f6] text-[#4b5563]" : c.ok ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>
+                    {c.ok && !c.infoOnly ? "✓ " : ""}
                     {c.info}
                   </span>
                 </div>
