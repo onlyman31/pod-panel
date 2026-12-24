@@ -131,6 +131,9 @@ async function runJob(ranges, why) {
     if (!token || !shopId) throw new Error("Köprü panelle eşleşmemiş. Panelde Mağaza analizi → Köprü'den eşleştir.");
     await progress({ state: "running", why, msg: "Etsy açılıyor…", done: 0, total: 0 });
     // Arka planda, odak çalmadan bir Etsy sekmesi
+    // önce panel ilanları Etsy API'sinden tazelesin (günlük görüntülenme kaydı için); panel oturumu yoksa atlanır
+    await progress({ state: "running", why, msg: "İlanlar Etsy API'sinden tazeleniyor…" });
+    await fetch(`${PANEL}/api/analiz/sync`, { method: "POST", credentials: "include" }).catch(() => null);
     const tab = await chrome.tabs.create({ url: "https://www.etsy.com/your/shops/me/stats", active: false });
     tabId = tab.id;
     await waitTabLoaded(tabId);
