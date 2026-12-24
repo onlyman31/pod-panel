@@ -55,7 +55,13 @@ export function FinansView(p: Props) {
   const [sort0, setSort0] = useState<{ k: SortK; dir: 1 | -1 }>({ k: "net", dir: -1 });
   // aynı başlığa tekrar basınca yön değişir; ilk basışta sayılar büyükten küçüğe, yazılar A→Z
   const setSort = (k: SortK) => setSort0((o) => (o.k === k ? { k, dir: o.dir === 1 ? -1 : 1 } : { k, dir: k === "title" || k === "suggestion" ? 1 : -1 }));
-  const go = (q: Record<string, string>) => router.push(`/finans?${new URLSearchParams({ from: p.from, to: p.to, sekme: p.tab, ...q })}`);
+  // HIZ: sekme değişimi sunucuya gitmez (veri zaten sayfada); sadece adres çubuğu güncellenir
+  const [tab, setTab] = useState(p.tab);
+  const go = (q: Record<string, string>) => router.push(`/finans?${new URLSearchParams({ from: p.from, to: p.to, sekme: tab, ...q })}`);
+  const goTab = (id: string) => {
+    setTab(id);
+    window.history.replaceState(null, "", `/finans?${new URLSearchParams({ from: p.from, to: p.to, sekme: id })}`);
+  };
 
   const today = ist();
   const month0 = today.slice(0, 8) + "01";
@@ -233,11 +239,11 @@ export function FinansView(p: Props) {
       {/* Bölümler */}
       <div className="flex flex-wrap gap-2">
         {[["ilan", "📋 İlan kârlılığı"], ["gider", "🧾 Harici giderler"], ["rapor", "📑 Raporlar"], ["kayit", "🧮 Etsy ödeme kayıtları"], ["mercury", "🏦 Mercury hareketleri"]].map(([id, l]) => (
-          <button key={id} type="button" onClick={() => go({ sekme: id })} className={"h-11 cursor-pointer rounded-xl border px-4 text-sm font-bold " + (p.tab === id ? "border-accent bg-accent text-white shadow-sm" : "border-line-strong bg-white text-ink hover:border-accent hover:text-accent")}>{l}</button>
+          <button key={id} type="button" onClick={() => goTab(id)} className={"h-11 cursor-pointer rounded-xl border px-4 text-sm font-bold " + (tab === id ? "border-accent bg-accent text-white shadow-sm" : "border-line-strong bg-white text-ink hover:border-accent hover:text-accent")}>{l}</button>
         ))}
       </div>
 
-      {p.tab === "ilan" && (
+      {tab === "ilan" && (
         <div className="overflow-hidden rounded-2xl border border-line bg-white">
           <table className="ptable w-full text-[13px]">
             <thead className="text-[10.5px] uppercase tracking-wide text-muted">
@@ -284,9 +290,9 @@ export function FinansView(p: Props) {
         </div>
       )}
 
-      {p.tab === "gider" && <Expenses list={p.expenses} external={p.external} f={f} />}
+      {tab === "gider" && <Expenses list={p.expenses} external={p.external} f={f} />}
 
-      {p.tab === "rapor" && (
+      {tab === "rapor" && (
         <div className={card}>
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-base font-bold">📑 Kâr-zarar · {new Date(p.from + "T12:00:00Z").toLocaleDateString("tr-TR")} – {new Date(p.to + "T12:00:00Z").toLocaleDateString("tr-TR")}</h3>
@@ -328,7 +334,7 @@ export function FinansView(p: Props) {
         </div>
       )}
 
-      {p.tab === "mercury" && (
+      {tab === "mercury" && (
         <div className="overflow-hidden rounded-2xl border border-line bg-white">
           <table className="ptable w-full text-[13px]">
             <thead className="text-[10.5px] uppercase tracking-wide text-muted">
@@ -354,7 +360,7 @@ export function FinansView(p: Props) {
         </div>
       )}
 
-      {p.tab === "kayit" && (
+      {tab === "kayit" && (
         <div className="overflow-hidden rounded-2xl border border-line bg-white">
           <table className="ptable w-full text-[13px]">
             <thead className="text-[10.5px] uppercase tracking-wide text-muted">

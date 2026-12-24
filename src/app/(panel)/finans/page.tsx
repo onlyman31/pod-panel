@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getAuth } from "@/lib/supabase/server";
 import { expandExpenses, ledgerKind, listingProfit, type CostRow, type Expense, type LedgerRow, type TxRow } from "@/lib/finance";
 import { FinansView } from "./finans-view";
 
@@ -26,6 +26,21 @@ export default async function FinansPage({ searchParams }: { searchParams: Promi
   const fromTs = new Date(from + "T00:00:00+03:00").toISOString();
   const toTs = new Date(new Date(to + "T00:00:00+03:00").getTime() + 86_400_000).toISOString();
   const supabase = await createClient();
+  // kasa + Mercury: dış servisler aynı anda (HIZ: biri diğerini beklemez)
+  const extP = Promise.all([
+    import("@/lib/podbul").then((m) => m.getWalletBalance()).catch(() => null),
+    (async () => {
+      try {
+        const { getMercuryBalance } = await import("@/lib/mercury");
+        const me = await getAuth();
+        const m = await getMercuryBalance(me?.id ?? "");
+        return { mercury: m ? { total: m.total, accounts: m.accounts.map((x) => ({ name: x.name, availableBalance: Number(x.availableBalance ?? 0) })) } : null, mercuryErr: null as string | null };
+      } catch (e) {
+        return { mercury: null, mercuryErr: e instanceof Error ? e.message : "Mercury okunamadı" };
+      }
+    })(),
+    supabase.from("mercury_tx").select("id, created_at, amount, status, kind, counterparty, description, category, account_name").gte("created_at", fromTs).lte("created_at", toTs).order("created_at", { ascending: false }).limit(500),
+  ]);
 
   const [tx, ledger, { data: exp }, { data: goals }, { data: fx }, { data: lastBal }, { data: ads }, { data: syncRow }] = await Promise.all([
     fetchAll<TxRow>((a, b) => supabase.from("etsy_tx").select("transaction_id, receipt_id, listing_id, title, quantity, price, shipping, created_at").gte("created_at", fromTs).lt("created_at", toTs).order("created_at").range(a, b)),
@@ -82,27 +97,8 @@ export default async function FinansPage({ searchParams }: { searchParams: Promi
   const todayOrders = new Set(wkRows.filter((r) => new Date(r.created_at).getTime() >= day0).map((r) => r.receipt_id)).size;
   const week = new Set(wkRows.filter((r) => new Date(r.created_at).getTime() < day0).map((r) => r.receipt_id)).size;
 
-  // kasa
-  let podbul: number | null = null;
-  try {
-    const { getWalletBalance } = await import("@/lib/podbul");
-    podbul = await getWalletBalance();
-  } catch {
-    podbul = null;
-  }
-
-  // Mercury (bağlıysa): bakiye + dönem hareketleri (salt okunur)
-  let mercury: { total: number; accounts: { name: string; availableBalance: number }[] } | null = null;
-  let mercuryErr: string | null = null;
-  try {
-    const { getMercuryBalance } = await import("@/lib/mercury");
-    const uid = (await supabase.auth.getUser()).data.user?.id ?? "";
-    const m = await getMercuryBalance(uid);
-    mercury = m ? { total: m.total, accounts: m.accounts.map((a) => ({ name: a.name, availableBalance: Number(a.availableBalance ?? 0) })) } : null;
-  } catch (e) {
-    mercuryErr = e instanceof Error ? e.message : "Mercury okunamadı";
-  }
-  const { data: mtx } = await supabase.from("mercury_tx").select("id, created_at, amount, status, kind, counterparty, description, category, account_name").gte("created_at", fromTs).lte("created_at", toTs).order("created_at", { ascending: false }).limit(500);
+  const [podbul, mres, { data: mtx }] = await extP;
+  const { mercury, mercuryErr } = mres;
 
   // ilan görselleri
   const ids = rows.map((r) => r.listing_id);
