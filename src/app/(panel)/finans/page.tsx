@@ -117,6 +117,11 @@ export default async function FinansPage({ searchParams }: { searchParams: Promi
     for (const r of (data ?? []) as { listing_id: number; image_url: string | null }[]) imgs[r.listing_id] = r.image_url;
   }
 
+  // Tabloda görünmeyen reklam: (1) bu dönemde satış yapmamış ilanların reklamı, (2) hiçbir ilana bağlanamayan kısım
+  const inTable = new Set(rows.map((r) => r.listing_id));
+  const adsNoSale = Object.entries(adSpend).reduce((a, [id, v]) => a + (inTable.has(Number(id)) ? 0 : v), 0);
+  const adsUnassigned = Math.max(0, adsLedger - rows.reduce((a, r) => a + r.ads, 0) - adsNoSale);
+
   return (
     <FinansView
       from={from}
@@ -126,7 +131,7 @@ export default async function FinansPage({ searchParams }: { searchParams: Promi
       rateDay={(fx?.day as string) ?? null}
       synced={(syncRow?.created_at as string) ?? null}
       hasData={T.length > 0 || L.length > 0}
-      summary={{ revenue, orders, cost, fees, ads: adsLedger, refunds, external: extUsd, net }}
+      summary={{ revenue, orders, cost, fees, ads: adsLedger, refunds, external: extUsd, net, adsNoSale, adsUnassigned }}
       goals={{ daily_orders: goals?.daily_orders ?? 10, monthly_profit: num(goals?.monthly_profit ?? 2000), low_wallet: num(goals?.low_wallet ?? 50) }}
       progress={{ todayOrders, weekAvg: week / 7 }}
       cash={{ podbul, etsy: lastBal ? num(lastBal.balance) : null, mercury, mercuryErr }}

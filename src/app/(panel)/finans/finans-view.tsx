@@ -7,7 +7,7 @@ import type { Expense, ListingProfit } from "@/lib/finance";
 import { toCsv } from "@/lib/shop-analysis";
 import { deleteExpense, saveExpense, saveGoals, syncFinance } from "./actions";
 
-type Summary = { revenue: number; orders: number; cost: number; fees: number; ads: number; refunds: number; external: number; net: number };
+type Summary = { revenue: number; orders: number; cost: number; fees: number; ads: number; refunds: number; external: number; net: number; adsNoSale: number; adsUnassigned: number };
 type Ext = { id: number; date: string; description: string; usd: number; amount: number; currency: string; recurring: boolean; company: string; source: string };
 type Led = { entry_id: number; created_at: string; description: string; ledger_type: string; amount: number; kind: string };
 type Props = {
@@ -286,6 +286,23 @@ export function FinansView(p: Props) {
               ))}
             </tbody>
           </table>
+          {(s.adsNoSale >= 1 || s.adsUnassigned >= 1) && (
+            <div className="flex flex-col gap-1.5 border-t border-[#f1dc9c] bg-[#fffbeb] px-4 py-2.5 text-[12.5px]">
+              {s.adsNoSale >= 1 && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span><b>Bu dönemde satış yapmamış ilanların reklamı</b> <span className="text-[#7a5a0a]">· tabloda sadece satan ilanlar var; bunlar Mağaza analizi → Reklamlar&apos;da</span></span>
+                  <b className="tabular-nums text-warn">{f(-s.adsNoSale)}</b>
+                </div>
+              )}
+              {s.adsUnassigned >= 1 && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span><b>İlana bağlanamayan reklam harcaması</b> <span className="text-[#7a5a0a]">· silinmiş, pasif ya da süresi dolmuş ilanlar, Etsy Plus aboneliği, yüklenmemiş reklam ekranları</span></span>
+                  <b className="tabular-nums text-warn">{f(-s.adsUnassigned)}</b>
+                </div>
+              )}
+              <div className="text-[11px] text-[#7a5a0a]">İkisi de üstteki toplam net kârdan zaten düşülüyor.</div>
+            </div>
+          )}
           <p className="border-t border-line px-4 py-2 text-[11.5px] text-muted">Üretim maliyeti ve Etsy kesintileri siparişlere bağlı olduğu için ilanlara fiyat payına göre dağıtılır. İlan bazında reklam, Veri yükleme → Reklam görüntüsünden gelir. Fiyata panel dokunmaz; öneriler sadece öneridir.</p>
         </div>
       )}
