@@ -18,6 +18,7 @@ const groups: { title: string | null; items: { href: string; label: string; tip?
       { href: "/siparisler", label: "📦 Siparişler" },
       { href: "/magazalar", label: "🏪 Mağazalarım" },
       { href: "/analiz", label: "📊 Mağaza analizi" },
+      { href: "/finans", label: "💵 Finans" },
     ],
   },
   {

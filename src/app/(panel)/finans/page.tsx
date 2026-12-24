@@ -1,0 +1,116 @@
+import { createClient } from "@/lib/supabase/server";
+import { expandExpenses, ledgerKind, listingProfit, type CostRow, type Expense, type LedgerRow, type TxRow } from "@/lib/finance";
+import { FinansView } from "./finans-view";
+
+export const dynamic = "force-dynamic";
+
+const ist = (d = new Date()) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(d);
+
+async function fetchAll<T>(q: (a: number, b: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> {
+  const out: T[] = [];
+  for (let a = 0; a < 50_000; a += 1000) {
+    const { data } = await q(a, a + 999);
+    if (!data?.length) break;
+    out.push(...data);
+    if (data.length < 1000) break;
+  }
+  return out;
+}
+
+export default async function FinansPage({ searchParams }: { searchParams: Promise<{ from?: string; to?: string; sekme?: string }> }) {
+  const sp = await searchParams;
+  const today = ist();
+  const re = /^\d{4}-\d{2}-\d{2}$/;
+  const from = sp.from && re.test(sp.from) ? sp.from : today.slice(0, 8) + "01";
+  const to = sp.to && re.test(sp.to) ? sp.to : today;
+  const fromTs = new Date(from + "T00:00:00+03:00").toISOString();
+  const toTs = new Date(new Date(to + "T00:00:00+03:00").getTime() + 86_400_000).toISOString();
+  const supabase = await createClient();
+
+  const [tx, ledger, { data: exp }, { data: goals }, { data: fx }, { data: lastBal }, { data: ads }, { data: syncRow }] = await Promise.all([
+    fetchAll<TxRow>((a, b) => supabase.from("etsy_tx").select("transaction_id, receipt_id, listing_id, title, quantity, price, shipping, created_at").gte("created_at", fromTs).lt("created_at", toTs).order("created_at").range(a, b)),
+    fetchAll<LedgerRow>((a, b) => supabase.from("etsy_ledger").select("entry_id, created_at, description, ledger_type, reference_type, reference_id, amount, balance").gte("created_at", fromTs).lt("created_at", toTs).order("created_at").range(a, b)),
+    supabase.from("expenses").select("id, company, day, description, amount, currency, recurring, source").order("day", { ascending: false }),
+    supabase.from("finance_goals").select("daily_orders, monthly_profit, low_wallet").maybeSingle(),
+    supabase.from("fx_rates").select("day, usd_try").order("day", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("etsy_ledger").select("balance, created_at").not("balance", "is", null).order("created_at", { ascending: false }).limit(1).maybeSingle(),
+    supabase.from("ad_listings").select("listing_id, spend, period").not("listing_id", "is", null),
+    supabase.from("etsy_tx").select("created_at").order("created_at", { ascending: false }).limit(1).maybeSingle(),
+  ]);
+  const receipts = [...new Set(tx.map((t) => String(t.receipt_id)))];
+  const costs: CostRow[] = [];
+  for (let i = 0; i < receipts.length; i += 300) {
+    const { data } = await supabase.from("prod_costs").select("receipt_id, cost, refund, created_at, supplier").in("receipt_id", receipts.slice(i, i + 300));
+    costs.push(...((data ?? []) as CostRow[]).map((c) => ({ ...c, cost: Number(c.cost), refund: Number(c.refund) })));
+  }
+  const rate = fx ? Number(fx.usd_try) : 0;
+
+  // reklam: ekran görüntüsünden gelen ilan harcamaları (son 30 gün yüklemesi), dönem uzunluğuna göre oranlanır
+  const days = Math.max(1, Math.round((new Date(toTs).getTime() - new Date(fromTs).getTime()) / 86_400_000));
+  const adSpend: Record<number, number> = {};
+  for (const a of (ads ?? []) as { listing_id: number; spend: number; period: string }[]) {
+    const per = a.period === "son7" ? 7 : 30;
+    adSpend[a.listing_id] = (adSpend[a.listing_id] ?? 0) + (Number(a.spend) * Math.min(days, per)) / per;
+  }
+
+  const num = (x: unknown) => Number(x ?? 0);
+  const L = ledger.map((l) => ({ ...l, amount: num(l.amount) }));
+  const T = tx.map((t) => ({ ...t, price: num(t.price), shipping: num(t.shipping) }));
+  const rows = listingProfit(T, L, costs, adSpend);
+
+  // özet
+  const revenue = T.reduce((s, t) => s + t.price * t.quantity + t.shipping, 0);
+  const orders = receipts.length;
+  const cost = rows.reduce((s, r) => s + r.cost, 0);
+  const byKind = (k: string) => L.filter((l) => ledgerKind(l) === k).reduce((s, l) => s + l.amount, 0);
+  const fees = -byKind("kesinti");
+  const adsLedger = -byKind("reklam");
+  const refunds = -byKind("iade");
+  const external = expandExpenses(((exp ?? []) as Expense[]).map((e) => ({ ...e, amount: num(e.amount) })), from, to, rate);
+  const extUsd = external.reduce((s, e) => s + e.usd, 0);
+  const net = revenue - cost - fees - adsLedger - refunds - extUsd;
+
+  // hedefler: bugün ve son 7 gün sipariş, bu ayın kârı (ay içindeyse)
+  const day0 = new Date(today + "T00:00:00+03:00").getTime();
+  const { data: wk } = await supabase.from("etsy_tx").select("receipt_id, created_at").gte("created_at", new Date(day0 - 7 * 86_400_000).toISOString());
+  const wkRows = (wk ?? []) as { receipt_id: number; created_at: string }[];
+  const todayOrders = new Set(wkRows.filter((r) => new Date(r.created_at).getTime() >= day0).map((r) => r.receipt_id)).size;
+  const week = new Set(wkRows.filter((r) => new Date(r.created_at).getTime() < day0).map((r) => r.receipt_id)).size;
+
+  // kasa
+  let podbul: number | null = null;
+  try {
+    const { getWalletBalance } = await import("@/lib/podbul");
+    podbul = await getWalletBalance();
+  } catch {
+    podbul = null;
+  }
+
+  // ilan görselleri
+  const ids = rows.map((r) => r.listing_id);
+  const imgs: Record<number, string | null> = {};
+  for (let i = 0; i < ids.length; i += 300) {
+    const { data } = await supabase.from("shop_listings").select("listing_id, image_url").in("listing_id", ids.slice(i, i + 300));
+    for (const r of (data ?? []) as { listing_id: number; image_url: string | null }[]) imgs[r.listing_id] = r.image_url;
+  }
+
+  return (
+    <FinansView
+      from={from}
+      to={to}
+      tab={sp.sekme ?? "ilan"}
+      rate={rate}
+      rateDay={(fx?.day as string) ?? null}
+      synced={(syncRow?.created_at as string) ?? null}
+      hasData={T.length > 0 || L.length > 0}
+      summary={{ revenue, orders, cost, fees, ads: adsLedger, refunds, external: extUsd, net }}
+      goals={{ daily_orders: goals?.daily_orders ?? 10, monthly_profit: num(goals?.monthly_profit ?? 2000), low_wallet: num(goals?.low_wallet ?? 250) }}
+      progress={{ todayOrders, weekAvg: week / 7 }}
+      cash={{ podbul, etsy: lastBal ? num(lastBal.balance) : null }}
+      rows={rows.map((r) => ({ ...r, image: imgs[r.listing_id] ?? null }))}
+      expenses={((exp ?? []) as Expense[]).map((e) => ({ ...e, amount: num(e.amount) }))}
+      external={external.map((e) => ({ id: e.id, date: e.date, description: e.description, usd: e.usd, amount: e.amount, currency: e.currency, recurring: e.recurring, company: e.company, source: e.source }))}
+      ledger={L.slice(-300).reverse().map((l) => ({ ...l, kind: ledgerKind(l) }))}
+    />
+  );
+}
