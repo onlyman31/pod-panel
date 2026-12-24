@@ -280,10 +280,14 @@ export async function buildSuggest(lid: number, title: string, tags: string[], s
       .order("avg_searches", { ascending: false })
       .limit(60);
     const SK = new Set(["shirt", "shirts", "tee", "tees", "tshirt", "funny", "cute", "vintage", "retro", "graphic", "comfort", "colors", "gift", "gifts", "design", "lover", "style", "cozy"]);
-    const tokens = [...new Set([...words.flatMap((x) => x.split(" ")), ...seeds.flatMap((x) => x.split(" "))])]
+    // Etsy'deki kayıtlı başlığın konu kelimeleri de tasarım kelimesi sayılır (yapay zekâ "fishing", "cryptid" gibi ana konuyu atlamasın)
+    const FILLER = new Set(["with", "for", "and", "the", "casual", "lovers", "lover", "fans", "fan", "outdoors", "unisex", "women", "womens", "men", "mens", "adult", "present", "perfect", "best", "great", "awesome", "classic", "premium", "soft", "heavyweight", "dyed", "garment", "oversized", "long", "sleeve", "short", "crewneck", "sweatshirt", "hoodie", "apparel", "clothing", "outfit"]);
+    const titleWords = [...new Set(title.toLowerCase().replace(/[®™]/g, " ").split(/[^a-z0-9]+/))].filter((x) => x.length >= 4 && !SK.has(x) && !FILLER.has(x));
+    words = [...new Set([...words, ...titleWords])].slice(0, 18);
+    const tokens = [...new Set([...titleWords, ...words.flatMap((x) => x.split(" ")), ...seeds.flatMap((x) => x.split(" "))])]
       .map((x) => x.replace(/[^a-z0-9]/g, ""))
       .filter((x) => x.length >= 4 && !SK.has(x))
-      .slice(0, 12);
+      .slice(0, 16);
     const { data: related } = tokens.length
       ? await supabase.from("keyword_bank").select(cols).or(tokens.map((t) => `keyword.ilike.%${t}%`).join(",")).order("avg_searches", { ascending: false }).limit(3000)
       : { data: [] };
