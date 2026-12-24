@@ -274,3 +274,52 @@ export async function checkDriveRead(): Promise<string> {
   const j = await driveGet<{ user?: { emailAddress?: string } }>("about", { fields: "user(emailAddress)" });
   return j.user?.emailAddress ?? "";
 }
+
+/** Sipariş eşleme için geniş arama: dosya adında kelime geçen görseller (100'e kadar) + adında kelime geçen klasörlerin içindeki görseller. */
+export type WideHit = DesignHit & { folder: string };
+export async function searchDesignsWide(words: string[]): Promise<WideHit[]> {
+  const out = new Map<string, WideHit>();
+  const esc = (w: string) => w.replace(/['\\]/g, " ").trim().slice(0, 60);
+  await Promise.all(
+    words.map(async (w0) => {
+      const w = esc(w0);
+      if (w.length < 3) return;
+      const [files, folders] = await Promise.all([
+        driveGet<{ files: { id: string; name: string; modifiedTime?: string; createdTime?: string }[] }>("files", {
+          q: `name contains '${w}' and mimeType contains 'image/' and trashed = false`,
+          fields: "files(id,name,modifiedTime,createdTime)",
+          pageSize: "100",
+          includeItemsFromAllDrives: "true",
+          supportsAllDrives: "true",
+          corpora: "allDrives",
+        }).catch(() => ({ files: [] })),
+        driveGet<{ files: { id: string; name: string }[] }>("files", {
+          q: `name contains '${w}' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`,
+          fields: "files(id,name)",
+          pageSize: "10",
+          includeItemsFromAllDrives: "true",
+          supportsAllDrives: "true",
+          corpora: "allDrives",
+        }).catch(() => ({ files: [] })),
+      ]);
+      for (const f of files.files ?? []) if (!out.has(f.id)) out.set(f.id, { id: f.id, name: f.name, modifiedTime: f.modifiedTime ?? null, createdTime: f.createdTime ?? null, folder: "" });
+      await Promise.all(
+        (folders.files ?? []).slice(0, 5).map(async (fo) => {
+          const r = await driveGet<{ files: { id: string; name: string; modifiedTime?: string; createdTime?: string }[] }>("files", {
+            q: `'${fo.id}' in parents and mimeType contains 'image/' and trashed = false`,
+            fields: "files(id,name,modifiedTime,createdTime)",
+            pageSize: "300",
+            includeItemsFromAllDrives: "true",
+            supportsAllDrives: "true",
+            corpora: "allDrives",
+          }).catch(() => ({ files: [] }));
+          for (const f of r.files ?? []) {
+            const prev = out.get(f.id);
+            out.set(f.id, { id: f.id, name: f.name, modifiedTime: f.modifiedTime ?? null, createdTime: f.createdTime ?? null, folder: `${prev?.folder ?? ""} ${fo.name}`.trim() });
+          }
+        }),
+      );
+    }),
+  );
+  return [...out.values()];
+}

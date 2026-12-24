@@ -7,7 +7,7 @@ import sharp from "sharp";
 import { createClient, getAuth } from "@/lib/supabase/server";
 import { createOrder, getCatalog, getOrder, PodbulError, type CatalogProduct } from "@/lib/podbul";
 import { etsyFetch } from "@/lib/etsy";
-import { downloadFile, searchDesigns, FILE_ID_RE } from "@/lib/drive";
+import { downloadFile, searchDesignsWide, FILE_ID_RE } from "@/lib/drive";
 
 export const maxDuration = 300;
 
@@ -95,22 +95,24 @@ export async function GET(req: NextRequest) {
     const allWords = [...new Set(title.toLowerCase().replace(/®|™/g, " ").split(/[^a-z0-9']+/).filter((w) => w.length > 2 && !STOP.has(w)))];
     const norm = (n: string) => " " + n.toLowerCase().replace(/\.[a-z0-9]+$/, "").replace(/[^a-z0-9']+/g, " ") + " ";
     const pool = new Map<string, { id: string; name: string; score: number; t: number }>();
-    await Promise.all(
-      allWords.slice(0, 8).map(async (w) => {
-        try {
-          for (const d of await searchDesigns(w)) pool.set(d.id, { id: d.id, name: d.name, score: 0, t: Date.parse(d.modifiedTime ?? "") || 0 });
-        } catch {
-          /* Drive bağlı değil */
-        }
-      }),
-    );
-    // Az dosyada geçen kelime daha ayırt edici (ör. "valentine" > "australian")
-    const names = [...pool.values()].map((d) => norm(d.name));
-    const df = new Map(allWords.map((w) => [w, names.filter((n) => n.includes(` ${w}`)).length]));
-    for (const d of pool.values()) {
-      const n = norm(d.name);
-      d.score = allWords.reduce((a, w) => a + (n.includes(` ${w}`) ? 1 + 3 / Math.max(1, df.get(w) ?? 1) : 0), 0);
-      if (/mockup|preview|onizleme|önizleme/i.test(d.name)) d.score -= 3;
+    let hits: Awaited<ReturnType<typeof searchDesignsWide>> = [];
+    try {
+      hits = await searchDesignsWide(allWords.slice(0, 8));
+    } catch {
+      hits = [];
+    }
+    // Az dosyada geçen kelime daha ayırt edici (ör. "valentine" > "australian"); klasör adı da sayılır (ör. Valentine_2026-12-20)
+    const docs = hits.map((h) => ({ h, n: norm(h.name), f: norm(h.folder) }));
+    const df = new Map(allWords.map((w) => [w, docs.filter((d) => d.n.includes(` ${w}`) || d.f.includes(` ${w}`)).length]));
+    for (const { h, n, f } of docs) {
+      let score = 0;
+      for (const w of allWords) {
+        const wt = 1 + 3 / Math.max(1, df.get(w) ?? 1);
+        if (n.includes(` ${w}`)) score += wt;
+        else if (f.includes(` ${w}`)) score += wt * 0.8;
+      }
+      if (/mockup|preview|onizleme|önizleme/i.test(h.name)) score -= 3;
+      pool.set(h.id, { id: h.id, name: h.name, score, t: Date.parse(h.modifiedTime ?? "") || 0 });
     }
     const designs = [...pool.values()].filter((d) => d.score > 0).sort((a, b) => b.score - a.score || b.t - a.t).slice(0, 12).map((d) => ({ id: d.id, name: d.name }));
 
