@@ -176,8 +176,8 @@ async function runJob(ranges, why) {
         const b = result.body;
         total = Number(b.pagination?.total_count ?? 0);
         const list = (b.listings ?? []).map((l) => ({ id: l.id, visits: num(l.visits), favorites: num(l.favorites), orders: num(l.orders), revenue: num(l.revenue) }));
-        // rozet taraması için: satış alan ilanlar (son 30 gün ya da tüm zamanlar)
-        if (range === "last_30" || range === "all_time") for (const l of list) if (l.orders > 0) sellers.add(String(l.id));
+        // rozet taraması için: tüm zamanlarda 10'dan fazla satışı olan ilanlar (Bestseller/Popular için gereken seviye)
+        if (range === "all_time") for (const l of list) if (l.orders > 10) sellers.add(String(l.id));
         if (list.length) await postPanel({ token, action: "ingest", range, day: range === "yesterday" ? day : null, rows: list });
         rows += list.length;
         offset += 100;
@@ -208,8 +208,11 @@ async function runJob(ranges, why) {
       await sleep(jitter(delaySec));
     }
     // Etsy rozetleri: satış alan ilanların sayfası tek tek, insan hızında (Bestseller / Popular now / sepette)
-    if (sellers.size) {
-      const ids = [...sellers].slice(0, 300);
+    // haftada bir (her gece değil): son taramadan 7 gün geçmediyse atlanır
+    const { lastBadges = 0 } = await get("lastBadges");
+    if (sellers.size && Date.now() - lastBadges > 7 * 86400000) {
+      await set({ lastBadges: Date.now() });
+      const ids = [...sellers].slice(0, 60);
       const found = [];
       let k = 0;
       for (const id of ids) {

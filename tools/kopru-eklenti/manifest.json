@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "POD Panel Köprü",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Etsy İstatistik ve eRank'i senin oturumunla, insan hızında okuyup POD Panel'e yazar. Etsy'de hiçbir şeyi değiştirmez.",
   "permissions": [
     "alarms",
