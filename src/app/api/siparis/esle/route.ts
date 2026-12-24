@@ -44,7 +44,7 @@ type Receipt = {
 
 const trimProduct = (p: CatalogProduct) => ({
   id: p.id,
-  name: p.name,
+  name: /DTF/i.test(p.name) ? p.name : /comfort colors/i.test(p.name) ? `${p.name} (DTG)` : p.name,
   stockCode: p.stockCode,
   categoryId: p.categoryId,
   categoryName: p.categoryName,
@@ -78,11 +78,14 @@ export async function GET(req: NextRequest) {
 
     // Katalog: Comfort Colors ürünleri üstte (1717, 6014)
     const cat = (await getCatalog()).map(trimProduct);
-    cat.sort((a, b) => Number(/1717|6014/.test(b.name + b.stockCode)) - Number(/1717|6014/.test(a.name + a.stockCode)));
+    const rank = (p: { name: string; stockCode: string | null }) => (/1717|6014/.test(p.name + p.stockCode) ? 2 : 0) + (/DTF/i.test(p.name + p.stockCode) ? 0 : 1);
+    cat.sort((a, b) => rank(b) - rank(a));
 
     // Ön seçim: uzun kollu mu, beden, renk (Etsy varyasyonundan)
     const longSleeve = /long\s*sleeve|uzun/i.test(varText);
-    const product = cat.find((p) => (longSleeve ? /6014/ : /1717/).test(p.name + (p.stockCode ?? ""))) ?? null;
+    // Ercan DTG baskı kullanıyor: adında "DTF" geçmeyen sürüm önce
+    const want = longSleeve ? /6014/ : /1717/;
+    const product = cat.find((p) => want.test(p.name + (p.stockCode ?? "")) && !/DTF/i.test(p.name + (p.stockCode ?? ""))) ?? cat.find((p) => want.test(p.name + (p.stockCode ?? ""))) ?? null;
     const sk = sizeKey(varText.replace(/comfort colors|long sleeve|t-?shirt/gi, " "));
     const size = product?.sizes.find((s) => sizeKey(s.name) === sk || sizeKey(s.short ?? "") === sk) ?? null;
     const color = product?.colors.slice().sort((a, b) => b.name.length - a.name.length).find((c) => new RegExp(`\\b${c.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(varText)) ?? null;
