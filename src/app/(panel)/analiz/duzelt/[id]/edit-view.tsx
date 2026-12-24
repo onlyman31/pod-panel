@@ -33,6 +33,8 @@ export function EditView({ initial }: { initial: EditData }) {
   const [sugStep, setSugStep] = useState<string | null>(null);
   const [showSugTitle, setShowSugTitle] = useState(false);
   const [fresh, setFresh] = useState<string[]>([]);
+  type CoverMeta = { source: "drive" | "ai"; name?: string; checks?: { attempt: number; textSame: boolean; elementsSame: boolean; color: number; layout: number; pixel: number | null; differences: string[]; passed: boolean }[] };
+  const [cover, setCover] = useState<{ step: string | null; design?: string; meta?: CoverMeta; tpl?: { id: string; name: string; color: string; kind: string }; mock?: string; skip: string[]; error?: string } | null>(null);
 
   const live = useMemo(() => scoreListing({ title, tags }), [title, tags]);
   const old = useMemo(() => scoreListing(saved), [saved]);
@@ -94,6 +96,68 @@ export function EditView({ initial }: { initial: EditData }) {
       setFresh(added.map(norm));
       setMsg({ ok: true, text: added.length ? `${added.length} zayıf etiket eRank'te aranan etiketlerle değişti (mor olanlar). Beğenirsen sağdan onayla.` : "Etiketlerin zaten güçlü; değiştirilecek etiket yok." });
     });
+
+  const coverApi = async <T,>(b: Record<string, unknown>) => {
+    const r = await fetch("/api/analiz/cover", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ listingId: d.listingId, ...b }) }).catch(() => null);
+    return ((await r?.json().catch(() => null)) ?? { ok: false, error: "Sunucuya ulaşılamadı." }) as T & { ok: boolean; error?: string };
+  };
+  /** Kapak öner: tasarım (Drive ya da birebir yeniden üretim + test) → şablon önerisi → mockup */
+  const suggestCover = async (skip: string[] = []) => {
+    let cur = { ...(cover ?? {}), skip, step: "Tasarım dosyası aranıyor…", error: undefined, mock: undefined } as NonNullable<typeof cover>;
+    setCover(cur);
+    if (!cur.design) {
+      setCover({ ...cur, step: "Tasarım Drive'da aranıyor; yoksa mockup'tan birebir üretilip test ediliyor (1–3 dk)…" });
+      const s1 = await coverApi<{ url?: string; meta?: CoverMeta }>({ action: "source" });
+      if (!s1.ok || !s1.url) return setCover({ ...cur, step: null, error: s1.error ?? "Tasarım bulunamadı." });
+      cur = { ...cur, design: s1.url, meta: s1.meta };
+    }
+    setCover({ ...cur, step: "Şablon kütüphanesinden kapak seçiliyor…" });
+    const s2 = await coverApi<{ template?: { id: string; name: string; color: string; kind: string } }>({ action: "suggest", skip });
+    if (!s2.ok || !s2.template) return setCover({ ...cur, step: null, error: s2.error ?? "Şablon bulunamadı." });
+    cur = { ...cur, tpl: s2.template };
+    setCover({ ...cur, step: "Mockup çiziliyor…" });
+    const s3 = await coverApi<{ url?: string }>({ action: "render", templateId: s2.template.id });
+    if (!s3.ok || !s3.url) return setCover({ ...cur, step: null, error: s3.error ?? "Mockup çizilemedi." });
+    setCover({ ...cur, mock: s3.url, step: null });
+  };
+  const askCover = () => {
+    if (!cover?.mock) return;
+    const mock = cover.mock;
+    setConfirm({
+      title: "Bu görsel kapak yapılsın mı?",
+      warn: d.favorites > 0 || d.views > 0 ? "Yayındaki ilanın kapağı değişecek. Satış yapan bir ilansa satışları etkileyebilir; eski kapak ilanda 2. sıraya geçer, silinmez." : undefined,
+      body: (
+        <div className="grid grid-cols-2 gap-3 text-center text-[12px] font-semibold text-muted">
+          <div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={images[0]?.url} alt="" className="aspect-square w-full rounded-xl object-cover" />
+            Şimdiki kapak
+          </div>
+          <div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={mock} alt="" className="aspect-square w-full rounded-xl object-cover" />
+            Yeni kapak
+          </div>
+        </div>
+      ),
+      run: async () => {
+        const blob = await fetch(mock).then((r) => r.blob()).catch(() => null);
+        if (!blob) return done("Görsel indirilemedi.", false);
+        const fd = new FormData();
+        fd.append("listingId", String(d.listingId));
+        fd.append("image", new File([blob], `kapak-${d.listingId}.jpg`, { type: "image/jpeg" }));
+        fd.append("rank", "1");
+        fd.append("onay", "1");
+        const res = await fetch("/api/analiz/image", { method: "POST", body: fd }).catch(() => null);
+        const r = (await res?.json().catch(() => null)) as { ok: boolean; data?: EditImage[]; error?: string } | null;
+        if (!r?.ok || !r.data) return done(r?.error ?? "Kapak eklenemedi.", false);
+        setImages(r.data);
+        setOrder(r.data.map((i) => i.id));
+        setCover(null);
+        done("Yeni kapak Etsy'de ilk sıraya kondu.");
+      },
+    });
+  };
 
   const move = (k: number, dir: -1 | 1) => {
     const j = k + dir;
@@ -277,6 +341,9 @@ export function EditView({ initial }: { initial: EditData }) {
                 <p className="text-xs text-muted">İlk görsel kapaktır. Okla sırala, &quot;Kapak yap&quot; ile öne al.</p>
               </div>
               <div className="flex gap-2">
+                <button type="button" disabled={!!cover?.step || images.length >= 20} onClick={() => suggestCover()} className="h-9 cursor-pointer rounded-xl bg-gradient-to-r from-[#f0752f] to-[#e0457b] px-3.5 text-sm font-semibold text-white shadow-sm hover:brightness-105 disabled:opacity-60">
+                  {cover?.step ? "⏳ Kapak hazırlanıyor…" : "✨ Kapak öner"}
+                </button>
                 <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) askUpload(f); e.target.value = ""; }} />
                 <button type="button" onClick={() => fileRef.current?.click()} disabled={images.length >= 20} className="h-9 cursor-pointer rounded-xl border border-line-strong bg-white px-3.5 text-sm font-semibold hover:border-accent hover:text-accent disabled:opacity-50">
                   ＋ Görsel ekle
@@ -289,6 +356,50 @@ export function EditView({ initial }: { initial: EditData }) {
                 )}
               </div>
             </div>
+            {cover && (
+              <div className="mb-4 rounded-2xl border border-[#f6cdb3] bg-gradient-to-br from-[#fff5ee] to-[#fdeef4] p-4">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold uppercase tracking-wide text-[#c2410c]">✨ Kapak önerisi · şablon kütüphanenden</span>
+                  <button type="button" onClick={() => setCover(null)} disabled={!!cover.step} className="cursor-pointer text-xs font-semibold text-muted hover:text-ink">Kapat</button>
+                </div>
+                {cover.step && <p className="text-sm font-medium">⏳ {cover.step}</p>}
+                {cover.error && <p className="text-sm font-semibold text-warn">{cover.error}</p>}
+                {cover.meta && (
+                  <p className="mb-2 text-[12.5px] text-muted">
+                    {cover.meta.source === "drive"
+                      ? `Tasarım: Drive'daki orijinal dosya (${cover.meta.name}) — birebir.`
+                      : (() => {
+                          const c = cover.meta.checks?.find((x) => x.passed);
+                          return c ? `Tasarım mockup'tan yeniden üretildi ve test geçti (${c.attempt}. deneme): yazı harfi harfine aynı, öğeler aynı, renk %${c.color}, yerleşim %${c.layout}${c.pixel != null ? `, piksel %${c.pixel}` : ""}.` : "Tasarım mockup'tan yeniden üretildi.";
+                        })()}
+                  </p>
+                )}
+                {(cover.design || cover.mock) && (
+                  <div className="flex flex-wrap items-end gap-4">
+                    {cover.design && (
+                      <div className="text-center text-[11px] font-semibold text-muted">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={cover.design} alt="" className="h-36 w-28 rounded-lg bg-[repeating-conic-gradient(#eee_0_25%,#fff_0_50%)] bg-[length:16px_16px] object-contain" />
+                        Tasarım
+                      </div>
+                    )}
+                    {cover.mock && (
+                      <div className="text-center text-[11px] font-semibold text-muted">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={cover.mock} alt="" className="h-56 w-56 rounded-xl object-cover shadow" />
+                        {cover.tpl?.name}
+                      </div>
+                    )}
+                    {cover.mock && !cover.step && (
+                      <div className="flex flex-col gap-2">
+                        <button type="button" onClick={askCover} className="h-10 cursor-pointer rounded-xl bg-accent px-4 text-sm font-semibold text-white">Kapak yap…</button>
+                        <button type="button" onClick={() => suggestCover([...cover.skip, ...(cover.tpl ? [cover.tpl.id] : [])])} className="h-10 cursor-pointer rounded-xl border border-line-strong bg-white px-4 text-sm font-semibold hover:border-accent hover:text-accent">Başka şablon öner</button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-5">
               {ordered.map((img, k) => (
                 <div key={img.id} className={"group relative overflow-hidden rounded-xl border-2 bg-[#f7f8fa] " + (k === 0 ? "border-accent" : "border-transparent")}>
