@@ -347,6 +347,50 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     keys.add(dupKey(cand.keyword));
   }
 
+  // OTOMATİK KALİTE KONTROLÜ (öneri ekrana gelmeden):
+  // 1) aynı etiketin "shirt/tee/gift" eksik hali (funny bigfoot ↔ funny bigfoot shirt) çift sayılır → zayıfı atılır
+  // 2) tasarımda/başlıkta olmayan tarz kelimesi (retro, vintage, boho…) taşıyan etiket atılır
+  // 3) ayda 100'den az aranan etiket, kullanılmamış ve tasarıma uyan ≥100'lük bir aday varsa onunla değişir
+  const core = (k: string) => k.split(" ").filter((x) => !/^(shirts?|tees?|tshirts?|gifts?|t-shirts?)$/.test(x)).join(" ");
+  const STYLE = /\b(retro|vintage|boho|minimalist|watercolor|groovy|y2k|aesthetic|kawaii|gothic|western|preppy)\b/;
+  const briefL = (opts.concept + " " + opts.words.join(" ")).toLowerCase();
+  const styleOk = (k: string) => {
+    const m = k.match(STYLE);
+    return !m || briefL.includes(m[1]);
+  };
+  for (let i = tags.length - 1; i >= 0; i--) {
+    const t = tags[i];
+    const twin = tags.findIndex((o, j) => j !== i && core(o.k) === core(t.k) && o.searches >= t.searches);
+    if ((twin >= 0 || !styleOk(t.k)) && !PRODUCT_TAG.test(t.k)) {
+      notes.push(twin >= 0 ? `"${t.k}" başka bir etiketin aynısı olduğu için çıkarıldı` : `"${t.k}" tasarımda olmayan bir tarzı anlattığı için çıkarıldı`);
+      keys.delete(dupKey(t.k));
+      tags.splice(i, 1);
+    }
+  }
+  const usedCore = () => new Set(tags.map((t) => core(t.k)));
+  const strongPool = scored
+    .filter((x) => x.r.avg_searches >= 100 && trueForDesign(x.r.keyword) && tagOk(x.r) && styleOk(x.r.keyword) && !NOT_THIS_PRODUCT.test(x.r.keyword) && fits(x.r.keyword))
+    .sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r))
+    .map((x) => x.r);
+  const takeStrong = () =>
+    strongPool.find((c) => !tags.some((t) => t.k === c.keyword) && !keys.has(dupKey(c.keyword)) && !usedCore().has(core(c.keyword)) && !(PRODUCT_TAG.test(c.keyword) && tags.filter((t) => PRODUCT_TAG.test(t.k)).length >= 3));
+  while (tags.length < MAX_TAGS) {
+    const c = takeStrong();
+    if (!c) break;
+    keys.add(dupKey(c.keyword));
+    tags.push({ k: c.keyword, searches: c.avg_searches, competition: c.competition, peak: c.peak });
+  }
+  for (const t of [...tags].sort((a, b) => a.searches - b.searches)) {
+    if (t.searches >= 100 || PRODUCT_TAG.test(t.k)) continue;
+    if (coverWords.some((w) => hasTok(t.k, w) && tags.filter((o) => hasTok(o.k, w)).length === 1)) continue;
+    const c = takeStrong();
+    if (!c) break;
+    const i = tags.indexOf(t);
+    keys.delete(dupKey(t.k));
+    keys.add(dupKey(c.keyword));
+    tags[i] = { k: c.keyword, searches: c.avg_searches, competition: c.competition, peak: c.peak };
+  }
+
   let title = cleanText(r.title ?? "")
     .replace(/\b(graphic )?(sweatshirt|hoodie|crewneck)s?\b/gi, "Tee")
     .slice(0, 140);
