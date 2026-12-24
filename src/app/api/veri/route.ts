@@ -83,8 +83,14 @@ export async function POST(req: NextRequest) {
     };
 
     // ilan eşleştirme (başlıktan)
-    const { data: ls } = await supabase.from("shop_listings").select("listing_id, title");
-    const listings = ((ls ?? []) as { listing_id: number; title: string }[]).map((l) => ({ id: l.listing_id, n: norm(l.title) }));
+    // Tüm ilanlar sayfa sayfa (Supabase tek sorguda en fazla 1000 satır verir; mağazada 2000+ ilan var)
+    const ls: { listing_id: number; title: string }[] = [];
+    for (let off = 0; ; off += 1000) {
+      const { data } = await supabase.from("shop_listings").select("listing_id, title").order("listing_id").range(off, off + 999);
+      ls.push(...((data ?? []) as { listing_id: number; title: string }[]));
+      if (!data || data.length < 1000) break;
+    }
+    const listings = ls.map((l) => ({ id: l.listing_id, n: norm(l.title) }));
     const matchId = (title: string) => {
       const t = norm(title);
       if (t.length < 8) return null;
