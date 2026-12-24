@@ -116,7 +116,26 @@ export async function GET(req: NextRequest) {
     }
     const designs = [...pool.values()].filter((d) => d.score > 0).sort((a, b) => b.score - a.score || b.t - a.t).slice(0, 12).map((d) => ({ id: d.id, name: d.name }));
 
+    // 1) Bu ilan için daha önce seçilen tasarım  2) İlan panelden yüklendiyse kendi tasarımı
+    let known: { kind: "drive"; id: string; name: string; source: string } | { kind: "upload"; path: string; url: string; name: string; source: string } | null = null;
+    if (tx?.listing_id) {
+      const { data: ld } = await supabase.from("listing_designs").select("drive_id, storage_path, name").eq("listing_id", tx.listing_id).maybeSingle();
+      if (ld?.drive_id) known = { kind: "drive", id: ld.drive_id as string, name: (ld.name as string) || "Kayıtlı tasarım", source: "Bu ilan için daha önce seçtiğin tasarım" };
+      else if (ld?.storage_path) {
+        const { data: su } = await supabase.storage.from("designs").createSignedUrl(ld.storage_path as string, 3600);
+        if (su?.signedUrl) known = { kind: "upload", path: ld.storage_path as string, url: su.signedUrl, name: (ld.name as string) || "Kayıtlı tasarım", source: "Bu ilan için daha önce seçtiğin tasarım" };
+      }
+      if (!known) {
+        const { data: dz } = await supabase.from("designs").select("storage_path, concept").eq("etsy->>listingId", String(tx.listing_id)).not("storage_path", "is", null).limit(1).maybeSingle();
+        if (dz?.storage_path) {
+          const { data: su } = await supabase.storage.from("designs").createSignedUrl(dz.storage_path as string, 3600);
+          if (su?.signedUrl) known = { kind: "upload", path: dz.storage_path as string, url: su.signedUrl, name: (dz.concept as string) || "Panelde üretilen tasarım", source: "Bu ilan panelden yüklendi, tasarımı panelde" };
+        }
+      }
+    }
+
     return NextResponse.json({
+      known,
       ok: true,
       order: { id: order.id, podbulNo: order.podbulOrderId, receiptId, status: order.orderStatus, store: order.storeName },
       etsy: receipt
@@ -141,6 +160,8 @@ type Body = {
   sizeId: number;
   printArea: number;
   design: { driveId?: string; storagePath?: string };
+  listingId?: number | null;
+  designName?: string;
   /** Yerleşim, L bedendeki baskı kutusuna göre: tasarım genişliği kutu genişliğinin oranı (1 = tam genişlik), üst kenar ve merkez (kutuya oranla) */
   place: { w: number; top: number; cx: number };
   autoSize: boolean;
@@ -171,7 +192,7 @@ export async function POST(req: NextRequest) {
     // Tasarım dosyası
     let src: Buffer;
     if (b.design.driveId && FILE_ID_RE.test(b.design.driveId)) src = await downloadFile(b.design.driveId);
-    else if (b.design.storagePath && b.design.storagePath.startsWith(`${me.id}/siparis/`)) {
+    else if (b.design.storagePath && b.design.storagePath.startsWith(`${me.id}/`)) {
       const { data, error } = await supabase.storage.from("designs").download(b.design.storagePath);
       if (error || !data) return NextResponse.json({ ok: false, error: "Yüklenen tasarım okunamadı." });
       src = Buffer.from(await data.arrayBuffer());
@@ -237,6 +258,10 @@ export async function POST(req: NextRequest) {
         },
       ],
     });
+    // Seçilen tasarımı ilana bağla: aynı ilanın sonraki siparişinde kendiliğinden gelir
+    if (b.listingId && Number.isFinite(b.listingId)) {
+      await supabase.from("listing_designs").upsert({ listing_id: b.listingId, drive_id: b.design.driveId ?? null, storage_path: b.design.driveId ? null : (b.design.storagePath ?? null), name: String(b.designName ?? "").slice(0, 300), updated_at: new Date().toISOString() });
+    }
     await supabase.from("podbul_panel_orders").insert({ receipt_id: receiptId, podbul_id: podbulId, external_id: order.id, print_path: path, product_id: product.id, color_id: color.id, size_id: size.id, place: { ...b.place, factor: f } });
     return NextResponse.json({ ok: true, podbulId, dpi, factor: f });
   } catch (e) {

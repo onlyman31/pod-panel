@@ -29,6 +29,7 @@ export type Data = {
   catalog: Product[];
   pre: { productId: number | null; sizeId: number | null; colorId: number | null; sizeKey: string | null; factor: number };
   designs: { id: string; name: string }[];
+  known?: { kind: "drive"; id: string; name: string; source: string } | { kind: "upload"; path: string; url: string; name: string; source: string } | null;
 };
 
 const AREAS: Record<number, string> = { 0: "Ön", 1: "Arka", 2: "Ön ve Arka", 3: "Ön Cep", 4: "Ön Cep ve Arka" };
@@ -83,7 +84,7 @@ export function Editor({ d }: { d: Data }) {
   const [autoSize, setAutoSize] = useState(true);
 
   // Tasarım
-  const [design, setDesign] = useState<{ kind: "drive"; id: string; name: string } | { kind: "upload"; path: string; url: string; name: string } | null>(d.designs[0] ? { kind: "drive", id: d.designs[0].id, name: d.designs[0].name } : null);
+  const [design, setDesign] = useState<{ kind: "drive"; id: string; name: string } | { kind: "upload"; path: string; url: string; name: string } | null>(d.known ? (d.known.kind === "drive" ? { kind: "drive", id: d.known.id, name: d.known.name } : { kind: "upload", path: d.known.path, url: d.known.url, name: d.known.name }) : d.designs[0] ? { kind: "drive", id: d.designs[0].id, name: d.designs[0].name } : null);
   const [picking, setPicking] = useState(false);
   const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
   const [upMsg, setUpMsg] = useState<string | null>(null);
@@ -160,6 +161,8 @@ export function Editor({ d }: { d: Data }) {
           place,
           autoSize,
           confirm: true,
+          listingId: d.listing.id,
+          designName: design?.name,
         }),
       })
         .then((x) => x.json())
@@ -287,6 +290,10 @@ export function Editor({ d }: { d: Data }) {
 
           <div className="mt-1 border-t border-line pt-3">
             <div className={lbl}>🎨 Tasarım</div>
+            {d.known && design && (design.kind === "drive" ? design.id === (d.known.kind === "drive" ? d.known.id : "") : design.path === (d.known.kind === "upload" ? d.known.path : "")) && (
+              <p className="mb-1.5 rounded-md bg-ok-bg px-2 py-1 text-[11.5px] font-semibold text-ok">✓ {d.known.source}</p>
+            )}
+            {!d.known && design && <p className="mb-1.5 rounded-md bg-[#fff7e6] px-2 py-1 text-[11.5px] font-semibold text-[#7a5a0a]">Tahmini eşleşme: sipariş fotoğrafıyla karşılaştır</p>}
             {design ? (
               <div className="flex items-center gap-2 rounded-lg border border-line p-2 text-[12px]">
                 <span className="line-clamp-2 min-w-0 flex-1 break-all font-semibold">{design.name}</span>
