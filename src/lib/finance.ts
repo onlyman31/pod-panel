@@ -73,7 +73,7 @@ export function listingProfit(tx: TxRow[], ledger: LedgerRow[], costs: CostRow[]
   }
   for (const [, list] of byReceipt) for (const id of new Set(list.map((t) => t.listing_id ?? 0))) m.get(id)!.orders++;
   // sipariş tutarını ilanlara paylaştır
-  const share = (receipt: string, amount: number, field: "cost" | "fees" | "refunds") => {
+  const share = (receipt: string, amount: number, field: "cost" | "fees" | "refunds" | "ads") => {
     const list = byReceipt.get(receipt);
     if (!list?.length) return false;
     const total = list.reduce((s, t) => s + t.price * t.quantity, 0) || list.length;
@@ -82,12 +82,34 @@ export function listingProfit(tx: TxRow[], ledger: LedgerRow[], costs: CostRow[]
   };
   for (const c of costs) if (c.receipt_id) share(c.receipt_id, c.cost - c.refund, "cost");
   const txById = new Map(tx.map((t) => [String(t.transaction_id), t]));
+  // müşteri iadesi (REFUND_GROSS) sipariş numarası taşımıyor: aynı anda düşen ücret/vergi iadesi kaydından siparişi bul
+  const refundTarget = (l: LedgerRow): { tx?: TxRow; receipt?: string } | null => {
+    const t0 = new Date(l.created_at).getTime();
+    const near = ledger.filter((x) => x !== l && Math.abs(new Date(x.created_at).getTime() - t0) <= 10 * 60_000 && /refund/i.test(x.ledger_type) && !/refund_gross/i.test(x.ledger_type));
+    for (const x of near) {
+      const rt = x.reference_type.toLowerCase();
+      if (rt.includes("transaction") && txById.has(x.reference_id)) return { tx: txById.get(x.reference_id) };
+    }
+    for (const x of near) if (byReceipt.has(x.reference_id)) return { receipt: x.reference_id };
+    return null;
+  };
   for (const l of ledger) {
     const k = ledgerKind(l);
-    if (k === "satis" || k === "odeme" || k === "reklam" || k === "vergi") continue;
+    if (k === "satis" || k === "odeme" || k === "vergi") continue;
     const amt = -l.amount; // kesinti pozitif gider olsun
-    const field = k === "iade" ? "refunds" : "fees";
     const rt = l.reference_type.toLowerCase();
+    // reklam: Offsite Ads sipariş bazında gelir; Etsy Ads (prolist) ilana bağlı değil, "Reklam yükle" ekran görüntüsünden eklenir
+    if (k === "reklam") {
+      if (rt.includes("receipt")) share(l.reference_id, amt, "ads");
+      continue;
+    }
+    if (k === "iade" && !rt.includes("transaction") && !rt.includes("receipt")) {
+      const tg = refundTarget(l);
+      if (tg?.tx) get(tg.tx).refunds += amt;
+      else if (tg?.receipt) share(tg.receipt, amt, "refunds");
+      continue;
+    }
+    const field = k === "iade" ? "refunds" : "fees";
     if (rt.includes("transaction") && txById.has(l.reference_id)) get(txById.get(l.reference_id)!)[field] += amt;
     else if (rt.includes("receipt") || rt.includes("order")) share(l.reference_id, amt, field);
     else if (rt.includes("listing")) {

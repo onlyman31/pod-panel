@@ -206,7 +206,7 @@ export function FinansView(p: Props) {
                 <th className="cursor-pointer px-2 py-2.5 text-right" onClick={() => setSort("revenue")}>Gelir {sort === "revenue" ? "↓" : "↕"}</th>
                 <th className="px-2 py-2.5 text-right">Üretim maliyeti</th>
                 <th className="px-2 py-2.5 text-right">Etsy kesintisi</th>
-                <th className="px-2 py-2.5 text-right">Reklam</th>
+                <th className="px-2 py-2.5 text-right" title="Offsite Ads siparişten otomatik gelir. Etsy Ads ilan bazında Etsy'den gelmiyor: Veri yükleme → Reklam yükle ekran görüntüsünden eklenir.">Reklam ⓘ</th>
                 <th className="px-2 py-2.5 text-right">İade</th>
                 <th className="cursor-pointer px-2 py-2.5 text-right" onClick={() => setSort("net")}>Net kâr {sort === "net" ? "↓" : "↕"}</th>
                 <th className="cursor-pointer px-2 py-2.5 text-right" onClick={() => setSort("marj")}>Kâr % {sort === "marj" ? "↓" : "↕"}</th>
