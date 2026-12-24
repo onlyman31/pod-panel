@@ -91,11 +91,15 @@ export async function POST(req: NextRequest) {
       if (!data || data.length < 1000) break;
     }
     const listings = ls.map((l) => ({ id: l.listing_id, n: norm(l.title) }));
-    const matchId = (title: string) => {
+    const candidates = (title: string) => {
       const t = norm(title);
-      if (t.length < 8) return null;
+      if (t.length < 8) return [];
       let c = listings.filter((l) => l.n.startsWith(t));
       if (!c.length) c = listings.filter((l) => l.n.includes(t));
+      return c;
+    };
+    const matchId = (title: string) => {
+      const c = candidates(title);
       return c.length === 1 ? c[0].id : null;
     };
 
@@ -188,13 +192,27 @@ export async function POST(req: NextRequest) {
       report.okRows = rows.length;
       Object.assign(report, { totals, day: rg === "yesterday" ? yday : null });
     } else if (kind === "reklam") {
+      // Başı aynı olan birden fazla ilan varsa (görüntüde başlık kesik): reklamdan gelen sipariş sayısından az
+      // satmış adaylar elenir; tek aday kalırsa o seçilir. Yine birden fazla kalırsa tahmin edilmez, eşleşmemiş kalır.
+      const sold = new Map<number, number>();
+      for (let off = 0; ; off += 1000) {
+        const { data } = await supabase.from("etsy_tx").select("listing_id, quantity").range(off, off + 999);
+        for (const t of (data ?? []) as { listing_id: number | null; quantity: number }[]) if (t.listing_id) sold.set(t.listing_id, (sold.get(t.listing_id) ?? 0) + t.quantity);
+        if (!data || data.length < 1000) break;
+      }
+      const adMatch = (title: string, orders: number) => {
+        const c = candidates(title);
+        if (c.length <= 1) return c[0]?.id ?? null;
+        const ok = orders > 0 ? c.filter((x) => (sold.get(x.id) ?? 0) >= orders) : [];
+        return ok.length === 1 ? ok[0].id : null;
+      };
       const out: { title: string; listing_id: number | null; views: number; clicks: number; orders: number; revenue: number; spend: number; period: string }[] = [];
       for (const { a, b } of reads) {
         const A = a as AdRead;
         report.period = report.period || A.period_seen;
         const g = agree(A.rows, (b as AdRead).rows, (r) => norm(r.title), ["views", "clicks", "orders", "revenue", "spend"]);
         report.unsure.push(...g.bad);
-        for (const r of g.ok) out.push({ title: r.title, listing_id: matchId(r.title), views: r.views ?? 0, clicks: r.clicks ?? 0, orders: r.orders ?? 0, revenue: r.revenue ?? 0, spend: r.spend ?? 0, period: range });
+        for (const r of g.ok) out.push({ title: r.title, listing_id: adMatch(r.title, r.orders ?? 0), views: r.views ?? 0, clicks: r.clicks ?? 0, orders: r.orders ?? 0, revenue: r.revenue ?? 0, spend: r.spend ?? 0, period: range });
       }
       // Aynı satır iki görüntüde (sayfalar üst üste binerse) bir kez sayılır: başlık + rakamların hepsi aynıysa tekrardır.
       // (Başlığı aynı, rakamları farklı satırlar ayrı ilandır; ikisi de kalır.)
