@@ -176,7 +176,7 @@ export function Editor({ d }: { d: Data }) {
       <h1 className="font-display text-[28px] font-bold">Ürünü eşle ve tasarımı yerleştir</h1>
       {d.etsyErr && <p className="rounded-lg bg-warn-bg px-4 py-2.5 text-sm font-semibold text-warn">Etsy siparişi okunamadı: {d.etsyErr}</p>}
 
-      <div className="grid items-start gap-5 xl:grid-cols-[330px_minmax(0,1fr)_330px]">
+      <div className="grid items-start gap-5 xl:grid-cols-[300px_minmax(0,1fr)_320px]">
         {/* Sipariş ürünü */}
         <section className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-4">
           <div className={lbl}>🛍 Sipariş ürünü</div>
@@ -200,16 +200,17 @@ export function Editor({ d }: { d: Data }) {
 
         {/* Editör */}
         <section className="flex flex-col items-center gap-3 rounded-2xl border border-line bg-white p-4">
-          <div className="relative" style={{ width: 520, height: 560 }}>
-            <svg viewBox="0 0 520 560" className="absolute inset-0 h-full w-full">
+          <div className="relative overflow-hidden rounded-xl" style={{ width: 640, height: 600 }}>
+            {/* Gerçek oran: L göğüs 22", baskı kutusu 14" → gövde kutunun ~1,57 katı */}
+            <svg viewBox="69.5 25 381 357" preserveAspectRatio="xMidYMin slice" className="absolute inset-0 h-full w-full">
               <path
                 d={product && /6014|long/i.test(product.name) ? "M175 40 L120 60 L60 110 L20 520 L80 530 L110 200 L120 540 L400 540 L410 200 L440 530 L500 520 L460 110 L400 60 L345 40 Q260 95 175 40 Z" : "M175 40 L110 62 L30 140 L80 205 L120 175 L120 540 L400 540 L400 175 L440 205 L490 140 L410 62 L345 40 Q260 95 175 40 Z"}
                 fill={color?.hex ?? "#d9d9d9"}
                 stroke="#1f2430"
-                strokeWidth="2"
+                strokeWidth="1.3"
               />
             </svg>
-            <div ref={boxRef} className="absolute overflow-hidden border-2 border-dashed border-white/80" style={{ left: 260 - BOX_W / 2, top: 110, width: BOX_W, height: BOX_H, boxShadow: "0 0 0 1px rgba(0,0,0,.25)" }}>
+            <div ref={boxRef} className="absolute overflow-hidden border-2 border-dashed border-white/80" style={{ left: 320 - BOX_W / 2, top: 120, width: BOX_W, height: BOX_H, boxShadow: "0 0 0 1px rgba(0,0,0,.25)" }}>
               {designUrl && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img

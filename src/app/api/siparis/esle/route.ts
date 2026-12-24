@@ -90,17 +90,29 @@ export async function GET(req: NextRequest) {
     const size = product?.sizes.find((s) => sizeKey(s.name) === sk || sizeKey(s.short ?? "") === sk) ?? null;
     const color = product?.colors.slice().sort((a, b) => b.name.length - a.name.length).find((c) => new RegExp(`\\b${c.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(varText)) ?? null;
 
-    // Drive'da tasarım önerisi: ilan başlığının ilk anlamlı kelimeleri
-    const words = title.replace(/comfort colors|shirt|tee|t-shirt|gift|vintage/gi, " ").split(/[^A-Za-z0-9']+/).filter((w) => w.length > 2).slice(0, 3);
-    let designs: { id: string; name: string }[] = [];
-    for (const q of [words.join(" "), words.slice(0, 2).join(" "), words[0]].filter((x) => x && x.length > 2)) {
-      try {
-        designs = (await searchDesigns(q)).map((d) => ({ id: d.id, name: d.name }));
-      } catch {
-        designs = [];
-      }
-      if (designs.length) break;
+    // Drive'da tasarım önerisi: başlığın ayırt edici kelimeleri tek tek aranır, dosya adı en çok kelimeyi tutan öne gelir
+    const STOP = new Set(["comfort", "colors", "shirt", "shirts", "tee", "tees", "tshirt", "gift", "gifts", "vintage", "for", "and", "the", "with", "present", "graphic", "lover", "owner", "cute", "funny", "sleeve", "long", "unisex", "women", "men", "womens", "mens"]);
+    const allWords = [...new Set(title.toLowerCase().replace(/®|™/g, " ").split(/[^a-z0-9']+/).filter((w) => w.length > 2 && !STOP.has(w)))];
+    const norm = (n: string) => " " + n.toLowerCase().replace(/\.[a-z0-9]+$/, "").replace(/[^a-z0-9']+/g, " ") + " ";
+    const pool = new Map<string, { id: string; name: string; score: number; t: number }>();
+    await Promise.all(
+      allWords.slice(0, 8).map(async (w) => {
+        try {
+          for (const d of await searchDesigns(w)) pool.set(d.id, { id: d.id, name: d.name, score: 0, t: Date.parse(d.modifiedTime ?? "") || 0 });
+        } catch {
+          /* Drive bağlı değil */
+        }
+      }),
+    );
+    // Az dosyada geçen kelime daha ayırt edici (ör. "valentine" > "australian")
+    const names = [...pool.values()].map((d) => norm(d.name));
+    const df = new Map(allWords.map((w) => [w, names.filter((n) => n.includes(` ${w}`)).length]));
+    for (const d of pool.values()) {
+      const n = norm(d.name);
+      d.score = allWords.reduce((a, w) => a + (n.includes(` ${w}`) ? 1 + 3 / Math.max(1, df.get(w) ?? 1) : 0), 0);
+      if (/mockup|preview|onizleme|önizleme/i.test(d.name)) d.score -= 3;
     }
+    const designs = [...pool.values()].filter((d) => d.score > 0).sort((a, b) => b.score - a.score || b.t - a.t).slice(0, 12).map((d) => ({ id: d.id, name: d.name }));
 
     return NextResponse.json({
       ok: true,
