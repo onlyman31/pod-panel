@@ -94,6 +94,7 @@ export function Editor({ d }: { d: Data }) {
   const art = product?.artwork.find((a) => /front/i.test(a.side)) ?? null;
   const ratio = art && art.w > 0 ? art.h / art.w : 16 / 14;
   const BOX_H = Math.round(BOX_W * ratio);
+  const isLong = !!product && /6014|long/i.test(product.name);
   const aspect = nat ? nat.h / nat.w : 1;
   const fillH = () => setPlace((p) => ({ ...p, w: Math.min(2, ratio / aspect), top: 0 }));
   const boxRef = useRef<HTMLDivElement>(null);
@@ -200,8 +201,8 @@ export function Editor({ d }: { d: Data }) {
         {/* Editör */}
         <section className="flex flex-col items-center gap-3 rounded-2xl border border-line bg-white p-4">
           <div className="relative" style={{ width: SHIRT_W, height: SHIRT_H }}>
-            <Shirt long={!!product && /6014|long/i.test(product.name)} color={color?.hex ?? "#d9d9d9"} />
-            <div ref={boxRef} className="absolute overflow-hidden border-2 border-dashed border-white/80" style={{ left: BOX_LEFT, top: BOX_TOP, width: BOX_W, height: BOX_H, boxShadow: "0 0 0 1px rgba(0,0,0,.25)" }}>
+            <Shirt long={isLong} color={color?.hex ?? "#d9d9d9"} />
+            <div ref={boxRef} className="absolute overflow-hidden border-2 border-dashed border-white/80" style={{ left: BOX_LEFT, top: boxTop(isLong), width: BOX_W, height: BOX_H, boxShadow: "0 0 0 1px rgba(0,0,0,.25)" }}>
               {designUrl && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -348,72 +349,99 @@ export function Editor({ d }: { d: Data }) {
   );
 }
 
-// Podbul editörünün tişört çizimiyle aynı ölçüler (Podbul ekranındaki piksel koordinatları; baskı kutusu x 1022–1522, y 427–997)
-const VB = { x: 750, y: 185, w: 1035, h: 1065 };
+// Podbul editörünün tişört çizimleriyle aynı ölçüler (Podbul ekranındaki piksel koordinatları; baskı kutusu 500 px genişlik, x 1022–1522)
+const VB = { x: 700, y: 170, w: 1136, h: 1140 };
 const SHIRT_W = 640;
 const K = SHIRT_W / VB.w;
 const SHIRT_H = Math.round(VB.h * K);
 const BOX_W = Math.round(500 * K);
 const BOX_LEFT = Math.round((1268 - VB.x) * K - BOX_W / 2);
-const BOX_TOP = Math.round((427 - VB.y) * K);
+const boxTop = (long: boolean) => Math.round(((long ? 427 : 408) - VB.y) * K);
 
 type Pt = [number, number];
-// Sol yarı: [komut, noktalar]; sağ yarı ayna (x → 2536 - x)
-const LONG: [string, Pt[]][] = [
-  ["C", [[1060, 215], [980, 250], [930, 290]]],
-  ["C", [[900, 320], [880, 360], [860, 430]]],
-  ["L", [[790, 700]]],
-  ["C", [[770, 760], [765, 800], [765, 840]]],
-  ["L", [[790, 1237]]],
-  ["L", [[920, 1207]]],
-  ["L", [[932, 840]]],
-  ["C", [[935, 820], [942, 805], [950, 798]]],
-  ["L", [[947, 1237]]],
-];
-const TEE: [string, Pt[]][] = [
-  ["C", [[1060, 215], [980, 250], [930, 290]]],
-  ["C", [[880, 330], [815, 430], [758, 575]]],
-  ["L", [[885, 655]]],
-  ["C", [[915, 625], [935, 605], [950, 590]]],
-  ["L", [[947, 1237]]],
-];
-function shirtPath(half: [string, Pt[]][]) {
+// yaka: üst y, dış yarı genişlik, dış alt y, iç yarı genişlik, iç alt y
+type Shape = { start: Pt; half: [string, Pt[]][]; collar: [number, number, number, number, number]; seam: string; hem: number; hemX: [number, number] };
+// Sol yarı; sağ yarı ayna (x → 2536 - x)
+const LONG: Shape = {
+  start: [1160, 198],
+  half: [
+    ["C", [[1060, 215], [980, 250], [930, 290]]],
+    ["C", [[900, 320], [880, 360], [860, 430]]],
+    ["L", [[790, 700]]],
+    ["C", [[770, 760], [765, 800], [765, 840]]],
+    ["L", [[790, 1237]]],
+    ["L", [[920, 1207]]],
+    ["L", [[932, 840]]],
+    ["C", [[935, 820], [942, 805], [950, 798]]],
+    ["L", [[947, 1237]]],
+  ],
+  collar: [200, 138, 372, 116, 345],
+  seam: "M930 292 C948 420 952 640 950 798",
+  hem: 1213,
+  hemX: [949, 1587],
+};
+const TEE: Shape = {
+  start: [1180, 183],
+  half: [
+    ["L", [[1135, 190]]],
+    ["C", [[1050, 215], [980, 245], [925, 272]]],
+    ["C", [[870, 330], [800, 450], [727, 555]]],
+    ["L", [[903, 700]]],
+    ["L", [[923, 688]]],
+    ["L", [[935, 1293]]],
+  ],
+  collar: [186, 135, 348, 110, 325],
+  seam: "M925 275 C952 400 950 600 923 688",
+  hem: 1268,
+  hemX: [936, 1600],
+};
+function shirtPath({ start, half }: Shape) {
   const m = (p: Pt): Pt => [2536 - p[0], p[1]];
-  let d = "M1160 198";
-  for (const [c, pts] of half) d += ` ${c}${pts.map((p) => p.join(" ")).join(" ")}`;
-  // sağ yarı: aynı noktalar ters sırayla (eğri kontrol noktaları da ters)
-  const flat: { c: string; pts: Pt[]; end: Pt }[] = [];
-  let prev: Pt = [1160, 198];
+  let d = `M${start.join(" ")}`;
+  const segs: { c: string; pts: Pt[]; from: Pt }[] = [];
+  let prev: Pt = start;
   for (const [c, pts] of half) {
-    flat.push({ c, pts, end: prev });
+    d += ` ${c}${pts.map((p) => p.join(" ")).join(" ")}`;
+    segs.push({ c, pts, from: prev });
     prev = pts[pts.length - 1];
   }
   d += ` L${m(prev).join(" ")}`;
-  for (let k = flat.length - 1; k >= 0; k--) {
-    const { c, pts, end } = flat[k];
-    if (c === "C") d += ` C${m(pts[1]).join(" ")} ${m(pts[0]).join(" ")} ${m(end).join(" ")}`;
-    else d += ` L${m(end).join(" ")}`;
+  for (let k = segs.length - 1; k >= 0; k--) {
+    const { c, pts, from } = segs[k];
+    d += c === "C" ? ` C${m(pts[1]).join(" ")} ${m(pts[0]).join(" ")} ${m(from).join(" ")}` : ` L${m(from).join(" ")}`;
   }
   return d + " Z";
 }
+const mirrorPath = (d: string) => d.replace(/(-?\d+(?:\.\d+)?) (-?\d+(?:\.\d+)?)/g, (_, x, y) => `${2536 - Number(x)} ${y}`);
 const LONG_D = shirtPath(LONG);
 const TEE_D = shirtPath(TEE);
 
+// Tişört siparişteki renge boyanır (Podbul'daki gibi)
 function Shirt({ long, color }: { long: boolean; color: string }) {
+  const sh = long ? LONG : TEE;
+  const [top, ow, ob, iw, ib] = sh.collar;
+  const u = (w: number, b: number) => `M${1268 - w} ${top} C${1268 - w} ${top + (b - top) * 0.7} ${1268 - w * 0.5} ${b} 1268 ${b} C${1268 + w * 0.5} ${b} ${1268 + w} ${top + (b - top) * 0.7} ${1268 + w} ${top} Z`;
+  const line = { stroke: "#1f2430", strokeWidth: 2, fill: "none", opacity: 0.55 } as const;
   return (
     <svg viewBox={`${VB.x} ${VB.y} ${VB.w} ${VB.h}`} className="absolute inset-0 h-full w-full">
       <path d={long ? LONG_D : TEE_D} fill={color} stroke="#1f2430" strokeWidth="2.5" strokeLinejoin="round" />
-      {/* yaka */}
-      <ellipse cx="1268" cy="284" rx="138" ry="87" fill={color} stroke="#1f2430" strokeWidth="2.5" />
-      <ellipse cx="1268" cy="272" rx="116" ry="70" fill={color} stroke="#1f2430" strokeWidth="2.5" />
-      <ellipse cx="1268" cy="272" rx="116" ry="70" fill="#000" opacity=".14" />
-      <path d="M1160 205 Q1268 225 1376 205" fill="none" stroke="#1f2430" strokeWidth="2" opacity=".6" />
-      {/* etek ve manşet çizgileri */}
-      <line x1="949" y1="1213" x2="1587" y2="1213" stroke="#1f2430" strokeWidth="2" opacity=".5" />
-      {long && (
+      <path d={sh.seam} {...line} />
+      <path d={mirrorPath(sh.seam)} {...line} />
+      {/* yaka (Podbul'daki gibi U biçimi) */}
+      <path d={u(ow, ob)} fill={color} stroke="#1f2430" strokeWidth="2.5" />
+      <path d={u(iw, ib)} fill={color} stroke="#1f2430" strokeWidth="2.5" />
+      <path d={u(iw, ib)} fill="#000" opacity=".14" />
+      <path d={`M${1268 - iw + 4} ${top + 18} Q1268 ${top + 40} ${1268 + iw - 4} ${top + 18}`} {...line} />
+      <line x1={sh.hemX[0]} y1={sh.hem} x2={sh.hemX[1]} y2={sh.hem} {...line} />
+      {long ? (
         <>
-          <line x1="787" y1="1212" x2="918" y2="1188" stroke="#1f2430" strokeWidth="2" opacity=".5" />
-          <line x1="1749" y1="1212" x2="1618" y2="1188" stroke="#1f2430" strokeWidth="2" opacity=".5" />
+          <line x1="787" y1="1212" x2="918" y2="1188" {...line} />
+          <line x1="1749" y1="1212" x2="1618" y2="1188" {...line} />
+        </>
+      ) : (
+        <>
+          <line x1="738" y1="545" x2="912" y2="688" {...line} />
+          <line x1="1798" y1="545" x2="1624" y2="688" {...line} />
         </>
       )}
     </svg>
