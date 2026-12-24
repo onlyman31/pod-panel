@@ -93,7 +93,7 @@ export function KopruCard({ lastPanelRun }: { lastPanelRun: string | null }) {
             {running
               ? `Etsy istatistikleri arka planda, insan hızında okunuyor · ${ping?.progress?.msg ?? ""}`
               : st === "hazir"
-                ? `Ziyaret, sipariş, gelir Etsy İstatistik sayfasından gelir · her gece kendiliğinden çeker${last ? ` · son çekim ${last.toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })}` : " · henüz çekilmedi"}`
+                ? `Sadece sen basınca çalışır (gece kendiliğinden çekmez) · günlük veriler Veri yükleme sayfasından${last ? ` · son çekim ${last.toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })}` : " · henüz çekilmedi"}`
                 : st === "yok"
                   ? "Ziyaret, sipariş ve gelir için Chrome'a POD Panel Köprü eklentisi kurulmalı (bir kerelik)."
                   : err ?? ""}

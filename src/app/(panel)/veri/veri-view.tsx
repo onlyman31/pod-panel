@@ -1,0 +1,254 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { KINDS, type VeriKind } from "./kinds";
+import { enableReminders, markDone } from "./actions";
+
+type Report = { okRows: number; unsure: string[]; unmatched: string[]; warnings: string[]; period: string; day?: string | null; totals?: { visits: number | null; orders: number | null; revenue: number | null; favorites: number | null; carts: number | null } | null };
+type Upload = { kind: string; period: string; summary: { okRows?: number; unsure?: number; unmatched?: number; images?: number }; created_at: string };
+
+const RANGES: Record<VeriKind, { id: string; label: string }[]> = {
+  istatistik: [
+    { id: "dun", label: "Dün (her gün)" },
+    { id: "son7", label: "Son 7 gün (haftalık kontrol)" },
+    { id: "son30", label: "Son 30 gün" },
+    { id: "tum", label: "Tüm zamanlar" },
+  ],
+  reklam: [{ id: "son30", label: "Son 30 gün" }, { id: "son7", label: "Son 7 gün" }],
+  kelime: [{ id: "son30", label: "Son 30 gün" }, { id: "son7", label: "Son 7 gün" }],
+  arama: [{ id: "son7", label: "Son 7 gün" }, { id: "son30", label: "Son 30 gün" }],
+};
+const istToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
+const shift = (d: string, n: number) => new Date(new Date(d + "T12:00:00Z").getTime() + n * 86400_000).toISOString().slice(0, 10);
+const trDay = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("tr-TR", { day: "numeric", month: "short", weekday: "short" });
+const START = "2026-12-24"; // günlük yüklemelerin başladığı gün
+
+export function VeriView({ kind, uploads, days, done }: { kind: VeriKind; uploads: Upload[]; days: string[]; done: string[] }) {
+  const k = KINDS.find((x) => x.id === kind)!;
+  const router = useRouter();
+  const [range, setRange] = useState(RANGES[kind][0].id);
+  const [day, setDay] = useState(() => shift(istToday(), -1));
+  const [again, setAgain] = useState(false);
+  const [files, setFiles] = useState<{ file: File; url: string }[]>([]);
+  const [busy, start] = useTransition();
+  const [res, setRes] = useState<{ ok: boolean; error?: string; report?: Report } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [tg, setTg] = useState<{ ok: boolean; message: string } | null>(null);
+
+  const add = useCallback((list: File[]) => {
+    const imgs = list.filter((f) => f.type.startsWith("image/"));
+    if (imgs.length) setFiles((cur) => [...cur, ...imgs.map((file) => ({ file, url: URL.createObjectURL(file) }))].slice(0, 12));
+  }, []);
+  // Ctrl+V: panoda ekran görüntüsü varsa doğrudan eklenir (indirmeye gerek yok)
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const items = [...(e.clipboardData?.items ?? [])].filter((i) => i.type.startsWith("image/"));
+      if (!items.length) return;
+      e.preventDefault();
+      add(items.map((i, n) => {
+        const f = i.getAsFile()!;
+        return new File([f], `ekran-${Date.now()}-${n}.png`, { type: f.type || "image/png" });
+      }));
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [add]);
+
+  const send = () =>
+    start(async () => {
+      setRes(null);
+      const fd = new FormData();
+      fd.append("kind", kind);
+      fd.append("range", range);
+      fd.append("day", day);
+      if (again) fd.append("yeniden", "1");
+      for (const f of files) fd.append("images", f.file);
+      const r = await fetch("/api/veri", { method: "POST", body: fd }).then((x) => x.json()).catch(() => ({ ok: false, error: "Sunucuya ulaşılamadı (görüntüler çok büyük olabilir)." }));
+      setRes(r);
+      if (r.ok) {
+        files.forEach((f) => URL.revokeObjectURL(f.url));
+        setFiles([]);
+        setAgain(false);
+        router.refresh();
+      }
+    });
+
+  // son 7 gün: atıldı mı, yapıldı işaretlendi mi
+  const today = istToday();
+  const last = Array.from({ length: 7 }, (_, i) => shift(today, -(i + 1))).filter((d) => d >= START);
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight">📥 Veri yükleme</h1>
+        <p className="mt-1 text-sm text-muted">Etsy&apos;nin sayfalarını sen açıp ekran görüntüsünü buraya yapıştırırsın; panel rakamları okur. Etsy&apos;ye hiçbir otomatik bağlantı yok, Etsy kurallarına uygun.</p>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        {KINDS.map((x) => (
+          <Link
+            key={x.id}
+            href={`/veri?tur=${x.id}`}
+            title={`${x.often} · Nereden: ${x.where}`}
+            className={"inline-flex h-10 items-center gap-2 rounded-xl border px-4 text-sm font-semibold transition " + (x.id === kind ? "border-accent bg-accent text-white shadow-sm" : "border-line-strong bg-white hover:border-accent hover:text-accent")}
+          >
+            {x.emoji} {x.label}
+            <span className={"rounded-full px-2 py-0.5 text-[10.5px] font-bold " + (x.id === kind ? "bg-white/20" : "bg-[#eef1f6] text-muted")}>{x.often}</span>
+          </Link>
+        ))}
+      </div>
+
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <section className="flex flex-col gap-4 rounded-2xl border border-line bg-white p-5 shadow-[0_1px_3px_rgba(16,24,40,.06)]">
+          <div className="grid gap-3 md:grid-cols-2">
+            <div className="rounded-xl bg-[#edf3fe] p-3.5 text-[13px] leading-relaxed text-[#1e4fb8]">
+              <div className="mb-1 font-bold">📍 Nereden?</div>
+              {k.where}
+            </div>
+            <div className="rounded-xl bg-[#e9f7ef] p-3.5 text-[13px] leading-relaxed text-[#0f5e3a]">
+              <div className="mb-1 font-bold">🎯 Ne işe yarar?</div>
+              {k.why}
+            </div>
+          </div>
+          <ol className="flex flex-col gap-1.5 text-[13px]">
+            {k.steps.map((s, i) => (
+              <li key={s} className="flex gap-2">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-accent text-[11px] font-bold text-white">{i + 1}</span>
+                {s}
+              </li>
+            ))}
+          </ol>
+
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1 text-[12px] font-semibold text-muted">
+              Etsy&apos;de seçtiğin dönem
+              <select value={range} onChange={(e) => setRange(e.target.value)} className="h-10 rounded-lg border border-line-strong bg-white px-3 text-sm font-semibold text-ink">
+                {RANGES[kind].map((r) => (
+                  <option key={r.id} value={r.id}>{r.label}</option>
+                ))}
+              </select>
+            </label>
+            {kind === "istatistik" && range === "dun" && (
+              <>
+                <label className="flex flex-col gap-1 text-[12px] font-semibold text-muted">
+                  Hangi gün?
+                  <input type="date" value={day} max={shift(today, -1)} onChange={(e) => setDay(e.target.value)} className="h-10 rounded-lg border border-line-strong px-3 text-sm font-semibold text-ink" />
+                </label>
+                <label className="flex h-10 items-center gap-2 text-[13px] font-medium">
+                  <input type="checkbox" checked={again} onChange={(e) => setAgain(e.target.checked)} className="h-4 w-4" /> Bu günü yeniden yükle
+                </label>
+              </>
+            )}
+          </div>
+
+          <div
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              add([...e.dataTransfer.files]);
+            }}
+            onClick={() => fileRef.current?.click()}
+            className="flex min-h-40 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#c7d7f6] bg-[#f7f9fe] p-5 text-center hover:border-accent"
+          >
+            <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = ""; }} />
+            <div className="text-3xl">📋</div>
+            <div className="text-sm font-bold">Ekran görüntüsünü al, buraya <kbd className="rounded border border-line-strong bg-white px-1.5 py-0.5 font-mono text-xs">Ctrl</kbd> + <kbd className="rounded border border-line-strong bg-white px-1.5 py-0.5 font-mono text-xs">V</kbd> yap</div>
+            <div className="text-xs text-muted">İstersen sürükle bırak ya da tıkla, dosya seç · en fazla 12 görüntü</div>
+          </div>
+
+          {files.length > 0 && (
+            <div className="flex flex-wrap gap-3">
+              {files.map((f, i) => (
+                <div key={f.url} className="relative">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={f.url} alt="" className="h-28 w-40 rounded-lg border border-line object-cover object-top" />
+                  <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 text-[11px] font-bold text-white">{i + 1}</span>
+                  <button type="button" onClick={() => setFiles(files.filter((x) => x !== f))} className="absolute right-1 top-1 h-6 w-6 cursor-pointer rounded-md bg-white/90 text-xs font-bold text-warn">✕</button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <button type="button" disabled={!files.length || busy} onClick={send} className="h-11 cursor-pointer rounded-xl bg-accent text-sm font-semibold text-white shadow-sm hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40">
+            {busy ? `⏳ Okunuyor… (${files.length} görüntü, her biri iki kez)` : `Oku ve kaydet${files.length ? ` · ${files.length} görüntü` : ""}`}
+          </button>
+
+          {res && !res.ok && <div className="rounded-xl bg-warn-bg px-4 py-3 text-sm font-semibold text-warn">{res.error}</div>}
+          {res?.ok && res.report && (
+            <div className="flex flex-col gap-2 rounded-xl border border-[#bfe3cf] bg-ok-bg/60 p-4 text-[13px]">
+              <div className="font-bold text-ok">✓ {res.report.okRows} satır kaydedildi {res.report.period ? `· Etsy'de görünen dönem: ${res.report.period}` : ""}{res.report.day ? ` · gün: ${trDay(res.report.day)}` : ""}</div>
+              {res.report.totals && (
+                <div className="text-ink">
+                  Özet: {res.report.totals.visits ?? "—"} ziyaret · {res.report.totals.orders ?? "—"} sipariş · ${res.report.totals.revenue ?? "—"} gelir · {res.report.totals.favorites ?? "—"} favori · {res.report.totals.carts ?? "—"} sepet
+                </div>
+              )}
+              {res.report.warnings.map((w) => (
+                <div key={w} className={w.startsWith("✓") ? "font-semibold text-ok" : "rounded-lg bg-[#fff6dc] px-3 py-2 font-medium text-[#92650a]"}>{w.startsWith("✓") ? w : `⚠ ${w}`}</div>
+              ))}
+              {res.report.unsure.length > 0 && (
+                <div className="rounded-lg bg-warn-bg px-3 py-2 text-warn">
+                  <b>{res.report.unsure.length} satır kaydedilmedi</b> (iki okumada farklı çıktı, görüntüyü daha net/yakın alıp yeniden yapıştır): {res.report.unsure.slice(0, 6).join(" · ")}
+                </div>
+              )}
+              {res.report.unmatched.length > 0 && (
+                <div className="rounded-lg bg-[#eef1f6] px-3 py-2 text-[#4b5563]">
+                  <b>{res.report.unmatched.length} başlık panelde bir ilanla eşleşmedi</b> (başlık görüntüde çok kısa kesilmiş olabilir): {res.report.unmatched.slice(0, 6).join(" · ")}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+
+        <aside className="flex flex-col gap-4">
+          {kind === "istatistik" && (
+            <div className="rounded-2xl border border-line bg-white p-4">
+              <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-muted">Günlük takip · son günler</div>
+              {last.length === 0 && <p className="text-[13px] text-muted">İlk günlük yükleme 25 Aralık sabahı (24 Aralık için).</p>}
+              {last.map((d) => {
+                const up = days.includes(d);
+                const ok = done.includes(`gunluk:${d}`);
+                return (
+                  <div key={d} className="flex items-center justify-between gap-2 border-b border-dashed border-line py-1.5 text-[13px] last:border-0">
+                    <span className="font-semibold">{trDay(d)}</span>
+                    <span className="flex items-center gap-1.5">
+                      <span className={"rounded-full px-2 py-0.5 text-[11px] font-bold " + (up ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>{up ? "atıldı" : "atılmadı"}</span>
+                      <button
+                        type="button"
+                        onClick={() => start(async () => { await markDone("gunluk", d, !ok); router.refresh(); })}
+                        className={"h-7 cursor-pointer rounded-lg px-2 text-[11px] font-bold " + (ok ? "bg-ok text-white" : "border border-line-strong bg-white hover:border-accent hover:text-accent")}
+                      >
+                        {ok ? "✓ Yapıldı" : "Yapıldı"}
+                      </button>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div className="rounded-2xl border border-[#c7d7f6] bg-[#f7f9fe] p-4">
+            <div className="mb-1 text-[13px] font-bold">🔔 Telegram hatırlatmaları</div>
+            <p className="text-[12px] leading-relaxed text-muted">Her sabah 10:00 ve akşam 20:00: atılmayan ve &quot;Yapıldı&quot; işaretlenmeyen günler (birikir). Pazartesi haftalık işler ve haftalık özet. Düzeltmelerin 7. ve 14. gün sonucu.</p>
+            <button type="button" disabled={busy} onClick={() => start(async () => setTg(await enableReminders()))} className="mt-2 h-9 w-full cursor-pointer rounded-lg bg-accent text-[13px] font-semibold text-white hover:brightness-105 disabled:opacity-60">
+              Aç / şimdi dene
+            </button>
+            {tg && <p className={"mt-2 text-[12px] font-semibold " + (tg.ok ? "text-ok" : "text-warn")}>{tg.message}</p>}
+          </div>
+          <div className="rounded-2xl border border-line bg-white p-4">
+            <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-muted">Son yüklemeler</div>
+            {uploads.length === 0 && <p className="text-[13px] text-muted">Henüz yükleme yok.</p>}
+            {uploads.map((u) => (
+              <div key={u.created_at} className="flex justify-between gap-2 border-b border-line py-1.5 text-[12.5px] last:border-0">
+                <span>
+                  {KINDS.find((x) => x.id === u.kind)?.emoji} {KINDS.find((x) => x.id === u.kind)?.label ?? u.kind} · {u.summary.okRows ?? 0} satır
+                </span>
+                <span className="text-muted">{new Date(u.created_at).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })}</span>
+              </div>
+            ))}
+          </div>
+        </aside>
+      </div>
+    </div>
+  );
+}

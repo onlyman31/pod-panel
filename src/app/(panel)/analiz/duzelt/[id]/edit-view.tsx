@@ -361,6 +361,11 @@ export function EditView({ initial }: { initial: EditData }) {
       </div>
 
       {msg && <div className={"rounded-xl px-4 py-2.5 text-sm font-medium " + (msg.ok ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>{msg.text}</div>}
+      {d.effects[0] && d.effects[0].days < 14 && (
+        <div className="rounded-xl bg-[#fff6dc] px-4 py-2.5 text-[13px] font-medium text-[#92650a]">
+          ⏳ Bu ilanda {d.effects[0].days === 0 ? "bugün" : `${d.effects[0].days} gün önce`} <b>{d.effects[0].what.toLowerCase()}</b> değişti. Sonucu temiz görmek için 14 gün başka bir şey değiştirme — tek seferde tek değişiklik (7. günde ilk sonuç gelir).
+        </div>
+      )}
 
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex flex-col gap-5">
@@ -633,6 +638,27 @@ export function EditView({ initial }: { initial: EditData }) {
             )}
             <p className="mt-3 text-[11.5px] leading-relaxed text-muted">Materyaller, fiyat, varyantlar ve açıklama olduğu gibi kalır. Her değişikliğin eski hali kayıtlarda saklanır.</p>
           </div>
+
+          {d.effects.length > 0 && (
+            <div className="rounded-2xl border border-line bg-white p-4">
+              <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-muted">Düzeltmeler işe yaradı mı? · 7. gün ilk, 14. gün kesin</div>
+              {d.effects.map((e) => (
+                <div key={e.at} className="border-b border-line py-2 text-[12.5px] last:border-0">
+                  <div className="flex justify-between gap-2">
+                    <b>{e.what}</b>
+                    <span className="text-muted">{new Date(e.at).toLocaleDateString("tr-TR", { day: "numeric", month: "short" })} · {e.days}. gün</span>
+                  </div>
+                  {e.before && (e.after14 ?? e.after7) && (
+                    <div className="mt-0.5 tabular-nums text-muted">
+                      Önce 7 gün: {e.before.visits} ziyaret · Sonra {e.after14 ? "14" : "7"} gün: {(e.after14 ?? e.after7)!.visits} ziyaret, {(e.after14 ?? e.after7)!.orders} sipariş
+                    </div>
+                  )}
+                  <div className={"mt-1 font-semibold " + (e.verdict.startsWith("✓") ? "text-ok" : e.verdict.startsWith("✕") ? "text-warn" : "text-ink")}>{e.verdict}</div>
+                  <div className="mt-0.5 text-[11.5px] text-[#1e4fb8]">💡 {e.next}</div>
+                </div>
+              ))}
+            </div>
+          )}
 
           {d.history.length > 0 && (
             <div className="rounded-2xl border border-line bg-white p-4">

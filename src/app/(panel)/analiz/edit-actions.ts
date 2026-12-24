@@ -21,7 +21,11 @@ export type EditData = {
   pending: string[];
   ideas: { keyword: string; searches: number; competition: number | null }[];
   history: { kind: string; at: string; before: unknown; after: unknown }[];
+  effects: Effect[];
 };
+/** Düzeltmenin etkisi: değişiklikten önceki 7 gün ile sonraki 7 / 14 gün (günlük yüklemelerden) */
+export type Effect = { at: string; what: string; days: number; before: Win | null; after7: Win | null; after14: Win | null; verdict: string; next: string };
+type Win = { visits: number; favorites: number; orders: number; covered: number };
 
 type Result<T = null> = { ok: true; data: T } | { ok: false; error: string };
 const fail = (e: unknown): { ok: false; error: string } => ({ ok: false, error: e instanceof Error ? e.message : "Bilinmeyen hata" });
@@ -82,6 +86,7 @@ export async function loadListingForEdit(lid: number): Promise<Result<EditData>>
       .map((r) => ({ keyword: r.keyword, searches: r.avg_searches, competition: r.competition }));
 
     const { data: hist } = await supabase.from("listing_edits").select("kind, created_at, before, after").eq("listing_id", lid).order("created_at", { ascending: false }).limit(10);
+    const effects = await editEffects(supabase, lid, ((hist ?? []) as { kind: string; created_at: string; before: unknown; after: unknown }[]));
     return {
       ok: true,
       data: {
@@ -96,6 +101,7 @@ export async function loadListingForEdit(lid: number): Promise<Result<EditData>>
         bank,
         pending: ((seeds ?? []) as { seed: string }[]).map((s) => s.seed),
         ideas,
+        effects,
         history: ((hist ?? []) as { kind: string; created_at: string; before: unknown; after: unknown }[]).map((h) => ({ kind: h.kind, at: h.created_at, before: h.before, after: h.after })),
       },
     };
@@ -298,4 +304,67 @@ export async function buildSuggest(lid: number, title: string, tags: string[], s
     const { AiError } = await import("@/lib/openai");
     return { ok: false, error: e instanceof AiError ? e.message : e instanceof Error ? e.message : "Öneri yazılamadı, tekrar dene." };
   }
+}
+
+const dayOf = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date(iso));
+const addDays = (d: string, n: number) => new Date(new Date(d + "T12:00:00Z").getTime() + n * 86_400_000).toISOString().slice(0, 10);
+
+/** Ne değişti: başlık / etiket / kapak-görsel */
+function whatChanged(kind: string, before: unknown, after: unknown) {
+  if (kind !== "metin") return kind === "gorsel_sira" ? "Kapak / görsel sırası" : kind === "gorsel_ekle" ? "Görsel eklendi" : "Görsel çıkarıldı";
+  const b = (before ?? {}) as { title?: string; tags?: string[] };
+  const a = (after ?? {}) as { title?: string; tags?: string[] };
+  const t = (b.title ?? "") !== (a.title ?? "");
+  const g = (b.tags ?? []).join("|") !== (a.tags ?? []).join("|");
+  return t && g ? "Başlık + etiketler" : t ? "Başlık" : g ? "Etiketler" : "Metin";
+}
+
+async function editEffects(supabase: Awaited<ReturnType<typeof createClient>>, lid: number, hist: { kind: string; created_at: string; before: unknown; after: unknown }[]): Promise<Effect[]> {
+  if (!hist.length) return [];
+  const today = dayOf(new Date().toISOString());
+  const first = addDays(dayOf(hist[hist.length - 1].created_at), -7);
+  const [{ data: daily }, { data: cover }] = await Promise.all([
+    supabase.from("listing_daily").select("day, visits, favorites, orders").eq("listing_id", lid).gte("day", first),
+    supabase.from("shop_daily").select("day").gte("day", first),
+  ]);
+  const dm = new Map(((daily ?? []) as { day: string; visits: number; favorites: number; orders: number }[]).map((d) => [d.day, d]));
+  const covered = new Set(((cover ?? []) as { day: string }[]).map((d) => d.day));
+  const win = (from: string, to: string): Win | null => {
+    const w: Win = { visits: 0, favorites: 0, orders: 0, covered: 0 };
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      if (!covered.has(d) && !dm.has(d)) continue;
+      w.covered++;
+      const x = dm.get(d);
+      if (x) {
+        w.visits += x.visits;
+        w.favorites += x.favorites;
+        w.orders += x.orders;
+      }
+    }
+    return w.covered >= 5 ? w : null; // en az 5 günlük veri yoksa karar verilmez
+  };
+  const ORDER = ["Başlık", "Etiketler", "Kapak / görsel sırası"];
+  return hist
+    .filter((h) => h.kind === "metin" || h.kind === "gorsel_sira" || h.kind === "gorsel_ekle")
+    .map((h) => {
+      const d = dayOf(h.created_at);
+      const days = Math.max(0, Math.round((new Date(today + "T12:00:00Z").getTime() - new Date(d + "T12:00:00Z").getTime()) / 86_400_000));
+      const what = whatChanged(h.kind, h.before, h.after);
+      const before = win(addDays(d, -7), addDays(d, -1));
+      const after7 = days >= 8 ? win(addDays(d, 1), addDays(d, 7)) : null;
+      const after14 = days >= 15 ? win(addDays(d, 1), addDays(d, 14)) : null;
+      const per = (w: Win | null, n: number) => (w ? w.visits / Math.max(1, Math.min(n, w.covered)) : null);
+      const b = per(before, 7);
+      const a = after14 ? per(after14, 14) : per(after7, 7);
+      const orders = (after14 ?? after7)?.orders ?? 0;
+      let verdict = days < 7 ? `Bekleniyor · ${days}. gün (7. günde ilk sonuç)` : "Yeterli günlük veri yok (Veri yükleme → İstatistik)";
+      if (a != null && b != null) {
+        const ch = b > 0 ? ((a - b) / b) * 100 : a > 0 ? 100 : 0;
+        const tag = after14 ? "Kesin sonuç (14 gün)" : "İlk sonuç (7 gün)";
+        verdict = orders > 0 || ch >= 20 ? `✓ ${tag}: işe yaradı (ziyaret ${ch >= 0 ? "+" : ""}${Math.round(ch)}%${orders ? `, ${orders} sipariş` : ""})` : ch <= -20 ? `✕ ${tag}: kötüleşti (ziyaret ${Math.round(ch)}%)` : `${tag}: belirgin fark yok (ziyaret ${ch >= 0 ? "+" : ""}${Math.round(ch)}%)`;
+      }
+      const i = ORDER.findIndex((o) => what.startsWith(o));
+      const next = days < 14 ? "Sonuç gelene kadar bu ilanda başka bir şey değiştirme (tek seferde tek değişiklik)." : verdict.startsWith("✓") ? "İşe yaradı; bu ilana şimdilik dokunma." : `Sıradaki adım: ${ORDER[(i + 1) % ORDER.length] ?? "Etiketler"} değiştir.`;
+      return { at: h.created_at, what, days, before, after7, after14, verdict, next };
+    });
 }

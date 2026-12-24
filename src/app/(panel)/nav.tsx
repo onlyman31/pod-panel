@@ -1,9 +1,9 @@
 "use client";
 
 import Link, { useLinkStatus } from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 
-const groups: { title: string | null; items: { href: string; label: string }[] }[] = [
+const groups: { title: string | null; items: { href: string; label: string; tip?: string }[] }[] = [
   {
     title: "Üret",
     items: [
@@ -18,6 +18,15 @@ const groups: { title: string | null; items: { href: string; label: string }[] }
       { href: "/siparisler", label: "📦 Siparişler" },
       { href: "/magazalar", label: "🏪 Mağazalarım" },
       { href: "/analiz", label: "📊 Mağaza analizi" },
+    ],
+  },
+  {
+    title: "Veri yükleme",
+    items: [
+      { href: "/veri?tur=istatistik", label: "📊 İstatistik yükle", tip: "Her gün · Etsy → Stats, tarih \"Yesterday\": üstteki özet + ziyareti olan ilan sayfaları. Ziyaret, favori, sepet buradan gelir." },
+      { href: "/veri?tur=reklam", label: "📣 Reklam yükle", tip: "Haftada bir · Etsy Ads, Last 30 days, Spend'e göre sırala: ilk iki sayfa. Hangi ilan reklamda para yakıyor." },
+      { href: "/veri?tur=kelime", label: "🔑 Reklam kelimeleri", tip: "Haftada bir · Etsy Ads'te para harcayıp satmayan ilanın kelime tablosu. Kapatılacak kelimeleri bulur." },
+      { href: "/veri?tur=arama", label: "🔍 Arama terimleri", tip: "Haftada bir · Etsy → Stats → Etsy search terms (Last 7 days). Kelime havuzunu gerçek aramalarla doldurur." },
     ],
   },
   {
@@ -40,6 +49,7 @@ function Pending() {
 
 export function Nav() {
   const path = usePathname();
+  const search = useSearchParams();
   return (
     <div className="flex flex-col gap-4">
       {groups.map((g) => (
@@ -47,9 +57,10 @@ export function Nav() {
           {g.title && <div className="px-3 text-[10px] font-bold uppercase tracking-wider text-[#7d8593]">{g.title}</div>}
           <ul className="flex flex-col gap-0.5">
             {g.items.map((it) => {
-              const active = path === it.href || path.startsWith(it.href + "/");
+              const [hp, hq] = it.href.split("?");
+              const active = hq ? path === hp && (search.get("tur") ?? "istatistik") === new URLSearchParams(hq).get("tur") : path === it.href || path.startsWith(it.href + "/");
               return (
-                <li key={it.href}>
+                <li key={it.href} className="group relative">
                   <Link
                     href={it.href}
                     aria-current={active ? "page" : undefined}
@@ -58,6 +69,11 @@ export function Nav() {
                     {it.label}
                     <Pending />
                   </Link>
+                  {it.tip && (
+                    <span role="tooltip" className="pointer-events-none absolute left-full top-1/2 z-50 ml-3 hidden w-72 -translate-y-1/2 rounded-xl bg-[#1f2430] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-white shadow-xl group-hover:block">
+                      {it.tip}
+                    </span>
+                  )}
                 </li>
               );
             })}

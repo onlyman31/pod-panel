@@ -93,3 +93,41 @@ export async function getKopruPairing(): Promise<{ ok: true; token: string; kwTo
     return { ok: false, error: e instanceof Error ? e.message : "Bilinmeyen hata" };
   }
 }
+
+/** Etsy'de gördüğün rozeti (Bestseller / Popular now) ilana elle işaretler */
+export async function setBadges(listingId: number, badges: string[]): Promise<{ ok: boolean }> {
+  const supabase = await createClient();
+  const clean = badges.filter((b) => b === "Bestseller" || b === "Popular now");
+  const { error } = clean.length
+    ? await supabase.from("listing_badges").upsert({ listing_id: listingId, badges: clean, fetched_at: new Date().toISOString() }, { onConflict: "owner_id,listing_id" })
+    : await supabase.from("listing_badges").delete().eq("listing_id", listingId);
+  return { ok: !error };
+}
+
+export type FamilyMember = { designId: string; listingId: number | null; variant: string; concept: string; createdAt: string; days: number | null; visits: number; favorites: number; orders: number; verdict: string };
+
+/** Kazanan ilandan türetilen ürün ailesi / grup tasarımları ve Etsy'deki sonuçları (14. günde karar) */
+export async function familyOf(listingId: number): Promise<FamilyMember[]> {
+  const supabase = await createClient();
+  const { data: refs } = await supabase.from("design_refs").select("id, analysis").filter("analysis->winner->>listingId", "eq", String(listingId));
+  const ids = ((refs ?? []) as { id: string }[]).map((r) => r.id);
+  if (!ids.length) return [];
+  const { data: ds } = await supabase.from("designs").select("id, variant, concept, created_at, etsy, status").in("ref_id", ids).eq("status", "ok").order("created_at", { ascending: false }).limit(30);
+  const rows = (ds ?? []) as { id: string; variant: string | null; concept: string; created_at: string; etsy: { listingId?: number; at?: string } | null }[];
+  const lids = rows.map((r) => r.etsy?.listingId).filter((x): x is number => !!x);
+  const { data: st } = lids.length ? await supabase.from("listing_stats").select("listing_id, visits, favorites, orders").eq("range", "all_time").in("listing_id", lids) : { data: [] };
+  const { data: sl } = lids.length ? await supabase.from("shop_listings").select("listing_id, etsy_created_at, state").in("listing_id", lids) : { data: [] };
+  const sm = new Map(((st ?? []) as { listing_id: number; visits: number; favorites: number; orders: number }[]).map((x) => [x.listing_id, x]));
+  const lm = new Map(((sl ?? []) as { listing_id: number; etsy_created_at: string | null; state: string }[]).map((x) => [x.listing_id, x]));
+  return rows.map((r) => {
+    const lid = r.etsy?.listingId ?? null;
+    const s = lid ? sm.get(lid) : undefined;
+    const l = lid ? lm.get(lid) : undefined;
+    const since = l?.state === "active" && l.etsy_created_at ? Math.floor((Date.now() - new Date(l.etsy_created_at).getTime()) / 86_400_000) : null;
+    const v = s?.visits ?? 0;
+    const f = s?.favorites ?? 0;
+    const o = s?.orders ?? 0;
+    const verdict = !lid ? "Henüz ilan değil" : since == null ? "Yayında değil" : o > 0 ? "✓ İşe yaradı · satış aldı" : since < 7 ? `Erken · ${since}. gün` : since < 14 ? (f > 0 ? `İlgi var · ${since}. gün, 14. günde karar` : `${since}. gün, 14. günde karar`) : f > 0 || v >= 20 ? "İlgi var, satış yok · başlık/kapak dene" : "✕ Tutmadı";
+    return { designId: r.id, listingId: lid, variant: r.variant ?? "", concept: r.concept.slice(0, 90), createdAt: r.created_at, days: since, visits: v, favorites: f, orders: o, verdict };
+  });
+}

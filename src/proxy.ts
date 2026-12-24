@@ -49,5 +49,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!gizlilik|api/trends/scan|api/trends/feed|api/keywords/erank|api/kopru|api/mockup|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  matcher: ["/((?!gizlilik|api/trends/scan|api/trends/feed|api/keywords/erank|api/kopru|api/telegram/webhook|api/mockup|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };
