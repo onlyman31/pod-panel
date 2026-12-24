@@ -144,16 +144,16 @@ function cleanTitle(t: string) {
   return out.replace(/\s+/g, " ").trim().slice(0, 140);
 }
 
-/** Sıradaki SKU: ERC-0001, ERC-0002… (panelden gönderilen her ilan bir numara) */
+/** Sıradaki SKU: SKS-0001, SKS-0002… (SahinKayaStudio; eski ERC numaraları sayılmaz) (panelden gönderilen her ilan bir numara) */
 export async function nextSku(): Promise<string> {
   const supabase = await createClient();
   const { data } = await supabase.from("designs").select("etsy").not("etsy->sku", "is", null);
   let max = 0;
   for (const r of data ?? []) {
-    const m = /^ERC-(\d+)$/.exec(String((r.etsy as EtsyState | null)?.sku ?? ""));
+    const m = /^SKS-(\d+)$/.exec(String((r.etsy as EtsyState | null)?.sku ?? ""));
     if (m) max = Math.max(max, Number(m[1]));
   }
-  return `ERC-${String(max + 1).padStart(4, "0")}`;
+  return `SKS-${String(max + 1).padStart(4, "0")}`;
 }
 
 type Section = { shop_section_id: number; title: string; active_listing_count?: number };
