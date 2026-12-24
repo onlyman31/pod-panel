@@ -50,7 +50,10 @@ export function FinansView(p: Props) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [editGoals, setEditGoals] = useState(false);
   const [g, setG] = useState(p.goals);
-  const [sort, setSort] = useState<"net" | "revenue" | "qty" | "marj">("net");
+  type SortK = "title" | "qty" | "revenue" | "cost" | "fees" | "ads" | "refunds" | "net" | "marj" | "suggestion";
+  const [sort0, setSort0] = useState<{ k: SortK; dir: 1 | -1 }>({ k: "net", dir: -1 });
+  // aynı başlığa tekrar basınca yön değişir; ilk basışta sayılar büyükten küçüğe, yazılar A→Z
+  const setSort = (k: SortK) => setSort0((o) => (o.k === k ? { k, dir: o.dir === 1 ? -1 : 1 } : { k, dir: k === "title" || k === "suggestion" ? 1 : -1 }));
   const go = (q: Record<string, string>) => router.push(`/finans?${new URLSearchParams({ from: p.from, to: p.to, sekme: p.tab, ...q })}`);
 
   const today = ist();
@@ -79,7 +82,17 @@ export function FinansView(p: Props) {
   const pct = (x: number | null) => (x == null ? "—" : `%${x.toFixed(1).replace(".", ",")}`);
   const sales = s.revenue - s.refunds;
   const marj = marjOf(s.net, sales);
-  const rows = [...p.rows].sort((a, b) => (sort === "marj" ? (marjOf(b.net, b.revenue) ?? -1e9) - (marjOf(a.net, a.revenue) ?? -1e9) : b[sort] - a[sort]));
+  const sortVal = (r: (typeof p.rows)[number]): number | string => (sort0.k === "marj" ? (marjOf(r.net, r.revenue) ?? -1e9) : r[sort0.k]);
+  const rows = [...p.rows].sort((a, b) => {
+    const x = sortVal(a), y = sortVal(b);
+    const c = typeof x === "string" || typeof y === "string" ? String(x).localeCompare(String(y), "tr") : x - y;
+    return c * sort0.dir;
+  });
+  const th = (k: SortK, label: string, align: "left" | "right" = "right", title?: string) => (
+    <th title={title} className={"cursor-pointer select-none whitespace-nowrap py-2.5 hover:text-ink " + (align === "left" ? "px-4 text-left" : "px-2 text-right") + (sort0.k === k ? " text-ink" : "")} onClick={() => setSort(k)}>
+      {label} <span className="text-[9px]">{sort0.k === k ? (sort0.dir === -1 ? "▼" : "▲") : "↕"}</span>
+    </th>
+  );
 
   const card = "rounded-2xl border border-line bg-white p-4 shadow-[0_1px_3px_rgba(16,24,40,.05)]";
   return (
@@ -173,18 +186,27 @@ export function FinansView(p: Props) {
 
       {/* Özet */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
-        {[
-          ["Satışlar", f(s.revenue - s.refunds), `${s.orders} sipariş · iade ${f(s.refunds)} düşüldü`, ""],
-          ["Üretim maliyeti", f(-s.cost), "tedarikçi: baskı + kargo", ""],
-          ["Etsy kesintileri", f(-s.fees), "ilan, işlem, ödeme işleme", ""],
-          ["Pazarlama", f(-s.ads), "Etsy Ads + Offsite + Etsy Plus", ""],
-          ["Harici giderler", f(-s.external), "abonelik, fatura vb.", ""],
-          ["Net kâr", f(s.net), `kâr marjı ${pct(marj)}${s.orders ? ` · sipariş başı ${f(s.net / s.orders)}` : ""}`, s.net >= 0 ? "ok" : "warn"],
-        ].map(([l, v, d, t]) => (
-          <div key={l} className={card + (t === "ok" ? " border-[#bfe3cf] bg-[#f3fbf6]" : t === "warn" ? " border-[#f3c7b1] bg-warn-bg/40" : "")}>
-            <div className="text-[12px] font-semibold text-muted">{l}</div>
-            <div className={"mt-1.5 text-xl font-extrabold tabular-nums " + (t === "ok" ? "text-ok" : t === "warn" ? "text-warn" : "")}>{v}</div>
-            <div className="mt-0.5 text-[11.5px] text-muted">{d}</div>
+        {(
+          [
+            ["Satışlar", f(s.revenue - s.refunds), `${s.orders} sipariş · iade ${f(s.refunds)} düşüldü`, "💰", "#0f9d58"],
+            ["Üretim maliyeti", f(-s.cost), "tedarikçi: baskı + kargo", "🏭", "#e8710a"],
+            ["Etsy kesintileri", f(-s.fees), "ilan, işlem, ödeme işleme", "🧾", "#d9542b"],
+            ["Pazarlama", f(-s.ads), "Etsy Ads + Offsite + Etsy Plus", "📣", "#7c4ddb"],
+            ["Harici giderler", f(-s.external), "abonelik, fatura vb.", "💳", "#2f6fdb"],
+            ["Net kâr", f(s.net), `kâr marjı ${pct(marj)}${s.orders ? ` · sipariş başı ${f(s.net / s.orders)}` : ""}`, s.net >= 0 ? "📈" : "📉", s.net >= 0 ? "#0f7a4a" : "#c2410c"],
+          ] as const
+        ).map(([l, v, d, icon, color], i) => (
+          <div
+            key={l}
+            className={"relative overflow-hidden rounded-2xl border bg-white p-4 shadow-[0_1px_3px_rgba(16,24,40,.05)] " + (i === 5 ? (s.net >= 0 ? "border-[#bfe3cf] bg-[#f3fbf6]" : "border-[#f3c7b1] bg-[#fff6f1]") : "border-line")}
+          >
+            <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full opacity-[0.10]" style={{ background: color }} />
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base shadow-sm" style={{ background: `linear-gradient(135deg, ${color}26, ${color}14)` }}>{icon}</span>
+              <span className="text-[12px] font-semibold leading-tight text-muted">{l}</span>
+            </div>
+            <div className="mt-2.5 text-[22px] font-extrabold leading-none tabular-nums" style={{ color: i === 0 || i === 5 ? color : undefined }}>{v}</div>
+            <div className="mt-1.5 text-[11.5px] font-medium" style={{ color }}>{d}</div>
           </div>
         ))}
       </div>
@@ -201,16 +223,16 @@ export function FinansView(p: Props) {
           <table className="w-full text-[13px]">
             <thead className="bg-[#f8f9fb] text-[10.5px] uppercase tracking-wide text-muted">
               <tr>
-                <th className="px-4 py-2.5 text-left">İlan</th>
-                <th className="cursor-pointer px-2 py-2.5 text-right" onClick={() => setSort("qty")}>Satış {sort === "qty" ? "↓" : "↕"}</th>
-                <th className="cursor-pointer px-2 py-2.5 text-right" onClick={() => setSort("revenue")}>Gelir {sort === "revenue" ? "↓" : "↕"}</th>
-                <th className="px-2 py-2.5 text-right">Üretim maliyeti</th>
-                <th className="px-2 py-2.5 text-right">Etsy kesintisi</th>
-                <th className="px-2 py-2.5 text-right" title="Offsite Ads siparişten otomatik gelir. Etsy Ads ilan bazında Etsy'den gelmiyor: Veri yükleme → Reklam yükle ekran görüntüsünden eklenir.">Reklam ⓘ</th>
-                <th className="px-2 py-2.5 text-right">İade</th>
-                <th className="cursor-pointer px-2 py-2.5 text-right" onClick={() => setSort("net")}>Net kâr {sort === "net" ? "↓" : "↕"}</th>
-                <th className="cursor-pointer px-2 py-2.5 text-right" onClick={() => setSort("marj")}>Kâr % {sort === "marj" ? "↓" : "↕"}</th>
-                <th className="px-4 py-2.5 text-left">Öneri</th>
+                {th("title", "İlan", "left")}
+                {th("qty", "Satış")}
+                {th("revenue", "Gelir")}
+                {th("cost", "Üretim maliyeti")}
+                {th("fees", "Etsy kesintisi")}
+                {th("ads", "Reklam ⓘ", "right", "Offsite Ads siparişten otomatik gelir. Etsy Ads ilan bazında Etsy'den gelmiyor: Veri yükleme → Reklam yükle ekran görüntüsünden eklenir.")}
+                {th("refunds", "İade")}
+                {th("net", "Net kâr")}
+                {th("marj", "Kâr %")}
+                {th("suggestion", "Öneri", "left")}
               </tr>
             </thead>
             <tbody>
