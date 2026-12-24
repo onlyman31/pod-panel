@@ -50,7 +50,7 @@ export function FinansView(p: Props) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [editGoals, setEditGoals] = useState(false);
   const [g, setG] = useState(p.goals);
-  const [sort, setSort] = useState<"net" | "revenue" | "qty">("net");
+  const [sort, setSort] = useState<"net" | "revenue" | "qty" | "marj">("net");
   const go = (q: Record<string, string>) => router.push(`/finans?${new URLSearchParams({ from: p.from, to: p.to, sekme: p.tab, ...q })}`);
 
   const today = ist();
@@ -74,7 +74,12 @@ export function FinansView(p: Props) {
   const monthProfitPct = p.goals.monthly_profit ? Math.max(0, Math.min(100, (s.net / p.goals.monthly_profit) * 100)) : 0;
   const lowWallet = p.cash.podbul != null && p.cash.podbul < p.goals.low_wallet;
   const kasa = (p.cash.podbul ?? 0) + (p.cash.etsy ?? 0);
-  const rows = [...p.rows].sort((a, b) => b[sort] - a[sort]);
+  // kâr marjı: net kârın satışa oranı (satış = iadeler düşülmüş, Etsy'deki gibi)
+  const marjOf = (net: number, sales: number) => (sales > 0 ? (net / sales) * 100 : null);
+  const pct = (x: number | null) => (x == null ? "—" : `%${x.toFixed(1).replace(".", ",")}`);
+  const sales = s.revenue - s.refunds;
+  const marj = marjOf(s.net, sales);
+  const rows = [...p.rows].sort((a, b) => (sort === "marj" ? (marjOf(b.net, b.revenue) ?? -1e9) - (marjOf(a.net, a.revenue) ?? -1e9) : b[sort] - a[sort]));
 
   const card = "rounded-2xl border border-line bg-white p-4 shadow-[0_1px_3px_rgba(16,24,40,.05)]";
   return (
@@ -125,9 +130,9 @@ export function FinansView(p: Props) {
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-ok-bg">📈</span> Dönem kâr hedefi · {f(p.goals.monthly_profit)}
             <button type="button" onClick={() => setEditGoals(!editGoals)} className="ml-auto cursor-pointer text-accent">✏️ değiştir</button>
           </div>
-          <div className="mt-2 text-2xl font-extrabold">{f(s.net)} <span className="text-[15px] font-semibold text-muted">· %{Math.round(monthProfitPct)}</span></div>
+          <div className="mt-2 text-2xl font-extrabold">{f(s.net)} <span className={"text-[15px] font-bold " + (s.net >= 0 ? "text-ok" : "text-warn")}>· kâr marjı {pct(marj)}</span></div>
           <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[#eceef2]"><i className="block h-full rounded-full bg-gradient-to-r from-[#16a34a] to-[#0f7a4a]" style={{ width: `${monthProfitPct}%` }} /></div>
-          <div className="mt-1.5 text-xs text-muted">Seçili dönemin net kârı (harici giderler düşülmüş)</div>
+          <div className="mt-1.5 text-xs text-muted">Seçili dönemin net kârı (harici giderler düşülmüş) · hedefin %{Math.round(monthProfitPct)}&apos;i</div>
         </div>
       </div>
       {editGoals && (
@@ -174,7 +179,7 @@ export function FinansView(p: Props) {
           ["Etsy kesintileri", f(-s.fees), "ilan, işlem, ödeme işleme", ""],
           ["Pazarlama", f(-s.ads), "Etsy Ads + Offsite + Etsy Plus", ""],
           ["Harici giderler", f(-s.external), "abonelik, fatura vb.", ""],
-          ["Net kâr", f(s.net), s.orders ? `sipariş başı ${f(s.net / s.orders)}` : "—", s.net >= 0 ? "ok" : "warn"],
+          ["Net kâr", f(s.net), `kâr marjı ${pct(marj)}${s.orders ? ` · sipariş başı ${f(s.net / s.orders)}` : ""}`, s.net >= 0 ? "ok" : "warn"],
         ].map(([l, v, d, t]) => (
           <div key={l} className={card + (t === "ok" ? " border-[#bfe3cf] bg-[#f3fbf6]" : t === "warn" ? " border-[#f3c7b1] bg-warn-bg/40" : "")}>
             <div className="text-[12px] font-semibold text-muted">{l}</div>
@@ -204,12 +209,13 @@ export function FinansView(p: Props) {
                 <th className="px-2 py-2.5 text-right">Reklam</th>
                 <th className="px-2 py-2.5 text-right">İade</th>
                 <th className="cursor-pointer px-2 py-2.5 text-right" onClick={() => setSort("net")}>Net kâr {sort === "net" ? "↓" : "↕"}</th>
+                <th className="cursor-pointer px-2 py-2.5 text-right" onClick={() => setSort("marj")}>Kâr % {sort === "marj" ? "↓" : "↕"}</th>
                 <th className="px-4 py-2.5 text-left">Öneri</th>
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 && (
-                <tr><td colSpan={9} className="px-4 py-10 text-center text-muted">Bu dönemde satış yok ya da veri henüz çekilmedi.</td></tr>
+                <tr><td colSpan={10} className="px-4 py-10 text-center text-muted">Bu dönemde satış yok ya da veri henüz çekilmedi.</td></tr>
               )}
               {rows.map((r) => (
                 <tr key={r.listing_id} className="border-t border-line">
@@ -227,6 +233,7 @@ export function FinansView(p: Props) {
                   <td className="px-2 text-right tabular-nums text-muted">{r.ads ? f(-r.ads) : "—"}</td>
                   <td className="px-2 text-right tabular-nums text-muted">{r.refunds ? f(-r.refunds) : "—"}</td>
                   <td className={"px-2 text-right font-extrabold tabular-nums " + (r.net >= 0 ? "text-ok" : "text-warn")}>{f(r.net)}</td>
+                  <td className={"px-2 text-right font-bold tabular-nums " + (r.net >= 0 ? "text-ok" : "text-warn")}>{pct(marjOf(r.net, r.revenue))}</td>
                   <td className="px-4">{r.suggestion && <span className={"inline-block rounded-full px-2.5 py-1 text-[11px] font-bold " + (r.suggestion.startsWith("⚠") ? "bg-[#fff1ea] text-[#c2410c]" : r.suggestion.startsWith("↩") ? "bg-[#fdeef3] text-[#be185d]" : r.suggestion.startsWith("💡") ? "bg-[#edf3fe] text-[#1e4fb8]" : "bg-[#eef1f6] text-[#4b5563]")}>{r.suggestion}</span>}</td>
                 </tr>
               ))}
@@ -246,9 +253,9 @@ export function FinansView(p: Props) {
               type="button"
               onClick={() => {
                 const lines: (string | number)[][] = [
-                  ["Satış geliri", s.revenue], ["Üretim maliyeti", -s.cost], ["Etsy kesintileri", -s.fees], ["Reklam", -s.ads], ["İadeler", -s.refunds], ["Harici giderler", -s.external], ["Net kâr", s.net],
-                  [], ["İlan", "Satış", "Gelir", "Üretim", "Etsy kesintisi", "Reklam", "İade", "Net"],
-                  ...p.rows.map((r) => [r.title, r.qty, +r.revenue.toFixed(2), +(-r.cost).toFixed(2), +(-r.fees).toFixed(2), +(-r.ads).toFixed(2), +(-r.refunds).toFixed(2), +r.net.toFixed(2)]),
+                  ["Satış geliri", s.revenue], ["Üretim maliyeti", -s.cost], ["Etsy kesintileri", -s.fees], ["Reklam", -s.ads], ["İadeler", -s.refunds], ["Harici giderler", -s.external], ["Net kâr", s.net], ["Kâr marjı (%)", marj == null ? "" : +marj.toFixed(1)],
+                  [], ["İlan", "Satış", "Gelir", "Üretim", "Etsy kesintisi", "Reklam", "İade", "Net", "Kâr %"],
+                  ...p.rows.map((r) => [r.title, r.qty, +r.revenue.toFixed(2), +(-r.cost).toFixed(2), +(-r.fees).toFixed(2), +(-r.ads).toFixed(2), +(-r.refunds).toFixed(2), +r.net.toFixed(2), r.revenue > 0 ? +((r.net / r.revenue) * 100).toFixed(1) : ""]),
                   [], ["Harici giderler"], ...p.external.map((e) => [e.date, e.description, +e.usd.toFixed(2)]),
                 ];
                 const blob = new Blob([toCsv(["Kalem", "USD"], lines.map((l) => l.map((x) => (typeof x === "number" ? x : x))))], { type: "text/csv;charset=utf-8" });
@@ -271,6 +278,10 @@ export function FinansView(p: Props) {
           <div className={"flex justify-between pt-3 text-[16px] font-extrabold " + (s.net >= 0 ? "text-ok" : "text-warn")}>
             <span>Net kâr</span>
             <span className="tabular-nums">{f(s.net)}</span>
+          </div>
+          <div className={"flex justify-between pt-1.5 text-[14px] font-bold " + (s.net >= 0 ? "text-ok" : "text-warn")}>
+            <span>Kâr marjı (net kâr ÷ satışlar)</span>
+            <span className="tabular-nums">{pct(marj)}</span>
           </div>
           <p className="mt-3 text-xs text-muted">Tarihi üstteki takvimden seç (bu ay, geçen ay ya da iki tarih arası). İadeler, Etsy&apos;nin geri verdiği ve vermediği kesintilerle birlikte gerçek tutarlarla düşülür.</p>
         </div>
