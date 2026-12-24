@@ -61,10 +61,15 @@ export default async function OrdersPage({ searchParams }: PageProps<"/siparisle
 
 async function OrdersBody({ yenile, durum, magaza }: { yenile: boolean; durum: string; magaza: string }) {
   const supabase = await createClient();
-  const [{ data: conn }, { data: rules }] = await Promise.all([
+  const [{ data: conn }, { data: rules }, { data: profile }] = await Promise.all([
     supabase.from("podbul_connections").select("owner_id").maybeSingle(),
     supabase.from("mapping_aliases").select("id, store, keywords, alias, note, design_file_id, design_name"),
+    supabase.from("profiles").select("company_name").maybeSingle(),
   ]);
+  // Bu hesap sadece kendi mağazasının siparişlerini görür (Podbul'a bağlı diğer mağazalar ayrı hesaplarda):
+  // Hesabın adı (sol üstteki "Hesap", ör. SahinKayaStudio) Podbul'daki mağaza adıyla eşleşir.
+  const key = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const mine = new Set([(profile?.company_name as string) ?? ""].map((x) => key(cleanStoreName(x))).filter((x) => x.length > 2));
 
   let errorText: string | null = null;
   let rows: OrderRow[] = [];
@@ -74,7 +79,7 @@ async function OrdersBody({ yenile, durum, magaza }: { yenile: boolean; durum: s
   if (conn) {
     try {
       const r = await getRecentOrders({ force: yenile });
-      rows = r.items.map(toRow);
+      rows = r.items.map(toRow).filter((o) => !mine.size || mine.has(key(o.store)));
       truncated = r.truncated;
       fetchedAt = r.fetchedAt;
     } catch (e) {
