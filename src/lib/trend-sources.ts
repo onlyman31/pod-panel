@@ -183,12 +183,20 @@ export function parseFeed(xml: string, feed: Feed): ScanItem[] {
 const UA = "Mozilla/5.0 (compatible; PodPanelTrends/1.0; +https://pod-panel.vercel.app)";
 
 export async function fetchFeed(feed: Feed): Promise<ScanItem[]> {
-  const res = await fetch(feed.url, {
-    headers: { "User-Agent": UA, Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*" },
-    cache: "no-store",
-    redirect: "follow",
-    signal: AbortSignal.timeout(12000),
-  });
+  const get = (url: string) =>
+    fetch(url, {
+      headers: { "User-Agent": UA, Accept: "application/rss+xml, application/atom+xml, application/xml, text/xml, */*" },
+      cache: "no-store",
+      redirect: "follow",
+      signal: AbortSignal.timeout(12000),
+    });
+  let res = await get(feed.url);
+  // "Çok fazla istek" (429) ya da Reddit'in ara sıra verdiği 404/403: biraz bekleyip bir kez daha dene (Reddit'te old.reddit adresiyle)
+  if (res.status === 429 || (/reddit\.com/.test(feed.url) && (res.status === 404 || res.status === 403))) {
+    const wait = Math.min(8, Number(res.headers.get("retry-after")) || 4) * 1000;
+    await new Promise((r) => setTimeout(r, wait));
+    res = await get(/reddit\.com/.test(feed.url) ? feed.url.replace("://www.reddit.com", "://old.reddit.com") : feed.url);
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const xml = await res.text();
   const items = parseFeed(xml, feed);
