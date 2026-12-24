@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { KINDS, type VeriKind } from "./kinds";
-import { enableReminders, markDone } from "./actions";
+import { enableReminders, markDone, setAdListing } from "./actions";
 
-type Report = { okRows: number; dup?: number; unsure: string[]; unmatched: string[]; warnings: string[]; period: string; day?: string | null; totals?: { visits: number | null; orders: number | null; revenue: number | null; favorites: number | null; carts: number | null } | null };
+type Report = { okRows: number; dup?: number; ambiguous?: string[]; unsure: string[]; unmatched: string[]; warnings: string[]; period: string; day?: string | null; totals?: { visits: number | null; orders: number | null; revenue: number | null; favorites: number | null; carts: number | null } | null };
 type Upload = { kind: string; period: string; summary: { okRows?: number; unsure?: number; unmatched?: number; images?: number }; created_at: string };
 
 const RANGES: Record<VeriKind, { id: string; label: string }[]> = {
@@ -25,7 +25,9 @@ const shift = (d: string, n: number) => new Date(new Date(d + "T12:00:00Z").getT
 const trDay = (d: string) => new Date(d + "T12:00:00Z").toLocaleDateString("tr-TR", { day: "numeric", month: "short", weekday: "short" });
 const START = "2026-12-24"; // günlük yüklemelerin başladığı gün
 
-export function VeriView({ kind, uploads, days, done }: { kind: VeriKind; uploads: Upload[]; days: string[]; done: string[] }) {
+export type Ambig = { id: number; title: string; spend: number; orders: number; period: string; candidates: { id: number; title: string; image: string | null; state: string }[] };
+
+export function VeriView({ kind, uploads, days, done, ambig = [] }: { kind: VeriKind; uploads: Upload[]; days: string[]; done: string[]; ambig?: Ambig[] }) {
   const k = KINDS.find((x) => x.id === kind)!;
   const router = useRouter();
   const [range, setRange] = useState(RANGES[kind][0].id);
@@ -192,6 +194,11 @@ export function VeriView({ kind, uploads, days, done }: { kind: VeriKind; upload
                   <b>{res.report.unsure.length} satır kaydedilmedi</b> (iki okumada farklı çıktı, görüntüyü daha net/yakın alıp yeniden yapıştır): {res.report.unsure.slice(0, 6).join(" · ")}
                 </div>
               )}
+              {(res.report.ambiguous?.length ?? 0) > 0 && (
+                <div className="rounded-lg bg-[#fff6dc] px-3 py-2 text-[#92650a]">
+                  <b>{res.report.ambiguous!.length} satırın başlığı birden fazla ilana uyuyor</b>, panel tahmin etmedi. Aşağıdaki &quot;Hangisi?&quot; kutusundan doğru ilanı seç.
+                </div>
+              )}
               {res.report.unmatched.length > 0 && (
                 <div className="rounded-lg bg-[#eef1f6] px-3 py-2 text-[#4b5563]">
                   <b>{res.report.unmatched.length} başlık panelde bir ilanla eşleşmedi</b> (başlık görüntüde çok kısa kesilmiş olabilir): {res.report.unmatched.slice(0, 6).join(" · ")}
@@ -200,6 +207,7 @@ export function VeriView({ kind, uploads, days, done }: { kind: VeriKind; upload
             </div>
           )}
         </section>
+        {kind === "reklam" && ambig.length > 0 && <AmbigBox rows={ambig} />}
 
         <aside className="flex flex-col gap-4">
           {kind === "istatistik" && (
@@ -250,5 +258,64 @@ export function VeriView({ kind, uploads, days, done }: { kind: VeriKind; upload
         </aside>
       </div>
     </div>
+  );
+}
+
+/** Reklam satırı hangi ilana ait? Görünen başlık birden fazla ilanın başıyla aynıysa panel tahmin etmez, sen seçersin. */
+function AmbigBox({ rows }: { rows: Ambig[] }) {
+  const router = useRouter();
+  const [busy, start] = useTransition();
+  const [done, setDone] = useState<Record<number, number>>({});
+  const multi = rows.filter((r) => r.candidates.length > 1 && !done[r.id]);
+  const none = rows.filter((r) => r.candidates.length === 0);
+  if (!multi.length && !none.length) return null;
+  const pick = (adId: number, lid: number) =>
+    start(async () => {
+      const r = await setAdListing(adId, lid);
+      if (r.ok) {
+        setDone((d) => ({ ...d, [adId]: lid }));
+        router.refresh();
+      }
+    });
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-[#f1dc9c] bg-[#fffbeb] p-5">
+      {multi.length > 0 && (
+        <>
+          <div className="text-[15px] font-bold">🤔 Hangisi? · {multi.length} reklam satırı birden fazla ilana uyuyor</div>
+          <p className="text-[12.5px] text-[#7a5a0a]">Etsy reklam tablosunda başlık kesik görünüyor ve görünen kısım bu ilanların başıyla harfi harfine aynı. Panel tahmin etmedi; doğru ilanı sen seç (Etsy Ads&apos;te küçük resme bakarak).</p>
+          {multi.map((r) => (
+            <div key={r.id} className="rounded-xl border border-[#f1dc9c] bg-white p-3">
+              <div className="mb-2 text-[13px]">
+                <b>{r.title}</b> <span className="text-muted">· harcama ${r.spend.toFixed(2)} · {r.orders} sipariş</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {r.candidates.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => pick(r.id, c.id)}
+                    title={c.title}
+                    className="flex w-[260px] cursor-pointer items-center gap-2 rounded-lg border border-line-strong bg-white p-2 text-left text-[12px] hover:border-accent disabled:opacity-60"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {c.image ? <img src={c.image} alt="" className="h-12 w-12 shrink-0 rounded-md object-cover" /> : <span className="h-12 w-12 shrink-0 rounded-md bg-[#eef0f4]" />}
+                    <span className="min-w-0">
+                      <span className="line-clamp-2 font-semibold">{c.title}</span>
+                      <span className="text-[11px] text-muted">#{c.id} · {c.state === "active" ? "aktif" : c.state}</span>
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </>
+      )}
+      {none.length > 0 && (
+        <div className="rounded-lg bg-white px-3 py-2 text-[12.5px] text-[#4b5563]">
+          <b>{none.length} reklam satırı hiçbir ilanla eşleşmedi</b> (ilan silinmiş ya da başlığı değişmiş olabilir): {none.slice(0, 8).map((r) => r.title.slice(0, 50)).join(" · ")}
+        </div>
+      )}
+    </section>
   );
 }

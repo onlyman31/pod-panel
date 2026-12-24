@@ -30,3 +30,12 @@ export async function enableReminders(): Promise<{ ok: boolean; message: string 
   const { data: n } = await supabase.rpc("hatirlat_test");
   return { ok: true, message: n ? `Açıldı. Şu an bekleyen ${n} hatırlatma Telegram'a gönderildi.` : "Açıldı. Şu an bekleyen bir iş yok; her sabah 10:00 ve akşam 20:00 bakılacak." };
 }
+
+/** Reklam satırını senin seçtiğin ilana bağlar (başlığı birden fazla ilana uyan satırlar için) */
+export async function setAdListing(adId: number, listingId: number) {
+  const supabase = await createClient();
+  const { error } = await supabase.from("ad_listings").update({ listing_id: listingId }).eq("id", adId).is("listing_id", null);
+  revalidatePath("/veri");
+  revalidatePath("/finans");
+  return { ok: !error };
+}
