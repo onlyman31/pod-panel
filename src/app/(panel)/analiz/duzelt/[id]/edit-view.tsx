@@ -69,6 +69,9 @@ export function EditView({ initial }: { initial: EditData }) {
   const ordered = order.map((id) => byId.get(id)).filter(Boolean) as EditImage[];
   const coverChanged = orderChanged && order[0] !== images[0]?.id;
   const unknown = tags.filter((t) => !d.bank[norm(t)] && !pending.includes(norm(t)));
+  // sıraya alınmış ama henüz eRank'te aranmamış etiketler (köprü o an çalışmadıysa "sırada" kalır)
+  const waitingTags = tags.filter((t) => !d.bank[norm(t)] && pending.includes(norm(t)));
+  const noData = unknown.length + waitingTags.length;
 
   const done = (text: string, ok = true) => {
     setMsg({ ok, text });
@@ -111,14 +114,20 @@ export function EditView({ initial }: { initial: EditData }) {
     start(async () => {
       const s2 = await getSuggestion();
       if (!s2) return;
-      const strong = (t: string) => (d.bank[norm(t)]?.searches ?? 0) >= 20;
-      const keep = tags.filter(strong);
+      // Sadece eRank'te bakılmış ve < 20/ay çıkan etiketler zayıftır; verisi olmayan (sırada/bakılmadı) etiketlere dokunulmaz
+      const keepTag = (t: string) => {
+        const b = d.bank[norm(t)];
+        return !b || (b.searches ?? 0) >= 20;
+      };
+      const keep = tags.filter(keepTag);
+      const untouched = tags.filter((t) => !d.bank[norm(t)]).length;
       const add = s2.tags.map((x) => x.k).filter((k) => !keep.some((t) => norm(t) === norm(k)));
       const next = [...keep, ...add].slice(0, 13);
       const added = next.filter((t) => !tags.some((x) => norm(x) === norm(t)));
       setTags(next);
       setFresh(added.map(norm));
-      setMsg({ ok: true, text: added.length ? `${added.length} zayıf etiket eRank'te aranan etiketlerle değişti (mor olanlar). Beğenirsen sağdan onayla.` : "Etiketlerin zaten güçlü; değiştirilecek etiket yok." });
+      const note = untouched ? ` eRank verisi henüz gelmemiş ${untouched} etikete dokunulmadı; "eRank'te şimdi ara" ile arat, sonra tekrar bas.` : "";
+      setMsg({ ok: true, text: (added.length ? `${added.length} zayıf etiket eRank'te aranan etiketlerle değişti (mor olanlar). Beğenirsen sağdan onayla.` : "Değiştirilecek zayıf etiket yok.") + note });
     });
 
   const coverApi = async <T,>(b: Record<string, unknown>) => {
@@ -500,15 +509,17 @@ export function EditView({ initial }: { initial: EditData }) {
               <button type="button" disabled={busy} onClick={applySuggestedTags} className="h-9 cursor-pointer rounded-xl bg-gradient-to-r from-[#7c5cf0] to-[#4f7cf7] px-3.5 text-sm font-semibold text-white shadow-sm hover:brightness-105 disabled:opacity-60">
                 {sugStep && !showSugTitle ? `⏳ ${sugStep}` : "✨ Önerilen etiketleri kullan"}
               </button>
-              {unknown.length > 0 && (
+              {noData > 0 && (
                 <button
                   type="button"
                   disabled={busy}
                   onClick={() =>
                     start(async () => {
-                      const r = await askErank(unknown);
-                      if (!r.ok) return setMsg({ ok: false, text: r.error });
-                      setPending([...pending, ...unknown.map(norm)]);
+                      if (unknown.length) {
+                        const r = await askErank(unknown);
+                        if (!r.ok) return setMsg({ ok: false, text: r.error });
+                        setPending([...pending, ...unknown.map(norm)]);
+                      }
                       setErank("eRank'te aranıyor…");
                       const res = await runErankNow((st) => setErank(st.running ? `${st.msg} (${st.done}/${st.total})` : st.msg));
                       setErank(null);
@@ -520,7 +531,7 @@ export function EditView({ initial }: { initial: EditData }) {
                   }
                   className="h-9 cursor-pointer rounded-xl border border-line-strong bg-white px-3.5 text-sm font-semibold hover:border-accent hover:text-accent"
                 >
-                  {erank ?? <>🔎 Bakılmamış {unknown.length} kelimeyi eRank&apos;te şimdi ara</>}
+                  {erank ?? <>🔎 {noData} kelimeyi eRank&apos;te şimdi ara</>}
                 </button>
               )}
               </div>
