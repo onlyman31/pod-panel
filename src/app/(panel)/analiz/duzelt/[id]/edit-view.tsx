@@ -509,6 +509,9 @@ export function EditView({ initial }: { initial: EditData }) {
                   <span className="text-xs font-semibold text-muted">{sug.title.length}/140 · puan {scoreListing({ title: sug.title, tags }).score}</span>
                 </div>
                 <p className="text-[15px] font-medium leading-relaxed">{sug.title}</p>
+                {sug.notes.filter((n) => n.startsWith("UYARI")).map((n) => (
+                  <p key={n} className="mt-2 rounded-lg bg-warn-bg px-3 py-2 text-[12.5px] font-semibold text-warn">⚠ {n.replace(/^UYARI:\s*/, "")}</p>
+                ))}
                 <div className="mt-2.5 flex gap-2">
                   <button type="button" onClick={() => { setTitle(sug.title); setShowSugTitle(false); setMsg({ ok: true, text: "Önerilen başlık yazıldı. Beğenirsen sağdan onayla; Etsy'de ancak o zaman değişir." }); }} className="h-9 cursor-pointer rounded-xl bg-[#6d4ad8] px-3.5 text-sm font-semibold text-white hover:brightness-110">
                     ✓ Kabul et

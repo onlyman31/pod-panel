@@ -191,13 +191,28 @@ export async function writeSeo(opts: {
   const fmt = (r: BankRow) => `${r.keyword} | searches ${r.avg_searches} | competition ${r.competition ?? "?"}`;
   const tagPool = [...specific, ...broad];
 
-  const r = await askJson<{ title: string; tags: string[]; intro: string }>({
+  // KURAL (Ercan): başlık, bu tasarım için en çok aranan kelimeleri kesinlikle içermeli (ör. mothman, cryptid) — düşürülemez, eş anlamlıyla değiştirilemez
+  const PRODUCT_WORDS = new Set(["comfort", "colors", "shirt", "shirts", "tee", "tees", "tshirt", "t-shirt", "oversized", "garment", "dyed", "graphic", "gift", "gifts"]);
+  const tokScore = new Map<string, number>();
+  for (const x of scored) {
+    if (x.rel <= 0) continue;
+    for (const w of x.r.keyword.split(" ")) {
+      const t = w.replace(/[^a-z0-9]/g, "");
+      if (t.length < 3 || GENERIC.has(t) || LOOSE.has(t) || PRODUCT_WORDS.has(t)) continue;
+      tokScore.set(t, Math.max(tokScore.get(t) ?? 0, x.r.avg_searches));
+    }
+  }
+  const mustWords = [...tokScore.entries()].filter(([, n]) => n >= 100).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([t]) => t);
+  const hasWord = (title: string, w: string) => new RegExp(`\\b${w}s?\\b`, "i").test(title);
+  const mustLine = mustWords.length ? `\nTITLE MUST CONTAIN these exact words (the most-searched words for this design on eRank; never drop them, never replace them with synonyms): ${JSON.stringify(mustWords)}.` : "";
+
+  const ask = (extra: string) => askJson<{ title: string; tags: string[]; intro: string }>({
     system: `You write Etsy SEO for a US shop selling Comfort Colors t-shirts. Use ONLY the verified eRank keywords given for tags; never invent tag keywords.
 TAGS: up to 20 tags in priority order (best first), copied EXACTLY (character-for-character) from the candidate lists. Fill most tags from SPECIFIC_CANDIDATES (they match what is on this design). From BROAD_CANDIDATES use AT MOST 2, and only product tags like "comfort colors shirt" — never unrelated hobbies, zodiac, holidays, movies, celebrities or other products (hoodie, sweatshirt). Order: product-specific first, then design style/theme, then gift/recipient tags. Prefer high searches with LOW competition. Avoid near-duplicates (e.g. "valentine shirt", "valentines shirt", "valentines day shirt", "valentines day tee" count as the same tag; pick only the best one) — vary the meaning across tags. Every tag must be TRUE for this exact design and its buyer (adults buying a Comfort Colors tee): never pick a tag naming an audience, age group, occupation, place, pet breed, relationship or quoted phrase that the design does not show or clearly target (e.g. classroom, preschool, kids, toddler, teacher, nurse, girlfriend, boyfriend, dog mom, a breed, "i love my ...") unless the brief clearly targets it. Never pick png/svg/sticker/mug/digital-download tags. Return 13 or more tags whenever the candidates allow it; only skip a candidate if it is false for this design.
 ${personal !== "none" ? `THIS IS A PERSONALIZED LISTING (buyer sends their own ${personal === "photo" ? "photo" : "name/text"}). The TITLE MUST start with "Custom ${personal === "photo" ? "Photo" : "Name"}" or "Personalized ${personal === "photo" ? "Photo" : "Name"}", and at least 4 TAGS must be personalization tags (custom/personalized ${personal === "photo" ? "photo/picture" : "name/text"} …). Do not describe the sample people/names as if they were the product.
 ` : ""}TITLE: EXACTLY 13 or 14 words (count them), max 140 characters. Start with the most specific phrase that describes THIS design (from TITLE_KEYWORDS, or the design's own theme words: ${JSON.stringify(opts.words)}), then add relevant searched phrases. Include "Comfort Colors" within the first 6 words. The title must NOT start with any of these openings already used by other listings: ${JSON.stringify(opts.usedLeads)}. Natural and readable, no keyword spam. NO WORD MAY APPEAR TWICE in the title (except small words like and/for/the) — e.g. do not use "shirt" twice; use "Tee" once and "Shirt" once at most. Phrases separated by commas only.
 INTRO: 2-3 friendly English sentences for the top of the description, describing the design and who it is a gift for. No price, no shipping promises.
-Never use brand, team, celebrity, character, movie, song names or trademarks, the phrases "Most Likely To" or "Road Trip".`,
+Never use brand, team, celebrity, character, movie, song names or trademarks, the phrases "Most Likely To" or "Road Trip".${mustLine}${extra}`,
     user: JSON.stringify({
       product: opts.productLabel,
       design_brief: opts.concept,
@@ -215,6 +230,18 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     },
     timeoutMs: 90000,
   });
+  let r = await ask("");
+  let miss = mustWords.filter((w) => !hasWord(r.title ?? "", w));
+  if (miss.length) {
+    // bir kez daha: eksik kelimeyi açıkça iste
+    const r2 = await ask(`\nYOUR PREVIOUS TITLE "${r.title}" WAS REJECTED because it is missing: ${JSON.stringify(miss)}. Write a new title that contains every required word.`);
+    const miss2 = mustWords.filter((w) => !hasWord(r2.title ?? "", w));
+    if (miss2.length < miss.length) {
+      r = { ...r, title: r2.title };
+      miss = miss2;
+    }
+  }
+  if (miss.length) notes.push(`UYARI: önerilen başlıkta en çok aranan kelime eksik: ${miss.join(", ")} — bu başlığı kabul etme`);
 
   // Sıkı doğrulama: etiketteki her özel kelime tasarımda olmalı (shirt, gift, vintage gibi genel kelimeler hariç)
   const subject = new Set(
