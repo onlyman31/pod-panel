@@ -103,7 +103,7 @@ export function Editor({ d }: { d: Data }) {
   useEffect(() => {
     const im = imgRef.current;
     if (im?.complete && im.naturalWidth && !nat) setNat({ w: im.naturalWidth, h: im.naturalHeight });
-  });
+  }, [nat, designUrl]);
   const drag = useRef<{ x: number; y: number; cx: number; top: number } | null>(null);
   const onDown = (e: React.PointerEvent) => {
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
