@@ -34,8 +34,11 @@ export async function enableReminders(): Promise<{ ok: boolean; message: string 
 /** Reklam satırını senin seçtiğin ilana bağlar (başlığı birden fazla ilana uyan satırlar için) */
 export async function setAdListing(adId: number, listingId: number) {
   const supabase = await createClient();
+  if (!Number.isFinite(listingId) || listingId <= 0) return { ok: false, error: "İlan numarası geçersiz." };
+  const { data: l } = await supabase.from("shop_listings").select("listing_id").eq("listing_id", listingId).maybeSingle();
+  if (!l) return { ok: false, error: "Bu numarada bir ilan panelde yok. Numarayı kontrol et." };
   const { error } = await supabase.from("ad_listings").update({ listing_id: listingId }).eq("id", adId).is("listing_id", null);
   revalidatePath("/veri");
   revalidatePath("/finans");
-  return { ok: !error };
+  return { ok: !error, error: error ? "Kaydedilemedi." : undefined };
 }

@@ -267,9 +267,11 @@ function AmbigBox({ rows }: { rows: Ambig[] }) {
   const [busy, start] = useTransition();
   const [done, setDone] = useState<Record<number, number>>({});
   const [copied, setCopied] = useState<number | null>(null);
+  const [num, setNum] = useState<Record<number, string>>({});
+  const [err, setErr] = useState<Record<number, string>>({});
   const multi = rows.filter((r) => r.candidates.length > 1 && !done[r.id]);
   const none = rows.filter((r) => r.candidates.length === 0);
-  if (!multi.length && !none.length) return null;
+  if (!multi.length && !none.filter((r) => !done[r.id]).length) return null;
   const pick = (adId: number, lid: number) =>
     start(async () => {
       const r = await setAdListing(adId, lid);
@@ -326,8 +328,40 @@ function AmbigBox({ rows }: { rows: Ambig[] }) {
         </>
       )}
       {none.length > 0 && (
-        <div className="rounded-lg bg-white px-3 py-2 text-[12.5px] text-[#4b5563]">
-          <b>{none.length} reklam satırı hiçbir ilanla eşleşmedi</b> (ilan silinmiş ya da başlığı değişmiş olabilir): {none.slice(0, 8).map((r) => r.title.slice(0, 50)).join(" · ")}
+        <div className="flex flex-col gap-2 rounded-lg bg-white px-3 py-2.5 text-[12.5px] text-[#4b5563]">
+          <div>
+            <b>{none.filter((r) => !done[r.id]).length} reklam satırı hiçbir ilanla eşleşmedi</b> (ilan silinmiş, başlığı değişmiş ya da görüntüde bir harf yanlış okunmuş olabilir). İlan Etsy&apos;de duruyorsa numarasını yaz, bağla.
+          </div>
+          {none.filter((r) => !done[r.id]).map((r) => (
+            <div key={r.id} className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
+              <span className="min-w-0 flex-1 truncate" title={r.title}>{r.title} <span className="text-muted">· ${r.spend.toFixed(2)}</span></span>
+              <input
+                inputMode="numeric"
+                placeholder="İlan numarası"
+                value={num[r.id] ?? ""}
+                onChange={(e) => setNum((n) => ({ ...n, [r.id]: e.target.value.replace(/\D/g, "") }))}
+                className="h-9 w-40 rounded-lg border border-line-strong px-2 font-mono text-[12px] outline-none focus:border-accent"
+              />
+              <button
+                type="button"
+                disabled={busy || !num[r.id]}
+                onClick={() =>
+                  start(async () => {
+                    const x = await setAdListing(r.id, Number(num[r.id]));
+                    if (x.ok) {
+                      setDone((d) => ({ ...d, [r.id]: Number(num[r.id]) }));
+                      setErr((e) => ({ ...e, [r.id]: "" }));
+                      router.refresh();
+                    } else setErr((e) => ({ ...e, [r.id]: x.error ?? "Bağlanamadı." }));
+                  })
+                }
+                className="h-9 cursor-pointer rounded-lg bg-accent px-3 text-[12px] font-semibold text-white disabled:opacity-50"
+              >
+                Bağla
+              </button>
+              {err[r.id] && <span className="w-full text-[11.5px] font-semibold text-warn">{err[r.id]}</span>}
+            </div>
+          ))}
         </div>
       )}
     </section>
