@@ -324,16 +324,19 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   const coverWords = [...tokScore.entries()].filter(([, n]) => n >= 100).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([t]) => t);
   const hasTok = (k: string, w: string) => new RegExp(`\\b${w}s?\\b`).test(k);
   for (const w of coverWords) {
-    if (tags.some((t) => hasTok(t.k, w))) continue;
+    // yeterince aranan (≥100/ay) bir etiket bu kelimeyi taşıyorsa tamam; sadece zayıf bir etiket taşıyorsa (ör. "bigfoot fishing" 60/ay) güçlüsü aranır
+    if (tags.some((t) => hasTok(t.k, w) && t.searches >= 100)) continue;
     const cand = scored
       .filter((x) => hasTok(x.r.keyword, w) && trueForDesign(x.r.keyword) && tagOk(x.r) && !NOT_THIS_PRODUCT.test(x.r.keyword) && fits(x.r.keyword) && !keys.has(dupKey(x.r.keyword)))
       .sort((a, b) => value(b.r) - value(a.r))[0]?.r;
     if (!cand) continue;
     const soleCover = (t: SeoTag) => coverWords.some((cw) => cw !== w && hasTok(t.k, cw) && tags.filter((o) => hasTok(o.k, cw)).length === 1);
+    if (cand.avg_searches < 100 && tags.some((t) => hasTok(t.k, w))) continue; // daha güçlüsü yoksa mevcut zayıf etiket kalır
     const victims = tags
       .map((t, i) => ({ t, i }))
       .filter(({ t }) => !PRODUCT_TAG.test(t.k) && !soleCover(t))
-      .sort((a, b) => a.t.searches - b.t.searches);
+      // önce bu kelimeyi zayıf taşıyan etiket, sonra en az aranan
+      .sort((a, b) => Number(hasTok(b.t.k, w)) - Number(hasTok(a.t.k, w)) || a.t.searches - b.t.searches);
     const v = tags.length >= MAX_TAGS ? victims[0] : null;
     const row = { k: cand.keyword, searches: cand.avg_searches, competition: cand.competition, peak: cand.peak };
     if (v) {
