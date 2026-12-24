@@ -6,7 +6,8 @@ import { createClient } from "@/lib/supabase/server";
 type R<T = null> = { ok: true; data: T } | { ok: false; error: string };
 const fail = (e: unknown): { ok: false; error: string } => ({ ok: false, error: e instanceof Error ? e.message : "Bilinmeyen hata" });
 const money = (m: { amount?: number; divisor?: number } | null | undefined) => (m && m.divisor ? Number(m.amount ?? 0) / m.divisor : 0);
-const START = Date.parse("2026-07-01T00:00:00Z") / 1000; // mağazanın başlangıcından önce
+const START = Date.parse("2025-01-01T00:00:00Z") / 1000; // mağazanın açılışından önce (ilan ücretleri, Etsy Plus satıştan önce başlar)
+const OLD_START = Date.parse("2026-07-01T00:00:00Z") / 1000; // ilk sürüm buradan başlatıyordu
 
 /** Etsy (satış kalemleri + ödeme hesabı kayıtları), Podbul maliyetleri ve günün kurunu çeker. Sadece okur. */
 export async function syncFinance(): Promise<R<{ tx: number; ledger: number; costs: number; rate: number | null }>> {
@@ -42,12 +43,18 @@ export async function syncFinance(): Promise<R<{ tx: number; ledger: number; cos
 
     // 2) ödeme hesabı kayıtları: 30 günlük pencerelerle
     const { data: lastL } = await supabase.from("etsy_ledger").select("created_at").order("created_at", { ascending: false }).limit(1).maybeSingle();
-    let from = lastL?.created_at ? Math.floor(new Date(lastL.created_at as string).getTime() / 1000) - 3 * 86400 : START;
     const now = Math.floor(Date.now() / 1000);
+    // ilk sürüm 1 Temmuz'dan önceki kayıtları (ilk ilan ücretleri, Etsy Plus) çekmemişti: bir kereye mahsus geriye doldur
+    const { data: firstL } = await supabase.from("etsy_ledger").select("created_at").order("created_at", { ascending: true }).limit(1).maybeSingle();
+    const firstTs = firstL?.created_at ? Math.floor(new Date(firstL.created_at as string).getTime() / 1000) : null;
+    const windows: [number, number][] = [];
+    if (firstTs != null && firstTs >= OLD_START && firstTs < OLD_START + 5 * 86400) windows.push([START, OLD_START + 86400]);
+    const fromNew = lastL?.created_at ? Math.floor(new Date(lastL.created_at as string).getTime() / 1000) - 3 * 86400 : START;
+    windows.push([fromNew, now]);
     type RawL = { entry_id: number; amount: number; currency?: string; description?: string; balance?: number; create_date?: number; created_timestamp?: number; ledger_type?: string; reference_type?: string; reference_id?: string | number };
     let lN = 0;
-    while (from < now) {
-      const to = Math.min(now, from + 30 * 86400);
+    for (const [wFrom, wTo] of windows) for (let from = wFrom; from < wTo; ) {
+      const to = Math.min(wTo, from + 30 * 86400);
       for (let off = 0; off < 10000; off += 100) {
         const { results } = await etsyFetch<{ results: RawL[] }>(`/shops/${c.shop_id}/payment-account/ledger-entries?min_created=${from}&max_created=${to}&limit=100&offset=${off}`);
         if (!results?.length) break;
