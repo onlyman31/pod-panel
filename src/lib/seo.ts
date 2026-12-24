@@ -319,6 +319,31 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     }
   }
 
+  // KAPSAMA: tasarımın en çok aranan ana kelimelerinin (ör. bigfoot, fishing, cryptid) her biri en az bir etikette geçmeli.
+  // Eksik olan için o kelimeyi içeren en değerli doğrulanmış etiket, en az değerli (ve başka ana kelimeyi tek başına taşımayan) etiketin yerine girer.
+  const coverWords = [...tokScore.entries()].filter(([, n]) => n >= 100).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([t]) => t);
+  const hasTok = (k: string, w: string) => new RegExp(`\\b${w}s?\\b`).test(k);
+  for (const w of coverWords) {
+    if (tags.some((t) => hasTok(t.k, w))) continue;
+    const cand = scored
+      .filter((x) => hasTok(x.r.keyword, w) && trueForDesign(x.r.keyword) && tagOk(x.r) && !NOT_THIS_PRODUCT.test(x.r.keyword) && fits(x.r.keyword) && !keys.has(dupKey(x.r.keyword)))
+      .sort((a, b) => value(b.r) - value(a.r))[0]?.r;
+    if (!cand) continue;
+    const soleCover = (t: SeoTag) => coverWords.some((cw) => cw !== w && hasTok(t.k, cw) && tags.filter((o) => hasTok(o.k, cw)).length === 1);
+    const victims = tags
+      .map((t, i) => ({ t, i }))
+      .filter(({ t }) => !PRODUCT_TAG.test(t.k) && !soleCover(t))
+      .sort((a, b) => a.t.searches - b.t.searches);
+    const v = tags.length >= MAX_TAGS ? victims[0] : null;
+    const row = { k: cand.keyword, searches: cand.avg_searches, competition: cand.competition, peak: cand.peak };
+    if (v) {
+      keys.delete(dupKey(v.t.k));
+      tags[v.i] = row;
+    } else if (tags.length < MAX_TAGS) tags.push(row);
+    else continue;
+    keys.add(dupKey(cand.keyword));
+  }
+
   let title = cleanText(r.title ?? "")
     .replace(/\b(graphic )?(sweatshirt|hoodie|crewneck)s?\b/gi, "Tee")
     .slice(0, 140);

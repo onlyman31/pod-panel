@@ -68,9 +68,11 @@ export function EditView({ initial }: { initial: EditData }) {
   const byId = new Map(images.map((i) => [i.id, i]));
   const ordered = order.map((id) => byId.get(id)).filter(Boolean) as EditImage[];
   const coverChanged = orderChanged && order[0] !== images[0]?.id;
-  const unknown = tags.filter((t) => !d.bank[norm(t)] && !pending.includes(norm(t)));
+  // eRank rakamı bankadan ya da az önce gelen öneriden biliniyorsa etiket "bakılmış" sayılır
+  const hasData = (t: string) => !!d.bank[norm(t)] || !!sug?.tags.some((x) => norm(x.k) === norm(t));
+  const unknown = tags.filter((t) => !hasData(t) && !pending.includes(norm(t)));
   // sıraya alınmış ama henüz eRank'te aranmamış etiketler (köprü o an çalışmadıysa "sırada" kalır)
-  const waitingTags = tags.filter((t) => !d.bank[norm(t)] && pending.includes(norm(t)));
+  const waitingTags = tags.filter((t) => !hasData(t) && pending.includes(norm(t)));
   const noData = unknown.length + waitingTags.length;
   // eRank aramasının durumu (köprü eklentisinden): sıradaki etiket varken birkaç saniyede bir sorulur
   const [bridge, setBridge] = useState<{ ok: boolean; st: ErankState | null } | null>(null);
