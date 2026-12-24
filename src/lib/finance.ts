@@ -10,7 +10,7 @@ export type LedgerKind = "satis" | "reklam" | "iade" | "odeme" | "kesinti" | "ve
 export function ledgerKind(l: Pick<LedgerRow, "description" | "ledger_type" | "amount">): LedgerKind {
   const t = `${l.ledger_type} ${l.description}`.toLowerCase();
   // para giriş-çıkışı (banka yatışı, Etsy faturasını kartla ödeme, bankadan tahsilat): gelir/gider değil
-  if (/deposit|disburse|transfer to|withdraw|payout|billing_payment|recoup/.test(t)) return "odeme";
+  if (/deposit|disburse|transfer to|withdraw|payout|billing_payment|fee_payment|recoup/.test(t)) return "odeme";
   // Etsy Plus aboneliği: Etsy bunu "Marketing" altında gösteriyor
   if (/tier_\d_subscription|plus_subscription|plus subscription/.test(t)) return "reklam";
   // müşteriden toplanan satış vergisi: Etsy eyalete öder, bizim gelirimiz değil (gelirden düşülür, ayrı gösterilmez)
