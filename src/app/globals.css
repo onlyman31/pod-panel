@@ -42,3 +42,25 @@ html.dark .tema-koru {
 html.dark nav[aria-label="Ana menü"] img {
   filter: none;
 }
+
+/* Liste tabloları: hafif renkli başlık, zebra satır, üzerine gelince mavi ton + soldan şerit.
+   :where() ile özgüllük sıfır: satırın kendi rengi (seçili, uyarı vb.) her zaman öncelikli kalır. */
+:where(.ptable thead) {
+  background: linear-gradient(90deg, #eef3ff 0%, #f4f1ff 55%, #f2f8f6 100%);
+}
+:where(.ptable thead th) {
+  color: #4a5878;
+  border-bottom: 2px solid #dde5f6;
+}
+:where(.ptable tbody tr:nth-child(even)) {
+  background: #fafbfe;
+}
+:where(.ptable tbody tr) {
+  transition: background-color 0.12s ease;
+}
+:where(.ptable tbody tr:hover) {
+  background: #f1f6ff;
+}
+:where(.ptable tbody tr:hover > td:first-child) {
+  box-shadow: inset 3px 0 0 #2f6fdb;
+}

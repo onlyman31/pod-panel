@@ -403,8 +403,8 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                     </span>
                   </div>
                   <div className="overflow-x-auto">
-                    <table className="w-full border-separate border-spacing-0 text-sm">
-                      <thead className="bg-[#f8f9fb]">
+                    <table className="ptable w-full border-separate border-spacing-0 text-sm">
+                      <thead>
                         <tr>
                           <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-muted">İlan</th>
                           {sortTh("age", "Yaş (gün)")}
@@ -833,7 +833,7 @@ function PoolView({ pool, groups, showListings }: { pool: Map<string, TagStat>; 
   const maxAvg = good[0]?.avgViews || 1;
   const [showAll, setShowAll] = useState(false);
   const table = (items: TagStat[], kind: "good" | "bad") => (
-    <table className="w-full text-sm">
+    <table className="ptable w-full text-sm">
       <thead>
         <tr className="text-[11px] uppercase tracking-wide text-muted">
           <th className="px-4 py-2 text-left font-semibold">Kelime</th>
@@ -1009,7 +1009,7 @@ function AdsView({ ads, kws }: { ads: AdRow[]; kws: AdKw[] }) {
       <div className="grid gap-4 xl:grid-cols-2">
         <div className="overflow-hidden rounded-2xl border border-line bg-white">
           <div className="border-b border-line px-4 py-3 font-bold">📣 Reklamdaki ilanlar · harcamaya göre</div>
-          <table className="w-full text-[13px]">
+          <table className="ptable w-full text-[13px]">
             <thead>
               <tr className="text-[11px] uppercase tracking-wide text-muted">
                 <th className="px-4 py-2 text-left">İlan</th>

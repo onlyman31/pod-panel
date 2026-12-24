@@ -98,6 +98,10 @@ export function FinansView(p: Props) {
   );
 
   const card = "rounded-2xl border border-line bg-white p-4 shadow-[0_1px_3px_rgba(16,24,40,.05)]";
+  // renkli kart: üstte renk şeridi, renkten beyaza hafif geçiş, renkli kenarlık
+  const tcard = "relative overflow-hidden rounded-2xl border p-4 shadow-[0_1px_3px_rgba(16,24,40,.06)]";
+  const tint = (c: string) => ({ background: `linear-gradient(135deg, ${c}1f 0%, ${c}0a 45%, #ffffff 100%)`, borderColor: `${c}40`, boxShadow: `inset 0 3px 0 ${c}` });
+  const walletColor = critWallet ? "#c81e1e" : lowWallet ? "#e8710a" : "#0d9488";
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -132,7 +136,7 @@ export function FinansView(p: Props) {
 
       {/* Hedefler */}
       <div className="grid gap-3 md:grid-cols-2">
-        <div className={card}>
+        <div className={tcard} style={tint("#2f6fdb")}>
           <div className="flex items-center gap-2 text-[12.5px] font-semibold text-muted">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#edf3fe]">🎯</span> Günlük sipariş hedefi · {p.goals.daily_orders}
             <button type="button" onClick={() => setEditGoals(!editGoals)} className="ml-auto cursor-pointer text-accent">✏️ değiştir</button>
@@ -141,7 +145,7 @@ export function FinansView(p: Props) {
           <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-[#eceef2]"><i className="block h-full rounded-full bg-gradient-to-r from-[#2f6fdb] to-[#6d4ad8]" style={{ width: `${Math.min(100, (p.progress.todayOrders / p.goals.daily_orders) * 100)}%` }} /></div>
           <div className="mt-1.5 text-xs text-muted">Son 7 gün ortalaması: {p.progress.weekAvg.toFixed(1)} sipariş/gün</div>
         </div>
-        <div className={card}>
+        <div className={tcard} style={tint(s.net >= 0 ? "#0f7a4a" : "#c2410c")}>
           <div className="flex items-center gap-2 text-[12.5px] font-semibold text-muted">
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-ok-bg">📈</span> Dönem kâr hedefi · {f(p.goals.monthly_profit)}
             <button type="button" onClick={() => setEditGoals(!editGoals)} className="ml-auto cursor-pointer text-accent">✏️ değiştir</button>
@@ -165,11 +169,11 @@ export function FinansView(p: Props) {
 
       {/* Kasa */}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <div className={card}>
-          <div className="flex items-center gap-2 text-[12.5px] font-semibold text-muted"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#f1ecfd]">🏦</span> Mercury bakiyesi</div>
+        <div className={tcard} style={tint("#4f46e5")}>
+          <div className="flex items-center gap-2 text-[12.5px] font-semibold text-muted"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/80">🏦</span> Mercury bakiyesi</div>
           {p.cash.mercury ? (
             <>
-              <div className="mt-2 text-2xl font-extrabold">{f(p.cash.mercury.total)}</div>
+              <div className="mt-2 text-2xl font-extrabold text-[#4f46e5]">{f(p.cash.mercury.total)}</div>
               <div className="mt-1 truncate text-xs text-muted" title={p.cash.mercury.accounts.map((a) => `${a.name}: ${f(a.availableBalance)}`).join(" · ")}>
                 {p.cash.mercury.accounts.length} hesap · kullanılabilir bakiye
               </div>
@@ -186,14 +190,14 @@ export function FinansView(p: Props) {
             </>
           )}
         </div>
-        <div className={card + (critWallet ? " border-[#f5b5b5] bg-[#fff3f3]" : lowWallet ? " border-[#f3c7b1]" : "")}>
-          <div className="flex items-center gap-2 text-[12.5px] font-semibold text-muted"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#fff1ea]">👛</span> Podbul cüzdanı</div>
-          <div className={"mt-2 text-2xl font-extrabold " + (critWallet ? "text-[#c81e1e]" : lowWallet ? "text-warn" : "")}>{p.cash.podbul == null ? "—" : f(p.cash.podbul)}</div>
+        <div className={tcard} style={tint(walletColor)}>
+          <div className="flex items-center gap-2 text-[12.5px] font-semibold text-muted"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/80">👛</span> Podbul cüzdanı</div>
+          <div className="mt-2 text-2xl font-extrabold" style={{ color: walletColor }}>{p.cash.podbul == null ? "—" : f(p.cash.podbul)}</div>
           <div className={"mt-1 text-xs " + (critWallet ? "font-semibold text-[#c81e1e]" : "text-muted")}>{critWallet ? "⛔ $10'un altında: siparişler basılamayabilir, hemen yükle" : lowWallet ? `⚠ ${f(p.goals.low_wallet)} sınırının altında` : `uyarı sınırı ${f(p.goals.low_wallet)}`}</div>
         </div>
-        <div className={card}>
-          <div className="flex items-center gap-2 text-[12.5px] font-semibold text-muted"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#fff6dc]">⏳</span> Etsy hesabındaki bakiye</div>
-          <div className="mt-2 text-2xl font-extrabold">{p.cash.etsy == null ? "—" : f(p.cash.etsy)}</div>
+        <div className={tcard} style={tint("#f1641e")}>
+          <div className="flex items-center gap-2 text-[12.5px] font-semibold text-muted"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/80">⏳</span> Etsy hesabındaki bakiye</div>
+          <div className="mt-2 text-2xl font-extrabold text-[#d4520f]">{p.cash.etsy == null ? "—" : f(p.cash.etsy)}</div>
           <div className="mt-1 text-xs text-muted">Etsy ödeme hesabının son kaydı</div>
         </div>
         <div className="rounded-2xl bg-gradient-to-br from-[#2f6fdb] to-[#6d4ad8] p-4 text-white shadow-sm">
@@ -214,17 +218,13 @@ export function FinansView(p: Props) {
             ["Harici giderler", f(-s.external), "abonelik, fatura vb.", "💳", "#2f6fdb"],
             ["Net kâr", f(s.net), `kâr marjı ${pct(marj)}${s.orders ? ` · sipariş başı ${f(s.net / s.orders)}` : ""}`, s.net >= 0 ? "📈" : "📉", s.net >= 0 ? "#0f7a4a" : "#c2410c"],
           ] as const
-        ).map(([l, v, d, icon, color], i) => (
-          <div
-            key={l}
-            className={"relative overflow-hidden rounded-2xl border bg-white p-4 shadow-[0_1px_3px_rgba(16,24,40,.05)] " + (i === 5 ? (s.net >= 0 ? "border-[#bfe3cf] bg-[#f3fbf6]" : "border-[#f3c7b1] bg-[#fff6f1]") : "border-line")}
-          >
-            <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full opacity-[0.10]" style={{ background: color }} />
+        ).map(([l, v, d, icon, color]) => (
+          <div key={l} className={tcard} style={tint(color)}>
             <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base shadow-sm" style={{ background: `linear-gradient(135deg, ${color}26, ${color}14)` }}>{icon}</span>
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base shadow-sm" style={{ background: "rgba(255,255,255,.85)" }}>{icon}</span>
               <span className="text-[12px] font-semibold leading-tight text-muted">{l}</span>
             </div>
-            <div className="mt-2.5 text-[22px] font-extrabold leading-none tabular-nums" style={{ color: i === 0 || i === 5 ? color : undefined }}>{v}</div>
+            <div className="mt-2.5 text-[22px] font-extrabold leading-none tabular-nums" style={{ color }}>{v}</div>
             <div className="mt-1.5 text-[11.5px] font-medium" style={{ color }}>{d}</div>
           </div>
         ))}
@@ -239,8 +239,8 @@ export function FinansView(p: Props) {
 
       {p.tab === "ilan" && (
         <div className="overflow-hidden rounded-2xl border border-line bg-white">
-          <table className="w-full text-[13px]">
-            <thead className="bg-[#f8f9fb] text-[10.5px] uppercase tracking-wide text-muted">
+          <table className="ptable w-full text-[13px]">
+            <thead className="text-[10.5px] uppercase tracking-wide text-muted">
               <tr>
                 {th("title", "İlan", "left")}
                 {th("qty", "Satış")}
@@ -330,8 +330,8 @@ export function FinansView(p: Props) {
 
       {p.tab === "mercury" && (
         <div className="overflow-hidden rounded-2xl border border-line bg-white">
-          <table className="w-full text-[13px]">
-            <thead className="bg-[#f8f9fb] text-[10.5px] uppercase tracking-wide text-muted">
+          <table className="ptable w-full text-[13px]">
+            <thead className="text-[10.5px] uppercase tracking-wide text-muted">
               <tr><th className="px-4 py-2.5 text-left">Tarih</th><th className="px-2 py-2.5 text-left">Karşı taraf</th><th className="px-2 py-2.5 text-left">Açıklama</th><th className="px-2 py-2.5 text-left">Kategori</th><th className="px-2 py-2.5 text-left">Durum</th><th className="px-4 py-2.5 text-right">Tutar</th></tr>
             </thead>
             <tbody>
@@ -356,8 +356,8 @@ export function FinansView(p: Props) {
 
       {p.tab === "kayit" && (
         <div className="overflow-hidden rounded-2xl border border-line bg-white">
-          <table className="w-full text-[13px]">
-            <thead className="bg-[#f8f9fb] text-[10.5px] uppercase tracking-wide text-muted">
+          <table className="ptable w-full text-[13px]">
+            <thead className="text-[10.5px] uppercase tracking-wide text-muted">
               <tr><th className="px-4 py-2.5 text-left">Tarih</th><th className="px-2 py-2.5 text-left">Açıklama</th><th className="px-2 py-2.5 text-left">Tür</th><th className="px-4 py-2.5 text-right">Tutar</th></tr>
             </thead>
             <tbody>
@@ -413,7 +413,7 @@ function Expenses({ list, external, f }: { list: Expense[]; external: Ext[]; f: 
       </div>
       <div className="overflow-hidden rounded-2xl border border-line bg-white">
         <div className="border-b border-line px-4 py-2.5 text-sm font-bold">Bu dönemdeki giderler · {f(external.reduce((s, x) => s + x.usd, 0))}</div>
-        <table className="w-full text-[13px]">
+        <table className="ptable w-full text-[13px]">
           <tbody>
             {external.length === 0 && <tr><td className="px-4 py-8 text-center text-muted">Bu dönemde harici gider yok.</td></tr>}
             {external.map((x, i) => (

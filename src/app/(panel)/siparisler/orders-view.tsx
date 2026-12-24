@@ -178,7 +178,7 @@ export function OrdersView({
         <div className="rounded-xl border border-line bg-white p-8 text-center text-muted">Bu filtrede sipariş yok.</div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-line bg-white">
-          <table className="w-full min-w-[900px] text-left text-sm">
+          <table className="ptable w-full min-w-[900px] text-left text-sm">
             <thead className="border-b border-line text-xs text-muted">
               <tr>
                 <th className="px-4 py-3 font-semibold">Sipariş</th>
