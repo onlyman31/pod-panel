@@ -22,6 +22,17 @@ export type Row = ListingRow & { age: number; pViews: number | null; pFavs: numb
 /** goal: hedef açıklaması (ekranda küçük yazı); infoOnly: puanı etkilemez, sadece bilgi */
 export type Check = { label: string; ok: boolean; info: string; goal?: string; infoOnly?: boolean };
 
+/** Etsy API başlıkları HTML kodlu döner (&#39; &amp; &quot;): ekranda ve kayıtta düz metin olsun */
+export const unEntity = (t: string) =>
+  t
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)))
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
+
 const DAY = 86_400_000;
 export const ageDays = (iso: string | null) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / DAY)) : 0);
 

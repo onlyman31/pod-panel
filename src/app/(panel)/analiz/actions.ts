@@ -1,5 +1,7 @@
 "use server";
 
+import { unEntity } from "@/lib/shop-analysis";
+
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 
@@ -36,7 +38,7 @@ export async function syncListingsPage(state: "active" | "draft", offset: number
       listing_id: l.listing_id,
       shop_id: l.shop_id,
       state: l.state,
-      title: l.title ?? "",
+      title: unEntity(l.title ?? ""),
       tags: l.tags ?? [],
       views: l.views ?? 0,
       favorites: l.num_favorers ?? 0,

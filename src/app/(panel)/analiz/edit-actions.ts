@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { unEntity } from "@/lib/shop-analysis";
 
 /* Mağaza analizi → Düzelt. Etsy'deki YAYINDAKİ ilanı değiştirir: her işlem ancak kullanıcı ekranda
    "Onayla, Etsy'de uygula" dediğinde çağrılır (confirmed=true şart). Öncesi listing_edits'e yedeklenir. */
@@ -86,8 +87,8 @@ export async function loadListingForEdit(lid: number): Promise<Result<EditData>>
       data: {
         listingId: l.listing_id,
         state: l.state,
-        title: l.title,
-        tags,
+        title: unEntity(l.title),
+        tags: tags.map(unEntity),
         url: l.url ?? null,
         views: l.views ?? 0,
         favorites: l.num_favorers ?? 0,

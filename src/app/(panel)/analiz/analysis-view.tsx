@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
-import { ageDays, diagnose, isDead, statusHelp, scoreListing, statusOf, swapSuggestions, tagPool, toCsv, type ListingRow, type Row, type Stat, type TagStat } from "@/lib/shop-analysis";
+import { unEntity, ageDays, diagnose, isDead, statusHelp, scoreListing, statusOf, swapSuggestions, tagPool, toCsv, type ListingRow, type Row, type Stat, type TagStat } from "@/lib/shop-analysis";
 import { KopruCard } from "./kopru-card";
 import { finishSync, syncListingsPage } from "./actions";
 import { applySwap, checkSwap, type SwapCheck } from "./swap-actions";
@@ -43,7 +43,7 @@ const FCOL: Record<string, { bg: string; border: string; solid: string }> = {
   satis: { bg: "#e9f7ef", border: "#bfe3cf", solid: "#0f7a4a" },
 };
 
-type SortKey = "age" | "views" | "favorites" | "score" | "conv";
+type SortKey = "age" | "views" | "favorites" | "score" | "conv" | "visits" | "orders" | "revenue";
 /** Dönüşüm: ziyaretin yüzde kaçı siparişe döndü (köprü verisi; 20 ziyaretten azsa güvenilmez) */
 const conv = (r: Row) => (r.st && r.st.visits > 0 ? (r.st.orders / r.st.visits) * 100 : -1);
 const nf = new Intl.NumberFormat("tr-TR");
@@ -80,7 +80,8 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
 
   const rows: Row[] = useMemo(
     () =>
-      raw.map((l) => {
+      raw.map((l0) => {
+        const l = { ...l0, title: unEntity(l0.title) };
         const { score, checks } = scoreListing(l);
         const b = base?.[l.listing_id];
         return {
@@ -126,7 +127,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
         (mv == null || (r.pViews ?? r.views) <= mv) &&
         (!needle || r.title.toLowerCase().includes(needle) || (r.sku ?? "").toLowerCase().includes(needle) || r.tags.some((t) => t.toLowerCase().includes(needle))),
     );
-    const val = (r: Row) => (sort.k === "views" ? (r.pViews ?? r.views) : sort.k === "favorites" ? (r.pFavs ?? r.favorites) : sort.k === "score" ? r.score : sort.k === "conv" ? conv(r) : r.age);
+    const val = (r: Row) => (sort.k === "views" ? (r.pViews ?? r.views) : sort.k === "favorites" ? (r.pFavs ?? r.favorites) : sort.k === "score" ? r.score : sort.k === "conv" ? conv(r) : sort.k === "visits" ? (r.st?.visits ?? -1) : sort.k === "orders" ? (r.st?.orders ?? -1) : sort.k === "revenue" ? (r.st?.revenue ?? -1) : r.age);
     return out.sort((a, b) => (val(a) - val(b)) * sort.dir);
   }, [rows, quick, q, minAge, maxViews, sort, only]);
 
@@ -188,7 +189,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
 
   const sortTh = (k: SortKey, label: string) => (
     <th className="cursor-pointer select-none whitespace-nowrap px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-muted hover:text-ink" onClick={() => setSort((s) => ({ k, dir: s.k === k ? ((-s.dir) as 1 | -1) : -1 }))}>
-      {label} {sort.k === k && <span className="text-accent">{sort.dir === -1 ? "↓" : "↑"}</span>}
+      {label} {sort.k === k ? <span className="text-accent">{sort.dir === -1 ? "↓" : "↑"}</span> : <span className="text-[#c4c9d2]">↕</span>}
     </th>
   );
 
@@ -364,9 +365,9 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                           {sortTh("age", "Yaş")}
                           {sortTh("views", "Görüntülenme")}
                           {sortTh("favorites", "Favori")}
-                          <th title="İstatistik sayfasından gelecek" className="whitespace-nowrap px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-muted">Ziyaret</th>
-                          <th title="İstatistik sayfasından gelecek" className="whitespace-nowrap px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-muted">Sipariş</th>
-                          <th title="İstatistik sayfasından gelecek" className="whitespace-nowrap px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-muted">Gelir</th>
+                          {sortTh("visits", "Ziyaret")}
+                          {sortTh("orders", "Sipariş")}
+                          {sortTh("revenue", "Gelir")}
                           {sortTh("conv", "Dönüşüm")}
                           {sortTh("score", "SEO")}
                           <th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted">Durum</th>
