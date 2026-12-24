@@ -22,9 +22,16 @@ export async function POST(req: NextRequest) {
 
   // Kişiye özel mi? (alıcının fotoğrafı / ismi basılan ilan) — seçim > önceki seçim > açıklamadan tahmin
   let refTitle = "";
+  let winnerTags: string[] = [];
   if (d.ref_id) {
-    const { data: rf } = await supabase.from("design_refs").select("title").eq("id", d.ref_id).maybeSingle();
+    const { data: rf } = await supabase.from("design_refs").select("title, analysis").eq("id", d.ref_id).maybeSingle();
     refTitle = (rf?.title as string) ?? "";
+    // Mağaza analizinden "aile / grup türet": kazanan ilanın etiketleri SEO'nun başlangıcı (eRank'te en çok arananlar)
+    const wt = ((rf?.analysis as { winner?: { tags?: string[] } } | null)?.winner?.tags ?? []).map(normKw).filter((x) => x.split(" ").length >= 2);
+    if (wt.length) {
+      const { data: wb } = await supabase.from("keyword_bank").select("keyword, avg_searches").in("keyword", wt).gte("avg_searches", 20).order("avg_searches", { ascending: false }).limit(3);
+      winnerTags = ((wb ?? []) as { keyword: string }[]).map((x) => x.keyword);
+    }
   }
   const guess = (t: string): "none" | "photo" | "text" =>
     /custom photo|kişiye özel.*foto|aile foto|fotoğraf bask|kendi foto|personali[sz]ed photo|your photo/i.test(t)
@@ -58,7 +65,7 @@ export async function POST(req: NextRequest) {
       seeds = s.seeds;
       words = s.words;
     }
-    seeds = [...new Set([...seeds, ...PERSONAL_SEEDS[personal]].map(normKw).filter(Boolean))];
+    seeds = [...new Set([...seeds, ...PERSONAL_SEEDS[personal], ...winnerTags].map(normKw).filter(Boolean))];
     if (!seeds.length) return save({ status: "error", seeds: [], words, error: "Arama kelimesi çıkarılamadı, tekrar dene." });
 
     // Daha önce 13'e tamamlamak için eklenen ek aramalar da havuza girer

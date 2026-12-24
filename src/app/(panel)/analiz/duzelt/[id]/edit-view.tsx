@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { runErankNow } from "@/lib/kopru-client";
-import { useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { repeatedWords } from "@/lib/seo-score";
 import { scoreListing } from "@/lib/shop-analysis";
 import { applyImageDelete, applyImageOrder, applyTextEdit, askErank, buildSuggest, prepareSuggest, type EditData, type EditImage, type Suggestion } from "../../edit-actions";
@@ -27,6 +27,8 @@ export function EditView({ initial }: { initial: EditData }) {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, start] = useTransition();
   const fileRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLElement>(null);
+  const tagsRef = useRef<HTMLElement>(null);
   const router = useRouter();
   const [erank, setErank] = useState<string | null>(null);
   const [sug, setSug] = useState<Suggestion | null>(null);
@@ -35,6 +37,28 @@ export function EditView({ initial }: { initial: EditData }) {
   const [fresh, setFresh] = useState<string[]>([]);
   type CoverMeta = { source: "drive" | "ai"; name?: string; checks?: { attempt: number; textSame: boolean; elementsSame: boolean; color: number; layout: number; pixel: number | null; differences: string[]; passed: boolean }[] };
   const [cover, setCover] = useState<{ step: string | null; design?: string; meta?: CoverMeta; tpl?: { id: string; name: string; color: string; kind: string }; mock?: string; skip: string[]; error?: string } | null>(null);
+
+  // "Sonraki ilan": mağaza analizindeki filtrenin sırası (listeye dönmeden arka arkaya düzeltmek için)
+  const queueRaw = useSyncExternalStore(
+    () => () => {},
+    () => {
+      try {
+        return sessionStorage.getItem("podDuzeltSira");
+      } catch {
+        return null;
+      }
+    },
+    () => null,
+  );
+  const queue = useMemo(() => {
+    try {
+      const q = JSON.parse(queueRaw ?? "null") as { label: string; ids: number[] } | null;
+      const i = q?.ids.indexOf(d.listingId) ?? -1;
+      return q && i >= 0 ? { label: q.label, next: q.ids[i + 1] ?? null, pos: i + 1, total: q.ids.length } : null;
+    } catch {
+      return null;
+    }
+  }, [queueRaw, d.listingId]);
 
   const live = useMemo(() => scoreListing({ title, tags }), [title, tags]);
   const old = useMemo(() => scoreListing(saved), [saved]);
@@ -83,7 +107,7 @@ export function EditView({ initial }: { initial: EditData }) {
       if (s2) setShowSugTitle(true);
     });
   /** Zayıf etiketleri (eRank'te < 20/ay ya da verisi olmayan) önerilenlerle değiştirir; güçlüler kalır */
-  const useSuggestedTags = () =>
+  const applySuggestedTags = () =>
     start(async () => {
       const s2 = await getSuggestion();
       if (!s2) return;
@@ -326,7 +350,14 @@ export function EditView({ initial }: { initial: EditData }) {
             )}
           </p>
         </div>
-        <div className="rounded-xl bg-[#fff6dc] px-4 py-2.5 text-[13px] font-medium text-[#92650a]">🔒 Yayındaki ilan · Etsy&apos;de hiçbir şey senin onayın olmadan değişmez</div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="rounded-xl bg-[#fff6dc] px-4 py-2.5 text-[13px] font-medium text-[#92650a]">🔒 Yayındaki ilan · Etsy&apos;de hiçbir şey senin onayın olmadan değişmez</div>
+          {queue?.next && (
+            <Link href={`/analiz/duzelt/${queue.next}`} title={`${queue.label}: ${queue.pos}/${queue.total}`} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#6d4ad8] to-[#2f6fdb] px-4 text-sm font-semibold text-white shadow-sm hover:brightness-110">
+              Sonraki ilan → <span className="text-[11px] font-medium opacity-80">{queue.pos}/{queue.total}</span>
+            </Link>
+          )}
+        </div>
       </div>
 
       {msg && <div className={"rounded-xl px-4 py-2.5 text-sm font-medium " + (msg.ok ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>{msg.text}</div>}
@@ -422,7 +453,7 @@ export function EditView({ initial }: { initial: EditData }) {
           </section>
 
           {/* Başlık */}
-          <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_1px_3px_rgba(16,24,40,.06)]">
+          <section ref={titleRef} className="rounded-2xl border border-line bg-white p-5 shadow-[0_1px_3px_rgba(16,24,40,.06)]">
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-base font-bold">✍️ Başlık</h2>
               <span className="flex items-center gap-3">
@@ -443,7 +474,7 @@ export function EditView({ initial }: { initial: EditData }) {
                 <p className="text-[15px] font-medium leading-relaxed">{sug.title}</p>
                 <div className="mt-2.5 flex gap-2">
                   <button type="button" onClick={() => { setTitle(sug.title); setShowSugTitle(false); setMsg({ ok: true, text: "Önerilen başlık yazıldı. Beğenirsen sağdan onayla; Etsy'de ancak o zaman değişir." }); }} className="h-9 cursor-pointer rounded-xl bg-[#6d4ad8] px-3.5 text-sm font-semibold text-white hover:brightness-110">
-                    Bu başlığı kullan
+                    ✓ Kabul et
                   </button>
                   <button type="button" onClick={() => setShowSugTitle(false)} className="h-9 cursor-pointer rounded-xl border border-line-strong bg-white px-3.5 text-sm font-semibold">
                     Kapat
@@ -454,14 +485,14 @@ export function EditView({ initial }: { initial: EditData }) {
           </section>
 
           {/* Etiketler */}
-          <section className="rounded-2xl border border-line bg-white p-5 shadow-[0_1px_3px_rgba(16,24,40,.06)]">
+          <section ref={tagsRef} className="rounded-2xl border border-line bg-white p-5 shadow-[0_1px_3px_rgba(16,24,40,.06)]">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold">🏷 Etiketler <span className="text-sm font-semibold text-muted">{tags.length}/13</span></h2>
                 <p className="text-xs text-muted">Her etiketin yanında eRank&apos;teki aylık aranma sayısı yazar.</p>
               </div>
               <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy} onClick={useSuggestedTags} className="h-9 cursor-pointer rounded-xl bg-gradient-to-r from-[#7c5cf0] to-[#4f7cf7] px-3.5 text-sm font-semibold text-white shadow-sm hover:brightness-105 disabled:opacity-60">
+              <button type="button" disabled={busy} onClick={applySuggestedTags} className="h-9 cursor-pointer rounded-xl bg-gradient-to-r from-[#7c5cf0] to-[#4f7cf7] px-3.5 text-sm font-semibold text-white shadow-sm hover:brightness-105 disabled:opacity-60">
                 {sugStep && !showSugTitle ? `⏳ ${sugStep}` : "✨ Önerilen etiketleri kullan"}
               </button>
               {unknown.length > 0 && (
@@ -567,9 +598,27 @@ export function EditView({ initial }: { initial: EditData }) {
                     {c.label}
                     {c.goal && <span className="block text-[11px] leading-snug text-muted">{c.goal}</span>}
                   </span>
-                  <span className={"whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold " + (c.infoOnly ? "bg-[#eef1f6] text-[#4b5563]" : c.ok ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>
-                    {c.ok && !c.infoOnly ? "✓ " : ""}
-                    {c.info}
+                  <span className="flex shrink-0 flex-col items-end gap-1">
+                    <span className={"whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-semibold " + (c.infoOnly ? "bg-[#eef1f6] text-[#4b5563]" : c.ok ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>
+                      {c.ok && !c.infoOnly ? "✓ " : ""}
+                      {c.info}
+                    </span>
+                    {!c.ok && !c.infoOnly && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          // etiket sayısı / uzun kuyruk → etiketler; başlıkla ilgili her şey → başlık önerisi
+                          const toTags = /13 etiket|uzun kuyruk/.test(c.label);
+                          (toTags ? tagsRef : titleRef).current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                          if (toTags) applySuggestedTags();
+                          else suggestTitle();
+                        }}
+                        className="cursor-pointer whitespace-nowrap rounded-lg bg-gradient-to-r from-[#7c5cf0] to-[#4f7cf7] px-2 py-0.5 text-[11px] font-bold text-white hover:brightness-110 disabled:opacity-50"
+                      >
+                        ✨ Düzelt
+                      </button>
+                    )}
                   </span>
                 </div>
               ))}

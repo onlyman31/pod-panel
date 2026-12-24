@@ -180,7 +180,8 @@ export function swapSuggestions(rows: Row[], pool: Map<string, TagStat>, maxStro
       if (picks.length >= weak.length || picks.length >= 3) break;
       if (mine.has(s.tag) || used.has(s.tag)) continue;
       const kw = keyWords(s.tag);
-      if (!kw.every((w) => text.includes(" " + w))) continue;
+      // tam kelime eşleşmesi ("cow" kelimesi "coworker" içinde sayılmaz); çoğul eki serbest
+      if (!kw.every((w) => text.includes(" " + w + " ") || text.includes(" " + w + "s ") || (w.endsWith("s") && text.includes(" " + w.slice(0, -1) + " ")))) continue;
       used.add(s.tag);
       picks.push({ weak: weak[picks.length], strong: s.tag });
     }

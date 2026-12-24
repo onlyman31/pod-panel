@@ -6,6 +6,7 @@ import { useMemo, useState, useTransition } from "react";
 import { ageDays, diagnose, isDead, statusHelp, scoreListing, statusOf, swapSuggestions, tagPool, toCsv, type ListingRow, type Row, type Stat, type TagStat } from "@/lib/shop-analysis";
 import { KopruCard } from "./kopru-card";
 import { finishSync, syncListingsPage } from "./actions";
+import { applySwap, checkSwap, type SwapCheck } from "./swap-actions";
 
 type Cart = { period: string; carts: number; listings: number; revenue: number };
 type Props = {
@@ -42,7 +43,9 @@ const FCOL: Record<string, { bg: string; border: string; solid: string }> = {
   satis: { bg: "#e9f7ef", border: "#bfe3cf", solid: "#0f7a4a" },
 };
 
-type SortKey = "age" | "views" | "favorites" | "score";
+type SortKey = "age" | "views" | "favorites" | "score" | "conv";
+/** Dönüşüm: ziyaretin yüzde kaçı siparişe döndü (köprü verisi; 20 ziyaretten azsa güvenilmez) */
+const conv = (r: Row) => (r.st && r.st.visits > 0 ? (r.st.orders / r.st.visits) * 100 : -1);
 const nf = new Intl.NumberFormat("tr-TR");
 const tone: Record<string, string> = {
   warn: "bg-warn-bg text-warn",
@@ -123,9 +126,16 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
         (mv == null || (r.pViews ?? r.views) <= mv) &&
         (!needle || r.title.toLowerCase().includes(needle) || (r.sku ?? "").toLowerCase().includes(needle) || r.tags.some((t) => t.toLowerCase().includes(needle))),
     );
-    const val = (r: Row) => (sort.k === "views" ? (r.pViews ?? r.views) : sort.k === "favorites" ? (r.pFavs ?? r.favorites) : sort.k === "score" ? r.score : r.age);
+    const val = (r: Row) => (sort.k === "views" ? (r.pViews ?? r.views) : sort.k === "favorites" ? (r.pFavs ?? r.favorites) : sort.k === "score" ? r.score : sort.k === "conv" ? conv(r) : r.age);
     return out.sort((a, b) => (val(a) - val(b)) * sort.dir);
   }, [rows, quick, q, minAge, maxViews, sort, only]);
+
+  /** Düzelt sayfasındaki "Sonraki ilan" için: şu anki filtre ve sıralamadaki ilanlar */
+  const saveQueue = () => {
+    try {
+      sessionStorage.setItem("podDuzeltSira", JSON.stringify({ label: only?.label ?? QUICK.find((x) => x.id === quick)?.label ?? "Tüm ilanlar", ids: filtered.map((r) => r.listing_id) }));
+    } catch {}
+  };
 
   const PAGE = 50;
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
@@ -357,6 +367,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                           <th title="İstatistik sayfasından gelecek" className="whitespace-nowrap px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-muted">Ziyaret</th>
                           <th title="İstatistik sayfasından gelecek" className="whitespace-nowrap px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-muted">Sipariş</th>
                           <th title="İstatistik sayfasından gelecek" className="whitespace-nowrap px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-muted">Gelir</th>
+                          {sortTh("conv", "Dönüşüm")}
                           {sortTh("score", "SEO")}
                           <th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted">Durum</th>
                           <th className="w-24 px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-muted">İşlem</th>
@@ -392,9 +403,19 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                                   <td className="border-b border-line px-3 text-right tabular-nums"><Num n={r.st.visits} /></td>
                                   <td className="border-b border-line px-3 text-right tabular-nums">{r.st.orders ? <span className="inline-flex h-6 min-w-7 items-center justify-center rounded-md bg-ok-bg px-1.5 text-xs font-bold text-ok">{r.st.orders}</span> : <span className="text-muted">0</span>}</td>
                                   <td className="border-b border-line px-3 text-right tabular-nums font-semibold">{r.st.revenue ? usd.format(r.st.revenue) : <span className="font-normal text-muted">—</span>}</td>
+                                  <td className="border-b border-line px-3 text-right tabular-nums" title={r.st.visits < 20 ? "20 ziyaretten az: henüz karar vermek için erken" : `${r.st.visits} ziyaretten ${r.st.orders} sipariş`}>
+                                    {r.st.visits === 0 ? (
+                                      <span className="text-muted">—</span>
+                                    ) : (
+                                      <span className={"inline-block rounded-md px-1.5 py-0.5 text-xs font-bold " + (r.st.visits < 20 ? "bg-[#eef1f6] text-[#6b7280]" : conv(r) >= 2 ? "bg-ok-bg text-ok" : conv(r) > 0 ? "bg-[#fff6dc] text-[#92650a]" : "bg-warn-bg text-warn")}>
+                                        %{conv(r).toFixed(1)}
+                                      </span>
+                                    )}
+                                  </td>
                                 </>
                               ) : (
                                 <>
+                                  <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="Köprü çekince gelir">—</td>
                                   <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="Köprü çekince gelir">—</td>
                                   <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="Köprü çekince gelir">—</td>
                                   <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="Köprü çekince gelir">—</td>
@@ -415,7 +436,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                                 </span>
                               </td>
                               <td className="border-b border-line px-3 text-right">
-                                <Link href={`/analiz/duzelt/${r.listing_id}`} onClick={(e) => e.stopPropagation()} className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg bg-gradient-to-r from-[#6d4ad8] to-[#2f6fdb] px-3 text-xs font-semibold text-white shadow-sm transition hover:brightness-110">
+                                <Link href={`/analiz/duzelt/${r.listing_id}`} onClick={(e) => { e.stopPropagation(); saveQueue(); }} className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg bg-gradient-to-r from-[#6d4ad8] to-[#2f6fdb] px-3 text-xs font-semibold text-white shadow-sm transition hover:brightness-110">
                                   ✏️ Düzelt
                                 </Link>
                               </td>
@@ -424,7 +445,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                         })}
                         {!shown.length && (
                           <tr>
-                            <td colSpan={10} className="px-4 py-10 text-center text-sm text-muted">Bu filtreye uyan ilan yok.</td>
+                            <td colSpan={11} className="px-4 py-10 text-center text-sm text-muted">Bu filtreye uyan ilan yok.</td>
                           </tr>
                         )}
                       </tbody>
@@ -449,7 +470,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                       Bir ilana tıkla: neden çalışmadığı, düzeltme fikirleri ve etiketleri burada açılır.
                     </div>
                   ) : (
-                    <Drawer r={cur} pool={pool} swaps={swaps.byListing.get(cur.listing_id) ?? []} tab={drawerTab} setTab={setDrawerTab} periodLabel={periodLabel} />
+                    <Drawer onEdit={saveQueue} r={cur} pool={pool} swaps={swaps.byListing.get(cur.listing_id) ?? []} tab={drawerTab} setTab={setDrawerTab} periodLabel={periodLabel} />
                   )}
                 </div>
               </div>
@@ -516,7 +537,7 @@ function Kpi({ label, value, sub, warn, pending, icon, color }: { label: string;
   );
 }
 
-function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Map<string, TagStat>; swaps: { weak: string; strong: string }[]; tab: "neden" | "etiket"; setTab: (t: "neden" | "etiket") => void; periodLabel: string }) {
+function Drawer({ r, pool, swaps, tab, setTab, periodLabel, onEdit }: { onEdit: () => void; r: Row; pool: Map<string, TagStat>; swaps: { weak: string; strong: string }[]; tab: "neden" | "etiket"; setTab: (t: "neden" | "etiket") => void; periodLabel: string }) {
   const d = diagnose(r, swaps);
   const st = statusOf(r);
   const norm = (s: string) => s.toLowerCase().trim().replace(/\s+/g, " ");
@@ -541,7 +562,7 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Ma
               {r.sku && <span className="rounded-full bg-[#f1ecfd] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#6d4ad8]"># {r.sku}</span>}
             </div>
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              <Link href={`/analiz/duzelt/${r.listing_id}`} className="inline-flex h-8 items-center gap-1 rounded-lg bg-accent px-3 text-xs font-semibold text-white shadow-sm hover:brightness-105">
+              <Link href={`/analiz/duzelt/${r.listing_id}`} onClick={onEdit} className="inline-flex h-8 items-center gap-1 rounded-lg bg-accent px-3 text-xs font-semibold text-white shadow-sm hover:brightness-105">
                 ✏️ Düzelt
               </Link>
               {r.url && (
@@ -602,6 +623,7 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel }: { r: Row; pool: Ma
             ) : (
               <div className="rounded-xl bg-ok-bg p-3 text-[13px] font-semibold text-ok">✓ Bu ilanda belirgin bir sorun görünmüyor.</div>
             )}
+            {r.all && r.all.orders > 0 && <WinnerBox r={r} />}
             {d.fix.length > 0 && (
               <div className="rounded-xl bg-[#f7f8fa] p-3">
                 <div className="mb-1.5 text-[13px] font-bold">💡 Düzeltme fikirleri</div>
@@ -801,25 +823,162 @@ function PoolView({ pool, groups, showListings }: { pool: Map<string, TagStat>; 
           <span className="text-xs text-muted">çalışan kelime benzer ilanı anlatıyor ama o ilanda yok · {groups.length} öneri</span>
         </div>
         {groups.slice(0, 60).map((g) => (
-          <div key={g.weak + g.strong} className="grid grid-cols-[1fr_auto] items-center gap-3 border-b border-line px-4 py-3 last:border-0">
-            <div>
-              <div className="flex flex-wrap items-center gap-2 text-[13px]">
-                <span className="rounded-lg border border-[#f3c7b1] px-2 py-0.5 font-semibold text-warn line-through decoration-warn/40">{g.weak}</span>
-                <span className="font-bold text-muted">→</span>
-                <span className="rounded-lg bg-ok-bg px-2 py-0.5 font-semibold text-ok">{g.strong}</span>
-              </div>
-              <div className="mt-1 text-xs text-muted">
-                {g.listings.length} ilanda · &quot;{g.strong}&quot; {g.strongStat.n} ilanda ilan başı {g.strongStat.avgViews.toFixed(1)} görüntülenme getiriyor; &quot;{g.weak}&quot; {g.weakStat.n} ilanda hiç favori getirmemiş
-              </div>
-            </div>
-            <button type="button" onClick={() => showListings(`${g.weak} → ${g.strong}`, g.listings)} className="h-8 cursor-pointer whitespace-nowrap rounded-lg border border-line-strong bg-white px-3 text-[13px] font-semibold hover:border-accent hover:text-accent">
-              {g.listings.length} ilanı gör
-            </button>
-          </div>
+          <SwapRow key={g.weak + g.strong} g={g} showListings={showListings} />
         ))}
         {!groups.length && <p className="px-4 py-8 text-center text-sm text-muted">Şimdilik öneri yok.</p>}
-        <p className="border-t border-line px-4 py-2.5 text-xs text-muted">Her öneri eRank ile kontrol edilir; Etsy&apos;de değişiklik sadece senin onayınla yapılır.</p>
+        <p className="border-t border-line px-4 py-2.5 text-xs text-muted">&quot;Kontrol et&quot;: kelime eRank&apos;te aranıyor mu ve her ilanın görseline bakılarak tasarımı gerçekten anlatıyor mu, panel kendisi test eder. Etsy&apos;de değişiklik sadece senin onayınla yapılır.</p>
       </div>
+    </div>
+  );
+}
+
+/** Satan ilan: Esra hocanın kuralıyla ürün ailesi ve grup sürümü türet (Tasarım Stüdyosu'na referans olarak gider) */
+function WinnerBox({ r }: { r: Row }) {
+  const [busy, start] = useTransition();
+  const [mode, setMode] = useState<"aile" | "grup" | null>(null);
+  const [res, setRes] = useState<{ ok: boolean; refId?: string; concepts?: { variant: string; tr: string }[]; plan?: string; error?: string } | null>(null);
+  const run = (m: "aile" | "grup") =>
+    start(async () => {
+      setMode(m);
+      setRes(null);
+      const x = await fetch("/api/analiz/family", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ listingId: r.listing_id, mode: m }) })
+        .then((y) => y.json())
+        .catch(() => ({ ok: false, error: "Sunucuya ulaşılamadı." }));
+      setRes(x);
+    });
+  const LBL: Record<string, string> = mode === "grup" ? { style: "Ekip sürümü", free: "Aile / gezi sürümü", fresh: "İş yeri / okul sürümü" } : { style: "Aynı stil · yeni konu", free: "Aynı konu · çok satan stil", fresh: "Grup sürümü" };
+  return (
+    <div className="rounded-xl border border-[#f2d48a] bg-gradient-to-br from-[#fffaeb] to-[#fff3d6] p-3">
+      <div className="mb-1 text-[13px] font-bold">🏆 Kazanan ilan · büyütelim</div>
+      <p className="mb-2.5 text-[12px] leading-relaxed text-[#7a5a0a]">
+        {r.all!.orders} satış, {r.all!.visits} ziyaret. Bu ilana dokunmadan, satış verisine ve bu ilanın başlık/etiketlerine göre yeni ilanlar türet.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" disabled={busy} onClick={() => run("aile")} className="h-9 cursor-pointer rounded-lg bg-gradient-to-r from-[#d97706] to-[#ea580c] px-3 text-[13px] font-semibold text-white hover:brightness-110 disabled:opacity-60">
+          {busy && mode === "aile" ? "⏳ Aile hazırlanıyor…" : "🧬 Ürün ailesi türet"}
+        </button>
+        <button type="button" disabled={busy} onClick={() => run("grup")} className="h-9 cursor-pointer rounded-lg bg-gradient-to-r from-[#7c5cf0] to-[#4f7cf7] px-3 text-[13px] font-semibold text-white hover:brightness-110 disabled:opacity-60">
+          {busy && mode === "grup" ? "⏳ Grup fikirleri hazırlanıyor…" : "👥 Grup sürümü türet"}
+        </button>
+      </div>
+      {res && !res.ok && <p className="mt-2 text-xs font-semibold text-warn">{res.error}</p>}
+      {res?.ok && (
+        <div className="mt-3 rounded-lg bg-white/80 p-2.5 text-[12.5px] leading-relaxed">
+          <ul className="space-y-1">
+            {(res.concepts ?? []).map((c) => (
+              <li key={c.variant}>
+                <b>{LBL[c.variant] ?? c.variant}:</b> {c.tr}
+              </li>
+            ))}
+          </ul>
+          {res.plan && <p className="mt-2 rounded-md bg-[#f1ecfd] px-2 py-1.5 text-[#4c2fa8]">👥 {res.plan}</p>}
+          <Link href="/studyo" className="mt-2 inline-block font-semibold text-accent hover:underline">
+            Tasarım Stüdyosu&apos;nda üret →
+          </Link>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Tek değiştirme önerisi: kontrol (eRank + tasarıma uygunluk) → onaylı uygulama */
+function SwapRow({ g, showListings }: { g: ReturnType<typeof swapSuggestions>["groups"][number]; showListings: (label: string, ids: number[]) => void }) {
+  const [chk, setChk] = useState<SwapCheck | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [ask, setAsk] = useState(false);
+  const [doneMsg, setDoneMsg] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  const fits = chk?.items.filter((i) => i.fits) ?? [];
+  const misfit = chk?.items.filter((i) => !i.fits) ?? [];
+  return (
+    <div className="border-b border-line px-4 py-3 last:border-0">
+      <div className="grid grid-cols-[1fr_auto] items-center gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2 text-[13px]">
+            <span className="rounded-lg border border-[#f3c7b1] px-2 py-0.5 font-semibold text-warn line-through decoration-warn/40">{g.weak}</span>
+            <span className="font-bold text-muted">→</span>
+            <span className="rounded-lg bg-ok-bg px-2 py-0.5 font-semibold text-ok">{g.strong}</span>
+            {chk && <span className={"rounded-full px-2 py-0.5 text-[11px] font-semibold " + (chk.erankOk ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>{chk.erankNote}</span>}
+          </div>
+          <div className="mt-1 text-xs text-muted">
+            {g.listings.length} ilanda · &quot;{g.strong}&quot; {g.strongStat.n} ilanda ilan başı {g.strongStat.avgViews.toFixed(1)} görüntülenme getiriyor; &quot;{g.weak}&quot; {g.weakStat.n} ilanda hiç favori getirmemiş
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" onClick={() => showListings(`${g.weak} → ${g.strong}`, g.listings)} className="h-8 cursor-pointer whitespace-nowrap rounded-lg border border-line-strong bg-white px-3 text-[13px] font-semibold hover:border-accent hover:text-accent">
+            {g.listings.length} ilanı gör
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              start(async () => {
+                setErr(null);
+                setDoneMsg(null);
+                const r = await checkSwap(g.weak, g.strong, g.listings);
+                if (r.ok) setChk(r.data);
+                else setErr(r.error);
+              })
+            }
+            className="h-8 cursor-pointer whitespace-nowrap rounded-lg bg-gradient-to-r from-[#7c5cf0] to-[#4f7cf7] px-3 text-[13px] font-semibold text-white hover:brightness-110 disabled:opacity-60"
+          >
+            {busy && !ask ? "⏳ Kontrol ediliyor…" : chk ? "↻ Yeniden kontrol" : "🔍 Kontrol et"}
+          </button>
+        </div>
+      </div>
+      {err && <p className="mt-2 text-xs font-semibold text-warn">{err}</p>}
+      {doneMsg && <p className="mt-2 rounded-lg bg-ok-bg px-3 py-2 text-xs font-semibold text-ok">{doneMsg}</p>}
+      {chk && chk.erankOk && chk.items.length > 0 && !doneMsg && (
+        <div className="mt-3 rounded-xl border border-line bg-[#fafbfc] p-3">
+          <div className="mb-2 text-xs font-semibold">
+            <span className="text-ok">✓ {fits.length} ilanda tasarıma uyuyor</span>
+            {misfit.length > 0 && <span className="ml-3 text-warn">✕ {misfit.length} ilanda uymuyor (bunlara dokunulmaz)</span>}
+          </div>
+          <div className="flex max-h-64 flex-col gap-1.5 overflow-auto">
+            {chk.items.map((i) => (
+              <div key={i.id} className="flex items-center gap-2.5 text-[12.5px]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                {i.image ? <img src={i.image} alt="" className="h-9 w-9 shrink-0 rounded-md object-cover" /> : <span className="h-9 w-9 shrink-0 rounded-md bg-line" />}
+                <span className={"shrink-0 font-bold " + (i.fits ? "text-ok" : "text-warn")}>{i.fits ? "✓" : "✕"}</span>
+                <span className="min-w-0 flex-1 truncate">{i.title}</span>
+                <span className="shrink-0 text-muted">{i.reason}</span>
+              </div>
+            ))}
+          </div>
+          {fits.length > 0 &&
+            (ask ? (
+              <div className="mt-3 rounded-lg bg-[#fff6dc] p-3 text-[13px]">
+                <p className="font-medium text-[#92650a]">
+                  ⚠️ {fits.length} yayındaki ilanda &quot;{g.weak}&quot; etiketi &quot;{g.strong}&quot; ile değişecek. Başlık, görsel, fiyat ve diğer etiketler aynı kalır; eski hali kayda geçer.
+                </p>
+                <div className="mt-2 flex gap-2">
+                  <button type="button" disabled={busy} onClick={() => setAsk(false)} className="h-9 cursor-pointer rounded-lg border border-line-strong bg-white px-3 text-[13px] font-semibold">
+                    Vazgeç
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      start(async () => {
+                        const r = await applySwap(g.weak, g.strong, fits.map((f) => f.id), true);
+                        setAsk(false);
+                        if (r.ok) setDoneMsg(`${r.data.done} ilanda etiket değişti${r.data.skipped ? `, ${r.data.skipped} ilan zaten değişmişti` : ""}.`);
+                        else setErr(r.error);
+                      })
+                    }
+                    className="h-9 cursor-pointer rounded-lg bg-accent px-3 text-[13px] font-semibold text-white disabled:opacity-60"
+                  >
+                    {busy ? "Uygulanıyor…" : "Onayla, Etsy'de uygula"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" onClick={() => setAsk(true)} className="mt-3 h-9 cursor-pointer rounded-lg bg-accent px-3.5 text-[13px] font-semibold text-white hover:brightness-105">
+                Uygun {fits.length} ilanda değiştir…
+              </button>
+            ))}
+        </div>
+      )}
     </div>
   );
 }
