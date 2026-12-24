@@ -80,8 +80,15 @@ export async function syncFinance(): Promise<R<{ tx: number; ledger: number; cos
     try {
       const { getRecentOrders } = await import("@/lib/podbul");
       const { items } = await getRecentOrders({ force: true });
+      // sadece bu Etsy mağazasının (SahinKayaStudio) siparişleri: Podbul'a bağlı diğer mağazalar karışmasın
+      const mine = new Set<string>();
+      for (let off = 0; ; off += 1000) {
+        const { data } = await supabase.from("etsy_tx").select("receipt_id").range(off, off + 999);
+        for (const r of (data ?? []) as { receipt_id: number }[]) mine.add(String(r.receipt_id));
+        if (!data || data.length < 1000) break;
+      }
       const rows = items
-        .filter((o) => o.expense)
+        .filter((o) => o.expense && o.orderIdFromMarketPlace && mine.has(String(o.orderIdFromMarketPlace)) && o.orderStatus !== "Canceled")
         .map((o) => ({
           supplier: "Podbul",
           order_ref: o.podbulOrderId ?? o.id,
@@ -91,6 +98,12 @@ export async function syncFinance(): Promise<R<{ tx: number; ledger: number; cos
           created_at: o.orderCreatedDate,
         }));
       if (rows.length) await supabase.from("prod_costs").upsert(rows, { onConflict: "owner_id,supplier,order_ref", ignoreDuplicates: false });
+      // önceki sürümün kaydettiği başka mağaza / iptal siparişlerini temizle
+      const { data: old } = await supabase.from("prod_costs").select("order_ref, receipt_id, status").eq("supplier", "Podbul");
+      const drop = ((old ?? []) as { order_ref: string; receipt_id: string | null; status: string }[])
+        .filter((r) => !r.receipt_id || !mine.has(r.receipt_id) || r.status === "Canceled")
+        .map((r) => r.order_ref);
+      for (let i = 0; i < drop.length; i += 200) await supabase.from("prod_costs").delete().eq("supplier", "Podbul").in("order_ref", drop.slice(i, i + 200));
       cN = rows.length;
     } catch {
       /* Podbul bağlı değilse atla */
