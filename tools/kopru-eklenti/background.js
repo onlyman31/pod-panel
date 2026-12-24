@@ -114,6 +114,27 @@ async function fetchTotals(shopId, range) {
 
 const num = (s) => Number(String(s ?? "0").replace(/[^0-9.\-]/g, "")) || 0;
 
+// İlan sayfasında çalışır: ilanın kendi rozetleri (önerilen başka ilan kartlarındakiler sayılmaz)
+function readBadges() {
+  const out = new Set();
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = w.nextNode())) {
+    const v = (n.nodeValue || "").trim();
+    if (!v || v.length > 60) continue;
+    const e = n.parentElement;
+    if (!e || e.closest("[data-listing-id], [data-listing-card-v2], footer, header")) continue;
+    if (/^Bestseller$/i.test(v)) out.add("Bestseller");
+    else if (/^Popular now$/i.test(v)) out.add("Popular now");
+    else if (/^Etsy's Pick$/i.test(v)) out.add("Etsy's Pick");
+    else {
+      const m = v.match(/^In (\d+\+?) carts?$/i) || v.match(/^(\d+\+?) people have this in their carts?$/i);
+      if (m) out.add(`In ${m[1]} carts`);
+    }
+  }
+  return [...out];
+}
+
 async function postPanel(body) {
   const r = await fetch(`${PANEL}/api/kopru`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
@@ -141,6 +162,7 @@ async function runJob(ranges, why) {
     const yesterday = new Date(Date.now() - 86400000);
     const day = new Date(yesterday.getTime() - yesterday.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
     let pagesDone = 0;
+    const sellers = new Set();
     for (const range of ranges) {
       let offset = 0;
       let total = 1;
@@ -154,6 +176,8 @@ async function runJob(ranges, why) {
         const b = result.body;
         total = Number(b.pagination?.total_count ?? 0);
         const list = (b.listings ?? []).map((l) => ({ id: l.id, visits: num(l.visits), favorites: num(l.favorites), orders: num(l.orders), revenue: num(l.revenue) }));
+        // rozet taraması için: satış alan ilanlar (son 30 gün ya da tüm zamanlar)
+        if (range === "last_30" || range === "all_time") for (const l of list) if (l.orders > 0) sellers.add(String(l.id));
         if (list.length) await postPanel({ token, action: "ingest", range, day: range === "yesterday" ? day : null, rows: list });
         rows += list.length;
         offset += 100;
@@ -182,6 +206,30 @@ async function runJob(ranges, why) {
       }
       await progress({ state: "running", why, msg: `sepetler: ${range}` });
       await sleep(jitter(delaySec));
+    }
+    // Etsy rozetleri: satış alan ilanların sayfası tek tek, insan hızında (Bestseller / Popular now / sepette)
+    if (sellers.size) {
+      const ids = [...sellers].slice(0, 300);
+      const found = [];
+      let k = 0;
+      for (const id of ids) {
+        k++;
+        await progress({ state: "running", why, msg: `rozetler: ${k}/${ids.length}` });
+        try {
+          await chrome.tabs.update(tabId, { url: `https://www.etsy.com/listing/${id}` });
+          await waitTabLoaded(tabId);
+          await sleep(1500);
+          const [{ result: bd }] = await chrome.scripting.executeScript({ target: { tabId }, func: readBadges });
+          found.push({ id, badges: bd ?? [] });
+        } catch {
+          /* tek ilan okunamadı: atla */
+        }
+        if (found.length >= 40) {
+          await postPanel({ token, action: "badges", rows: found.splice(0) }).catch(() => null);
+        }
+        await sleep(jitter(delaySec));
+      }
+      if (found.length) await postPanel({ token, action: "badges", rows: found }).catch(() => null);
     }
     await set({ lastRun: Date.now(), lastError: null });
     await progress({ state: "done", why, msg: "Bitti", done: pagesDone });

@@ -22,6 +22,7 @@ type Props = {
   carts: Cart[];
   lastKopru: string | null;
   soldCount?: number | null;
+  badges?: Record<number, string[]>;
   totals: { visits: number; orders: number; revenue: number; conversion: number | null; favorites: number | null } | null;
 };
 
@@ -62,7 +63,7 @@ function downloadCsv(name: string, csv: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap, stats, all, statDay, carts, lastKopru, totals, soldCount }: Props) {
+export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap, stats, all, statDay, carts, lastKopru, totals, soldCount, badges = {} }: Props) {
   const router = useRouter();
   const [tab, setTab] = useState<"ilan" | "kelime" | "reklam">("ilan");
   const [quick, setQuick] = useState<string | null>("tum");
@@ -101,6 +102,8 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
   const pool = useMemo(() => tagPool(rows), [rows]);
   const swaps = useMemo(() => swapSuggestions(rows, pool), [rows, pool]);
 
+  // SKU'su boş ya da şablondan kalma CC0000 olan ilanlar (her ilanın kendi SKU'su olmalı)
+  const skuBad = useMemo(() => rows.filter((r) => !r.sku || /^cc0+$/i.test(r.sku.trim())).map((r) => r.listing_id), [rows]);
   const counts = useMemo(() => Object.fromEntries(QUICK.map((f) => [f.id, rows.filter(f.test).length])), [rows]);
   const active = rows.filter((r) => r.state === "active");
   const drafts = rows.length - active.length;
@@ -347,6 +350,15 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                     <label className="flex items-center gap-1.5 text-[13px] text-muted">
                       Görüntülenme ≤ <input value={maxViews} onChange={(e) => { setMaxViews(e.target.value.replace(/\D/g, "")); setPage(0); }} className="h-9 w-16 rounded-lg border border-line-strong px-2 text-sm text-ink outline-none focus:border-accent" placeholder="—" />
                     </label>
+                    {skuBad.length > 0 && !only && (
+                      <button
+                        type="button"
+                        onClick={() => { setOnly({ label: `SKU eksik / CC0000 · ${skuBad.length} ilan`, ids: new Set(skuBad) }); setQuick(null); setPage(0); }}
+                        className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-[#f3c7b1] bg-warn-bg px-3 text-[13px] font-semibold text-warn hover:brightness-95"
+                      >
+                        ⚠ SKU eksik / CC0000: {nf.format(skuBad.length)}
+                      </button>
+                    )}
                     {only && (
                       <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#edf3fe] px-3 text-[13px] font-semibold text-accent">
                         {only.label}
@@ -392,7 +404,14 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                                   )}
                                   <div className="min-w-0">
                                     <div className="max-w-[340px] truncate font-semibold text-ink group-hover:text-accent">{r.title}</div>
-                                    <div className="mt-1"><span className="rounded bg-[#f1ecfd] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#6d4ad8]">{r.sku ?? `#${r.listing_id}`}</span></div>
+                                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                                      <span className="rounded bg-[#f1ecfd] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#6d4ad8]">{r.sku ?? `#${r.listing_id}`}</span>
+                                      {(badges[r.listing_id] ?? []).map((b) => (
+                                        <span key={b} className={"rounded px-1.5 py-0.5 text-[10.5px] font-bold " + (b === "Bestseller" ? "bg-[#fff1d6] text-[#a16207]" : b === "Popular now" ? "bg-[#fde8ef] text-[#be185d]" : "bg-[#e6f6ee] text-[#0f7a4a]")}>
+                                          {b === "Bestseller" ? "🏅 Bestseller" : b === "Popular now" ? "🔥 Popular now" : `🛒 ${b}`}
+                                        </span>
+                                      ))}
+                                    </div>
                                   </div>
                                 </div>
                               </td>

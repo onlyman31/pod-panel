@@ -79,6 +79,10 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   }
   const { data: tot } = await supabase.from("shop_totals").select("visits, orders, revenue, conversion, favorites, fetched_at").eq("range", TOTAL_RANGE[period] ?? "all_time").maybeSingle();
   const { data: carts } = await supabase.from("shop_carts").select("period, carts, listings, revenue");
+  // tablo henüz yoksa (göç çalışmadıysa) boş döner
+  const { data: bdg } = await supabase.from("listing_badges").select("listing_id, badges");
+  const badges: Record<number, string[]> = {};
+  for (const b of (bdg ?? []) as { listing_id: number; badges: string[] }[]) if (b.badges?.length) badges[b.listing_id] = b.badges;
   const { data: lastRun } = await supabase.from("kopru_runs").select("created_at").order("created_at", { ascending: false }).limit(1).maybeSingle();
   const hasStats = Object.keys(all).length > 0;
   // Etsy'nin mağaza sayfasında yazan toplam satış ("255 sales") — sadece tüm zamanlarda gösterilir
@@ -107,6 +111,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
       carts={(carts ?? []) as { period: string; carts: number; listings: number; revenue: number }[]}
       lastKopru={(lastRun?.created_at as string) ?? null}
       soldCount={soldCount}
+      badges={badges}
       totals={tot ? { visits: tot.visits as number, orders: tot.orders as number, revenue: Number(tot.revenue), conversion: tot.conversion == null ? null : Number(tot.conversion), favorites: (tot.favorites as number | null) ?? null } : null}
     />
   );

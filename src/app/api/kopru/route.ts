@@ -22,6 +22,16 @@ export async function POST(req: NextRequest) {
     if (error) return NextResponse.json({ error: error.message.includes("yetkisiz") ? "yetkisiz" : "yazılamadı" }, { status: 400 });
     return NextResponse.json({ ok: true });
   }
+  if (body?.action === "badges") {
+    const raw = (body as unknown as { rows?: { id?: unknown; badges?: unknown }[] }).rows;
+    const rows = (Array.isArray(raw) ? raw : []).slice(0, 400).map((r) => ({
+      id: String(Math.trunc(Number(r.id) || 0)),
+      badges: (Array.isArray(r.badges) ? r.badges : []).map((b) => String(b).slice(0, 40)).slice(0, 6),
+    })).filter((r) => r.id !== "0");
+    const { data, error } = await sb.rpc("kopru_badges", { p_token: token, p_rows: rows });
+    if (error) return NextResponse.json({ error: error.message.includes("yetkisiz") ? "yetkisiz" : "yazılamadı" }, { status: 400 });
+    return NextResponse.json({ saved: data });
+  }
   if (body?.action === "totals") {
     const t = body as unknown as { range?: string; visits?: number; orders?: number; revenue?: number; conversion?: number | null; favorites?: number | null };
     const rg = String(t.range ?? "");
