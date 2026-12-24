@@ -281,3 +281,74 @@ export function statusLabel(s: string | null | undefined) {
   if (!s) return "—";
   return STATUS_LABELS[s] ?? s;
 }
+
+// ───────────── Katalog ve sipariş oluşturma (panelden eşleme) ─────────────
+
+export type CatalogColor = { id: number; name: string; colorHexCode: string | null };
+export type CatalogSize = { id: number; name: string; shortName: string | null };
+export type CatalogArtwork = { side: string; printAreaWidthPx: number; printAreaHeightPx: number };
+export type CatalogProduct = {
+  id: number;
+  name: string;
+  stockCode: string | null;
+  price: number;
+  printAreas: number[] | null;
+  colors: CatalogColor[] | null;
+  sizes: CatalogSize[] | null;
+  artworkSizes: CatalogArtwork[] | null;
+  categoryId: number;
+  categoryName: string;
+};
+type CatTree = { id: number; name: string; children?: CatTree[] | null; subCategories?: CatTree[] | null };
+
+// Katalog nadiren değişir: sunucu örneği içinde 6 saat hatırla
+let catalogCache: { at: number; items: CatalogProduct[] } | null = null;
+
+/** Tüm kategorilerdeki ürünler (sadece eşlemede kullanılan alanlar) */
+export async function getCatalog(): Promise<CatalogProduct[]> {
+  if (catalogCache && Date.now() - catalogCache.at < 6 * 3600_000) return catalogCache.items;
+  const token = await getToken();
+  const tree = await call<CatTree[]>("/categories/tree", { token });
+  const cats: { id: number; name: string }[] = [];
+  const walk = (n: CatTree[]) => {
+    for (const c of n ?? []) {
+      cats.push({ id: c.id, name: c.name });
+      walk((c.children ?? c.subCategories ?? []) as CatTree[]);
+    }
+  };
+  walk(Array.isArray(tree) ? tree : []);
+  const seen = new Map<number, CatalogProduct>();
+  // kategoriler aynı anda (HIZ)
+  const lists = await Promise.all(
+    cats.map((c) =>
+      call<{ items: (Omit<CatalogProduct, "categoryId" | "categoryName">)[] }>(`/catalog/list?page=1&pageSize=200`, { method: "POST", body: JSON.stringify({ categoryId: c.id }), token })
+        .then((r) => ({ c, items: r.items ?? [] }))
+        .catch(() => ({ c, items: [] as Omit<CatalogProduct, "categoryId" | "categoryName">[] })),
+    ),
+  );
+  for (const { c, items } of lists) for (const p of items) if (!seen.has(p.id)) seen.set(p.id, { ...p, categoryId: c.id, categoryName: c.name });
+  const items = [...seen.values()];
+  catalogCache = { at: Date.now(), items };
+  return items;
+}
+
+export type CreateOrderItem = {
+  name: string;
+  categoryId: number;
+  productId: number;
+  colorId: number;
+  sizeId: number;
+  printArea: number;
+  quantity: number;
+  imageUrl1: string;
+  imageUrl2?: string | null;
+  sku?: string | null;
+};
+export type ShipTo = { name: string; company?: string | null; street1: string; street2?: string | null; city: string; state: string; postalCode: string; country: string; phone?: string | null };
+
+/** Siparişi Podbul'da "Oluşturuldu" olarak açar (para çekilmez; ödeme ayrı adımda, submitOrder). */
+export async function createOrder(o: { storeOrderId: string; customerEmail?: string | null; customerUsername?: string | null; isGift?: boolean; giftMessage?: string | null; shipTo: ShipTo; items: CreateOrderItem[] }) {
+  const token = await getToken();
+  const r = await call<{ id: string }>("/orders/create", { method: "POST", body: JSON.stringify(o), token });
+  return r.id;
+}

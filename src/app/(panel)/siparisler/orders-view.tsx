@@ -205,8 +205,13 @@ export function OrdersView({
                     {o.personal.length > 0 && (
                       <div className="mt-1 text-xs font-semibold text-warn">Kişiselleştirme: {o.personal.join(", ")}</div>
                     )}
+                    {o.status === "ExternalOrder" && (
+                      <Link href={`/siparisler/esle/${encodeURIComponent(o.id)}`} className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#4f46e5] px-3 text-[12.5px] font-semibold text-white hover:brightness-110">
+                        🔗 Eşle ve tasarımı yerleştir
+                      </Link>
+                    )}
                     {o.status === "ExternalOrder" && <MappingHint row={o} rules={rules} />}
-                    {o.status === "PendingPayment" && <PayBox orderId={o.id} productCost={o.productCost} />}
+                    {(o.status === "PendingPayment" || o.status === "Created") && <PayBox orderId={o.id} productCost={o.productCost} />}
                   </td>
                   <td className="px-4 py-3">
                     <span className={"whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold " + chipClass(o.status)}>
