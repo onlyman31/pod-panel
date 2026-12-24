@@ -95,6 +95,31 @@ export function EditView({ initial }: { initial: EditData }) {
     };
   }, [watch, router]);
   const erankRunning = !!erank || !!bridge?.st?.running;
+  // Sıradaki / bakılmamış etiketleri eRank'te ara (düğme ve sayfa açılışı aynı işi yapar)
+  const searchNow = () =>
+    start(async () => {
+      if (unknown.length) {
+        const r = await askErank(unknown);
+        if (!r.ok) return setMsg({ ok: false, text: r.error });
+        setPending([...pending, ...unknown.map(norm)]);
+      }
+      setErank("eRank'te aranıyor…");
+      const res = await runErankNow((st) => setErank(st.running ? `${st.msg} (${st.done}/${st.total})` : st.msg));
+      setErank(null);
+      if (res.ok) {
+        setMsg({ ok: true, text: "eRank'te arandı; rakamlar ve öneriler güncellendi." });
+        router.refresh();
+      } else setMsg({ ok: false, text: `${res.reason ?? "eRank'e ulaşılamadı."} Kelimeler sırada bekliyor; "eRank'te şimdi ara" ile tekrar dene.` });
+    });
+  // Sayfa açılınca sırada bekleyen etiket varsa ve köprü hazırsa arama kendiliğinden başlar (bir kez)
+  const autoRan = useRef(false);
+  useEffect(() => {
+    if (autoRan.current || busy || erankRunning || !bridge?.ok || bridge.st?.running) return;
+    if (waitingTags.length === 0 && unknown.length === 0) return;
+    autoRan.current = true;
+    searchNow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bridge?.ok]);
 
   const done = (text: string, ok = true) => {
     setMsg({ ok, text });
@@ -539,22 +564,7 @@ export function EditView({ initial }: { initial: EditData }) {
                 <button
                   type="button"
                   disabled={busy || erankRunning}
-                  onClick={() =>
-                    start(async () => {
-                      if (unknown.length) {
-                        const r = await askErank(unknown);
-                        if (!r.ok) return setMsg({ ok: false, text: r.error });
-                        setPending([...pending, ...unknown.map(norm)]);
-                      }
-                      setErank("eRank'te aranıyor…");
-                      const res = await runErankNow((st) => setErank(st.running ? `${st.msg} (${st.done}/${st.total})` : st.msg));
-                      setErank(null);
-                      if (res.ok) {
-                        setMsg({ ok: true, text: "eRank'te arandı; rakamlar ve öneriler güncellendi." });
-                        router.refresh();
-                      } else setMsg({ ok: false, text: `${res.reason ?? "eRank'e ulaşılamadı."} Kelimeler kuyrukta; gece görevi arayacak.` });
-                    })
-                  }
+                  onClick={searchNow}
                   className="h-9 cursor-pointer rounded-xl border border-line-strong bg-white px-3.5 text-sm font-semibold hover:border-accent hover:text-accent"
                 >
                   {erank ?? <>🔎 {noData} kelimeyi eRank&apos;te şimdi ara</>}
@@ -575,7 +585,7 @@ export function EditView({ initial }: { initial: EditData }) {
                 ) : (
                   <span>
                     ⏸ {waitingTags.length} etiket sırada, eRank araması şu an çalışmıyor
-                    {bridge && !bridge.ok ? " (köprü eklentisi bu tarayıcıda yanıt vermiyor)" : bridge?.st?.error ? ` (son hata: ${bridge.st.error})` : ""}. &quot;eRank&apos;te şimdi ara&quot;ya bas; yoksa gece görevi arar.
+                    {bridge && !bridge.ok ? " (köprü eklentisi bu tarayıcıda yanıt vermiyor)" : bridge?.st?.error ? ` (son hata: ${bridge.st.error})` : ""}. &quot;eRank&apos;te şimdi ara&quot;ya bas. Köprü hazır olunca arama kendiliğinden başlar.
                   </span>
                 )}
               </div>
