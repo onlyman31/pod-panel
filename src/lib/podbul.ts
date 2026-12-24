@@ -231,9 +231,24 @@ export async function submitOrder(orderId: string, rate: { carrierCode: string; 
   throw new PodbulError(body?.error || body?.message || `Podbul ödemeyi kabul etmedi (${res.status}).`, "api");
 }
 
-export async function getOrder(id: string) {
+export async function getOrder(id: string, opts: { fresh?: boolean } = {}) {
   const token = await getToken();
-  return call<PodbulOrder>(`/orders/${encodeURIComponent(id)}`, { token });
+  try {
+    return await call<PodbulOrder>(`/orders/${encodeURIComponent(id)}`, { token });
+  } catch (e) {
+    // Etsy'den gelen (ExternalOrder) siparişler tek sipariş ucunda "Order not found" dönebiliyor: listeden bul
+    const { items } = await getRecentOrders({ force: opts.fresh ?? true });
+    const hit = items.find((o) => o.id === id);
+    if (!hit) throw e;
+    if (hit.podbulOrderId && hit.podbulOrderId !== id) {
+      try {
+        return await call<PodbulOrder>(`/orders/${encodeURIComponent(hit.podbulOrderId)}`, { token });
+      } catch {
+        /* liste kaydı yeterli */
+      }
+    }
+    return hit;
+  }
 }
 
 /** "PodbulSahinKayaStudio(1561)" -> "SahinKayaStudio" */
