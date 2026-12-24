@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { runErankNow } from "@/lib/kopru-client";
-import { useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { kopruSend, runErankNow, type ErankState } from "@/lib/kopru-client";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
 import { repeatedWords } from "@/lib/seo-score";
 import { scoreListing } from "@/lib/shop-analysis";
 import { applyImageDelete, applyImageOrder, applyTextEdit, askErank, buildSuggest, prepareSuggest, type EditData, type EditImage, type Suggestion } from "../../edit-actions";
@@ -72,6 +72,29 @@ export function EditView({ initial }: { initial: EditData }) {
   // sıraya alınmış ama henüz eRank'te aranmamış etiketler (köprü o an çalışmadıysa "sırada" kalır)
   const waitingTags = tags.filter((t) => !d.bank[norm(t)] && pending.includes(norm(t)));
   const noData = unknown.length + waitingTags.length;
+  // eRank aramasının durumu (köprü eklentisinden): sıradaki etiket varken birkaç saniyede bir sorulur
+  const [bridge, setBridge] = useState<{ ok: boolean; st: ErankState | null } | null>(null);
+  const watch = waitingTags.length > 0 || !!erank;
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (!watch) return;
+    let live = true;
+    const tick = async () => {
+      const p = await kopruSend<{ ok: boolean; erank?: ErankState }>({ type: "ping" }, 2500);
+      if (!live) return;
+      const st = p?.erank ?? null;
+      setBridge({ ok: !!p, st });
+      if (wasRunning.current && st && !st.running) router.refresh(); // arama bitti: rakamlar gelsin
+      wasRunning.current = !!st?.running;
+    };
+    void tick();
+    const t = setInterval(tick, 3000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [watch, router]);
+  const erankRunning = !!erank || !!bridge?.st?.running;
 
   const done = (text: string, ok = true) => {
     setMsg({ ok, text });
@@ -506,13 +529,13 @@ export function EditView({ initial }: { initial: EditData }) {
                 <p className="text-xs text-muted">Her etiketin yanında eRank&apos;teki aylık aranma sayısı yazar.</p>
               </div>
               <div className="flex flex-wrap gap-2">
-              <button type="button" disabled={busy} onClick={applySuggestedTags} className="h-9 cursor-pointer rounded-xl bg-gradient-to-r from-[#7c5cf0] to-[#4f7cf7] px-3.5 text-sm font-semibold text-white shadow-sm hover:brightness-105 disabled:opacity-60">
-                {sugStep && !showSugTitle ? `⏳ ${sugStep}` : "✨ Önerilen etiketleri kullan"}
+              <button type="button" disabled={busy || erankRunning} title={erankRunning ? "eRank araması bitince açılır" : undefined} onClick={applySuggestedTags} className="h-9 cursor-pointer rounded-xl bg-gradient-to-r from-[#7c5cf0] to-[#4f7cf7] px-3.5 text-sm font-semibold text-white shadow-sm hover:brightness-105 disabled:opacity-60">
+                {sugStep && !showSugTitle ? `⏳ ${sugStep}` : erankRunning ? "⏳ eRank bitince açılır" : "✨ Önerilen etiketleri kullan"}
               </button>
               {noData > 0 && (
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || erankRunning}
                   onClick={() =>
                     start(async () => {
                       if (unknown.length) {
@@ -536,6 +559,24 @@ export function EditView({ initial }: { initial: EditData }) {
               )}
               </div>
             </div>
+            {(erankRunning || waitingTags.length > 0) && (
+              <div className={"mb-3 flex items-center gap-2 rounded-xl px-3 py-2 text-[12.5px] font-semibold " + (erankRunning ? "bg-[#eef3ff] text-[#2f4fb3]" : "bg-[#fff7e6] text-[#7a5a0a]")}>
+                {erankRunning ? (
+                  <>
+                    <span className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                    <span>
+                      eRank&apos;te aranıyor{bridge?.st?.total ? ` · ${bridge.st.done}/${bridge.st.total}` : ""}
+                      {bridge?.st?.msg ? ` · ${bridge.st.msg}` : erank ? ` · ${erank}` : ""}
+                    </span>
+                  </>
+                ) : (
+                  <span>
+                    ⏸ {waitingTags.length} etiket sırada, eRank araması şu an çalışmıyor
+                    {bridge && !bridge.ok ? " (köprü eklentisi bu tarayıcıda yanıt vermiyor)" : bridge?.st?.error ? ` (son hata: ${bridge.st.error})` : ""}. &quot;eRank&apos;te şimdi ara&quot;ya bas; yoksa gece görevi arar.
+                  </span>
+                )}
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
               {tags.map((t) => {
                 const b = d.bank[norm(t)];
