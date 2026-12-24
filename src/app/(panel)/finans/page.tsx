@@ -67,8 +67,11 @@ export default async function FinansPage({ searchParams }: { searchParams: Promi
   const yearDays = Math.max(1, Math.round((new Date(today + "T12:00:00+03:00").getTime() - new Date(today.slice(0, 4) + "-01-01T00:00:00+03:00").getTime()) / 86_400_000));
   const allAds = (ads ?? []) as { listing_id: number; spend: number; period: string }[];
   const has = (p: string) => allAds.some((a) => a.period === p);
-  const src = days > 31 && has("yil") ? "yil" : has("son30") ? "son30" : has("son7") ? "son7" : has("yil") ? "yil" : null;
-  const span = src === "yil" ? yearDays : src === "son7" ? 7 : 30;
+  // tek günlük dönemde o günün yüklemesi (Bugün / Dün) varsa o kullanılır
+  const yday = new Date(new Date(today + "T12:00:00+03:00").getTime() - 86_400_000).toISOString().slice(0, 10);
+  const oneDay = days <= 1 ? (from === today && has("bugun") ? "bugun" : from === yday && has("dun") ? "dun" : null) : null;
+  const src = oneDay ?? (days > 31 && has("yil") ? "yil" : has("son30") ? "son30" : has("son7") ? "son7" : has("yil") ? "yil" : null);
+  const span = src === "bugun" || src === "dun" ? 1 : src === "yil" ? yearDays : src === "son7" ? 7 : 30;
   const adSpend: Record<number, number> = {};
   for (const a of allAds.filter((x) => x.period === src)) {
     adSpend[a.listing_id] = (adSpend[a.listing_id] ?? 0) + (Number(a.spend) * Math.min(days, span)) / span;

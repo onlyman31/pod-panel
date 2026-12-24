@@ -20,7 +20,7 @@ export const KINDS: { id: VeriKind; emoji: string; label: string; often: string;
     emoji: "📣",
     label: "Reklam (ilanlar)",
     often: "Haftada bir",
-    where: "Etsy → Shop Manager → Marketing → Etsy Ads. Tarihi \"Last 30 days\" seç, listeyi Spend'e (harcama) göre sırala. İlk iki sayfa yeter.",
+    where: "Etsy → Shop Manager → Marketing → Etsy Ads. Etsy'de seçtiğin tarihi (Last 30 days, This year, Yesterday…) aşağıda da aynı seç; listeyi Spend'e (harcama) göre sırala.",
     why: "Hangi ilan reklamda para yakıyor, hangisi satış getiriyor. Reklamlar sekmesine yazılır.",
     steps: ["Etsy Ads sayfasında Spend'e göre sırala.", "İlk sayfanın görüntüsünü al, Ctrl+V. Sonra ikinci sayfa.", "\"Oku ve kaydet\"."],
   },

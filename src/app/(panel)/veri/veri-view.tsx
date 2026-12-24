@@ -16,7 +16,7 @@ const RANGES: Record<VeriKind, { id: string; label: string }[]> = {
     { id: "son30", label: "Son 30 gün" },
     { id: "tum", label: "Tüm zamanlar" },
   ],
-  reklam: [{ id: "son30", label: "Son 30 gün" }, { id: "son7", label: "Son 7 gün" }, { id: "yil", label: "Bu yıl (This year)" }],
+  reklam: [{ id: "son30", label: "Son 30 gün" }, { id: "son7", label: "Son 7 gün" }, { id: "yil", label: "Bu yıl (This year)" }, { id: "dun", label: "Dün (Yesterday)" }, { id: "bugun", label: "Bugün (Today)" }],
   kelime: [{ id: "son30", label: "Son 30 gün" }, { id: "son7", label: "Son 7 gün" }],
   arama: [{ id: "son7", label: "Son 7 gün" }, { id: "son30", label: "Son 30 gün" }],
 };
