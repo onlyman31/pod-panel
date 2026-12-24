@@ -14,12 +14,13 @@ export function ledgerKind(l: Pick<LedgerRow, "description" | "ledger_type" | "a
   // Etsy Plus aboneliği: Etsy bunu "Marketing" altında gösteriyor
   if (/tier_\d_subscription|plus_subscription|plus subscription/.test(t)) return "reklam";
   // müşteriden toplanan satış vergisi: Etsy eyalete öder, bizim gelirimiz değil (gelirden düşülür, ayrı gösterilmez)
-  if (/sales_tax|sales tax|\bvat\b|\bgst\b/.test(t)) return "vergi";
+  // buyer_fee: alıcıdan alınan ek vergi/ücret; Etsy hepsini "Duties, fees, and taxes" altında satıştan düşer
+  if (/sales_tax|sales tax|buyer_fee|\bvat\b|\bgst\b/.test(t)) return "vergi";
   // prolist = Etsy Ads, offsite_ads_fee = Offsite Ads
   if (/prolist|ads|advertis|promoted|offsite/.test(t) && !/offsite.*refund/.test(t)) return l.amount < 0 ? "reklam" : "kesinti";
-  // ücret iadesi (transaction_refund vb.) Etsy kesintisinin geri gelmesidir, müşteri iadesi değil
-  if (/(transaction|listing|fee|processing|shipping)[_ ]?(fee[_ ]?)?refund/.test(t)) return "kesinti";
-  if (/refund|reversal|chargeback|case/.test(t)) return "iade";
+  // müşteri iadesi sadece REFUND_GROSS (ve itirazlar); diğer *refund* kayıtları Etsy'nin geri verdiği ücretlerdir (kesinti)
+  if (/refund_gross|chargeback|reversal|\bcase\b/.test(t)) return "iade";
+  if (/refund/.test(t)) return "kesinti";
   // satış: brüt ödeme (PAYMENT_GROSS = indirim sonrası ürün + kargo + vergi); billing_payment gibi fatura ödemeleri satış değil
   if (l.amount > 0 && /payment_gross|\bsale\b|^sale/.test(t)) return "satis";
   return "kesinti"; // işlem / ödeme işleme / ilan / vergi / Etsy Plus vb. (+ olanlar geri iade edilen kesintidir)

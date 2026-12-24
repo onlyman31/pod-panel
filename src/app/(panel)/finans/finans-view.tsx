@@ -169,11 +169,11 @@ export function FinansView(p: Props) {
       {/* Özet */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
         {[
-          ["Satış geliri", f(s.revenue), `${s.orders} sipariş`, ""],
+          ["Satışlar", f(s.revenue - s.refunds), `${s.orders} sipariş · iade ${f(s.refunds)} düşüldü`, ""],
           ["Üretim maliyeti", f(-s.cost), "tedarikçi: baskı + kargo", ""],
-          ["Etsy kesintileri", f(-s.fees), "işlem, ödeme, ilan, vergi", ""],
-          ["Reklam", f(-s.ads), "Etsy Ads + Offsite", ""],
-          ["İade & harici", f(-(s.refunds + s.external)), `iade ${f(s.refunds)} · harici ${f(s.external)}`, ""],
+          ["Etsy kesintileri", f(-s.fees), "ilan, işlem, ödeme işleme", ""],
+          ["Pazarlama", f(-s.ads), "Etsy Ads + Offsite + Etsy Plus", ""],
+          ["Harici giderler", f(-s.external), "abonelik, fatura vb.", ""],
           ["Net kâr", f(s.net), s.orders ? `sipariş başı ${f(s.net / s.orders)}` : "—", s.net >= 0 ? "ok" : "warn"],
         ].map(([l, v, d, t]) => (
           <div key={l} className={card + (t === "ok" ? " border-[#bfe3cf] bg-[#f3fbf6]" : t === "warn" ? " border-[#f3c7b1] bg-warn-bg/40" : "")}>
