@@ -84,10 +84,22 @@ export async function RadarBox() {
     );
   const last = (data as R[])[0]?.posted_at;
   return (
-    <div className="overflow-hidden rounded-xl border border-line bg-white">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+    <details className="group overflow-hidden rounded-xl border border-line bg-white">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 px-4 py-3 group-open:border-b group-open:border-line [&::-webkit-details-marker]:hidden">
         <div>
-          <div className="text-sm font-bold">📡 Pod Trend Radar</div>
+          <div className="flex items-center gap-2 text-sm font-bold">
+            <span
+              className="text-muted transition-transform group-open:rotate-90"
+              aria-hidden
+            >
+              ›
+            </span>
+            📡 Pod Trend Radar{" "}
+            <span className="font-normal text-muted">
+              · {rows.filter((r) => !r.risk && !r.notTee).length} uygun ürün,{" "}
+              {topics.length} konu — açmak için tıkla
+            </span>
+          </div>
           <div className="text-xs text-muted">
             Kaynak: Podbul ekibinin Telegram kanalı · son 7 gün · yükselen
             ürünler favori artış hızına göre, konular radar kararına göre ·
@@ -99,7 +111,7 @@ export async function RadarBox() {
             son mesaj: {time.format(new Date(last))}
           </div>
         )}
-      </div>
+      </summary>
       {rows.length > 0 && (
         <table className="w-full text-sm">
           <thead className="bg-[#f6f7fb] text-left text-xs text-muted">
@@ -228,6 +240,6 @@ export async function RadarBox() {
           </div>
         </>
       )}
-    </div>
+    </details>
   );
 }
