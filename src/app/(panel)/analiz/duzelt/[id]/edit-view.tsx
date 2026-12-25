@@ -165,15 +165,31 @@ export function EditView({ initial }: { initial: EditData }) {
     start(async () => {
       const s2 = await getSuggestion();
       if (!s2) return;
-      // Sadece eRank'te bakılmış ve < 20/ay çıkan etiketler zayıftır; verisi olmayan (sırada/bakılmadı) etiketlere dokunulmaz
-      const keepTag = (t: string) => {
-        const b = d.bank[norm(t)];
-        return !b || (b.searches ?? 0) >= 20;
+      // Zayıf: eRank'te bakılmış ve ayda 100'den az aranan. Verisi olmayan (sırada/bakılmadı) etiketlere dokunulmaz.
+      // Aynı anlamdaki etiketler ("alien shirt" ↔ "alien t shirt", "funny bigfoot" ↔ "funny bigfoot shirt") bir kez kalır, çok aranan seçilir.
+      const core = (t: string) => norm(t).split(" ").filter((w) => !/^(shirts?|tees?|tshirts?|t|gifts?)$/.test(w)).join(" ");
+      const sOf = (t: string) => d.bank[norm(t)]?.searches ?? s2.tags.find((x) => norm(x.k) === norm(t))?.searches ?? null;
+      const isWeak = (t: string) => {
+        const n = sOf(t);
+        return d.bank[norm(t)] != null && n != null && n < 100;
       };
-      const keep = tags.filter(keepTag);
       const untouched = tags.filter((t) => !d.bank[norm(t)]).length;
-      const add = s2.tags.map((x) => x.k).filter((k) => !keep.some((t) => norm(t) === norm(k)));
-      const next = [...keep, ...add].slice(0, 13);
+      const merged: string[] = [];
+      const put = (t: string) => {
+        const c = core(t);
+        const at = merged.findIndex((m) => core(m) === c);
+        if (at < 0) return merged.push(t);
+        if ((sOf(t) ?? 0) > (sOf(merged[at]) ?? 0)) merged[at] = t;
+      };
+      tags.filter((t) => !isWeak(t)).forEach(put);
+      s2.tags.map((x) => x.k).forEach(put);
+      // fazlaysa en az arananı çıkar (ürün etiketi "comfort colors…" hariç); eksikse en iyi zayıf eskilerle tamamla
+      while (merged.length > 13) {
+        const idx = merged.reduce((lo, t, k) => (/comfort colors/.test(t) ? lo : lo < 0 || (sOf(t) ?? 0) < (sOf(merged[lo]) ?? 0) ? k : lo), -1);
+        merged.splice(idx, 1);
+      }
+      for (const t of tags.filter(isWeak).sort((a, b) => (sOf(b) ?? 0) - (sOf(a) ?? 0))) if (merged.length < 13 && !merged.some((m) => core(m) === core(t))) merged.push(t);
+      const next = merged;
       const added = next.filter((t) => !tags.some((x) => norm(x) === norm(t)));
       setTags(next);
       setFresh(added.map(norm));

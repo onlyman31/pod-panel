@@ -180,7 +180,8 @@ export async function writeSeo(opts: {
   const notes: string[] = [];
   const ok = opts.pool.filter((r) => r.avg_searches >= TAG_MIN_SEARCHES && !isBlocked(r.keyword, opts.custom));
   const scored = ok.map((r) => ({ r, rel: relevance(r.keyword, opts.words, opts.seeds) }));
-  const tagOk = (r: BankRow) => r.keyword.length <= TAG_MAX_CHARS && r.keyword.includes(" ") && !/\b(png|svg|sticker|mug|download|digital|printable|clipart|mockup|cricut|sublimation|decal)\b/.test(r.keyword);
+  // "… art", "… poster" gibi duvar sanatı aramaları tişört etiketi olmaz
+  const tagOk = (r: BankRow) => r.keyword.length <= TAG_MAX_CHARS && r.keyword.includes(" ") && !/\b(png|svg|sticker|mug|download|digital|printable|clipart|mockup|cricut|sublimation|decal)\b/.test(r.keyword) && !/\b(art|poster|painting|canvas|wall decor|print)$/.test(r.keyword);
   // Rekabete göre: aynı aramada daha az rakip daha iyi
   const value = (r: BankRow) => r.avg_searches / Math.sqrt(Math.max(1, r.competition ?? 50000));
   const specific = scored.filter((x) => x.rel > 0 && tagOk(x.r)).sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r)).map((x) => x.r);
@@ -351,7 +352,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   // 1) aynı etiketin "shirt/tee/gift" eksik hali (funny bigfoot ↔ funny bigfoot shirt) çift sayılır → zayıfı atılır
   // 2) tasarımda/başlıkta olmayan tarz kelimesi (retro, vintage, boho…) taşıyan etiket atılır
   // 3) ayda 100'den az aranan etiket, kullanılmamış ve tasarıma uyan ≥100'lük bir aday varsa onunla değişir
-  const core = (k: string) => k.split(" ").filter((x) => !/^(shirts?|tees?|tshirts?|gifts?|t-shirts?)$/.test(x)).join(" ");
+  const core = (k: string) => k.split(" ").filter((x) => !/^(shirts?|tees?|tshirts?|gifts?|t-shirts?|t)$/.test(x)).join(" ");
   const STYLE = /\b(retro|vintage|boho|minimalist|watercolor|groovy|y2k|aesthetic|kawaii|gothic|western|preppy)\b/;
   const briefL = (opts.concept + " " + opts.words.join(" ")).toLowerCase();
   const styleOk = (k: string) => {
