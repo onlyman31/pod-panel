@@ -43,8 +43,19 @@ export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: s
     }
   }
   // etiketlerle ve sloganla girmeyen ana kelimeler sloganın arkasına (asla atılmaz)
-  const missMust = must.filter((w) => !used().has(w) && !extra.some((v) => v.toLowerCase() === w)).map(tc);
-  const make = () => joinAll([pre, ...extra, ...missMust].filter(Boolean).join(" "), segs);
+  const stem = (w: string) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w).toLowerCase();
+  const have = new Set([...used(), ...extra.map((v) => v.toLowerCase())].map(stem));
+  const missMust: string[] = [];
+  for (const w of must) {
+    if (have.has(stem(w))) continue;
+    have.add(stem(w));
+    missMust.push(tc(w));
+  }
+  // kişiye özel etiket (Custom Name…) varsa başa alınır
+  const ci = segs.findIndex((x) => /^(custom|personali[sz]ed) /i.test(x));
+  if (!pre && ci > 0) segs.unshift(...segs.splice(ci, 1));
+  // slogan yoksa eksik ana kelimeler tek başına başa değil, sona ayrı parça olarak gelir
+  const make = () => (extra.length || pre ? joinAll([pre, ...extra, ...missMust].filter(Boolean).join(" "), segs) : joinAll("", missMust.length ? [...segs, missMust.join(" ")] : segs));
   let t = make();
   // sığdır: önce slogan sözcükleri, sonra en az aranan etiket çıkar (en az 3 etiket kalır)
   while (t.length > 140 || repeatedWords(t).length) {
@@ -58,7 +69,7 @@ export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: s
   const lead = (x: string) => x.toLowerCase().split(/[ ,]+/).slice(0, 3).join(" ");
   const taken = new Set(o.usedLeads ?? []);
   if (taken.size && taken.has(lead(t))) {
-    const head = [pre, ...extra, ...missMust].filter(Boolean).join(" ");
+    const head = extra.length || pre ? [pre, ...extra, ...missMust].filter(Boolean).join(" ") : missMust.join(" ");
     const variants: string[] = [];
     for (let i = 0; i < segs.length; i++) {
       const rot = [...segs.slice(i), ...segs.slice(0, i)];
