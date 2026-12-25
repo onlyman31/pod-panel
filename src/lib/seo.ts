@@ -461,20 +461,36 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
       // slogan: yapay zekânın ilk başlığında "Comfort Colors"tan önceki tasarım sözcükleri; yoksa mevcut Etsy başlığının ilk parçası
       const fromAi = aiTitle0.split(/,|comfort colors/i)[0].split(/\s+/).filter((w) => w && !GEN.test(w));
       const fromCur = cur.split(",")[0].split(/\s+/).filter((w) => w && !GEN.test(w));
-      const hookWords = (fromAi.length >= 2 && !foreign(fromAi.join(" ")).length ? fromAi : fromCur).slice(0, 4);
+      // önce etiketler (en çok aranan, tekrar yok), sonra sloganın etiketlerde olmayan sözcükleri başa
       const pre = personal === "photo" ? "Custom Photo" : personal !== "none" ? "Custom Name" : "";
-      let t = [pre, ...hookWords.filter((w) => !/^(custom|personali[sz]ed|name|photo)$/i.test(w))].filter(Boolean).join(" ");
       const ordered = [...tags]
         .filter((x) => x.k !== "comfort colors")
         .sort((a, b) => Number(mustWords.some((w) => hasTok(b.k, w))) - Number(mustWords.some((w) => hasTok(a.k, w))) || b.searches - a.searches);
       const cc = ordered.find((x) => /^comfort colors /.test(x.k));
+      let body = "";
       let first = true;
       for (const x of cc ? [cc, ...ordered.filter((y) => y !== cc)] : ordered) {
         const seg = first && !/^comfort colors/.test(x.k) ? `Comfort Colors ${tc(x.k)}` : tc(x.k);
-        const cand = t ? `${t}, ${seg}` : seg;
-        if (cand.length > 140 || repeatedWords(cand).length) continue;
-        t = cand;
+        const cand = body ? `${body}, ${seg}` : seg;
+        if (`${pre} ${cand}`.length > 128 || repeatedWords(`${pre} ${cand}`).length) continue;
+        body = cand;
         first = false;
+      }
+      const used = new Set(`${pre} ${body}`.toLowerCase().split(/[^a-z0-9']+/));
+      const notPre = (w: string) => !/^(custom|personali[sz]ed|name|photo)$/i.test(w);
+      let hook: string[] = [];
+      for (const cand of [fromCur, fromAi]) {
+        const left = cand.filter((w) => notPre(w) && !used.has(w.toLowerCase()) && !foreign(w).length).slice(0, 4);
+        if (left.length >= 2) {
+          hook = left;
+          break;
+        }
+      }
+      let t = "";
+      for (let n = hook.length; n >= 0; n--) {
+        const head = [pre, ...hook.slice(0, n)].filter(Boolean).join(" ");
+        t = head ? `${head}, ${body}` : body;
+        if (t.length <= 140 && !repeatedWords(t).length && (n === 0 || n >= 2)) break;
       }
       t = tc(t);
       if (tagsIn(t) >= 3 && !repeatedWords(t).length && mustWords.every((w) => hasWord(t, w))) r = { ...r, title: t };
