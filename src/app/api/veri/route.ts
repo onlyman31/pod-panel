@@ -11,11 +11,12 @@ export const maxDuration = 300;
  * Doğruluk: her görüntü İKİ KEZ ayrı okunur; iki okumada aynı çıkmayan satırlar kaydedilmez, raporda gösterilir.
  * kind: istatistik | reklam | kelime | arama
  */
-type Kind = "istatistik" | "reklam" | "kelime" | "arama";
+type Kind = "istatistik" | "reklam" | "kelime" | "arama" | "trend";
 type N = number | null;
 type StatRead = { period_seen: string; date_text: string; totals: { visits: N; orders: N; revenue: N; conversion: N; favorites: N; carts: N }; listings: { title: string; visits: N; favorites: N; orders: N; revenue: N }[] };
 type AdRead = { period_seen: string; rows: { title: string; views: N; clicks: N; orders: N; revenue: N; spend: N }[] };
 type KwRead = { period_seen: string; listing_title: string; rows: { keyword: string; views: N; clicks: N; orders: N; revenue: N; spend: N }[] };
+type BuzzRead = { category_seen: string; timeframe_seen: string; rows: { keyword: string; searches: N; clicks: N; ctr: N; competition: N; is_name: boolean }[] };
 type TermRead = { period_seen: string; rows: { term: string; visits: N }[] };
 
 const num = { type: ["number", "null"] } as const;
@@ -30,6 +31,7 @@ const SCHEMA: Record<Kind, object> = {
   reklam: obj({ period_seen: { type: "string" }, rows: { type: "array", items: obj({ title: { type: "string" }, views: num, clicks: num, orders: num, revenue: num, spend: num }) } }),
   kelime: obj({ period_seen: { type: "string" }, listing_title: { type: "string" }, rows: { type: "array", items: obj({ keyword: { type: "string" }, views: num, clicks: num, orders: num, revenue: num, spend: num }) } }),
   arama: obj({ period_seen: { type: "string" }, rows: { type: "array", items: obj({ term: { type: "string" }, visits: num }) } }),
+  trend: obj({ category_seen: { type: "string" }, timeframe_seen: { type: "string" }, rows: { type: "array", items: obj({ keyword: { type: "string" }, searches: num, clicks: num, ctr: num, competition: num, is_name: { type: "boolean" } }) } }),
 };
 const PROMPT: Record<Kind, string> = {
   istatistik:
@@ -38,6 +40,8 @@ const PROMPT: Record<Kind, string> = {
     "This is a screenshot of the Etsy Ads page listing table. Read EXACTLY what is shown, never guess. period_seen: the selected date range. rows: each listing row: title text as shown (drop trailing ellipsis), Views, Clicks, Orders, Revenue (USD number), Spend (USD number); null where not shown.",
   kelime:
     "This is a screenshot of one listing's search-query/keyword table in Etsy Ads. Read EXACTLY what is shown, never guess. period_seen: selected date range. listing_title: the listing title shown on the page (empty string if not visible). rows: every keyword row: the search query text, Views, Clicks, Orders, Revenue (USD), Spend (USD); null where not shown.",
+  trend:
+    "This is a screenshot of the eRank Trend Buzz table. Read EXACTLY what is shown, never guess. category_seen: the Category dropdown value. timeframe_seen: the Timeframe dropdown value (Yesterday, Last 7 days, Last 30 days…). rows: every table row: the Keywords text exactly, Avg Searches, Avg Clicks, Avg CTR (number without %), Etsy Competition — as plain numbers without commas. Use 0 for '< 20' or '< 20%'. Use null for 'Unknown' or anything not visible. is_name: true if the keyword is or contains a brand, trademark, TV show, movie, song, band, celebrity, sports team or league, character, or an Etsy shop/store name (e.g. 'supernatural', 'joyzestore', 'no more mr nice guy'); false for generic shopping phrases.",
   arama: "This is a screenshot of Etsy Stats search terms (how shoppers found the shop). Read EXACTLY what is shown. period_seen: selected range. rows: each search term and its visits.",
 };
 
@@ -239,6 +243,57 @@ export async function POST(req: NextRequest) {
         if (!lid && A.listing_title) report.unmatched.push(A.listing_title.slice(0, 60));
       }
       report.okRows = n;
+    } else if (kind === "trend") {
+      // eRank Trend Buzz → kelime bankası. Aynı okuma iki kez tutmalı; mevcut kelimelerin 12 aylık eğrisi korunur.
+      const items = new Map<string, { keyword: string; searches: number; clicks: number; ctr: number; competition: number | null; chars: number; trend: unknown }>();
+      const { isBlocked } = await import("@/lib/seo");
+      const { loadIpTerms } = await import("@/lib/trend-data");
+      const custom = await loadIpTerms(supabase);
+      const blocked: string[] = [];
+      let weak = 0;
+      for (const { a, b } of reads) {
+        const A = a as BuzzRead;
+        report.period = report.period || `${A.category_seen} · ${A.timeframe_seen}`;
+        const g = agree(A.rows, (b as BuzzRead).rows, (r) => norm(r.keyword), ["searches", "clicks", "ctr", "competition"]);
+        report.unsure.push(...g.bad);
+        for (const r of g.ok) {
+          const k = norm(r.keyword);
+          if (k.length < 3 || k.length > 140) continue;
+          // süzgeç: marka/dizi/ünlü/mağaza adı, telif bankasındaki riskli kelimeler ve ayda 100'den az aranan (ya da bilinmeyen) kelimeler bankaya girmez
+          if (r.is_name || isBlocked(k, custom)) {
+            blocked.push(k);
+            continue;
+          }
+          if ((r.searches ?? 0) < 100) {
+            weak++;
+            continue;
+          }
+          items.set(k, { keyword: k, searches: Math.round(r.searches ?? 0), clicks: Math.round(r.clicks ?? 0), ctr: Math.round(r.ctr ?? 0), competition: r.competition == null ? null : Math.round(r.competition), chars: k.length, trend: [] });
+        }
+      }
+      const keys = [...items.keys()];
+      for (let i = 0; i < keys.length; i += 200) {
+        const { data: old } = await supabase.from("keyword_bank").select("keyword, trend").in("keyword", keys.slice(i, i + 200));
+        for (const o of (old ?? []) as { keyword: string; trend: unknown }[]) {
+          const it = items.get(o.keyword);
+          if (it && Array.isArray(o.trend) && o.trend.length) it.trend = o.trend;
+        }
+      }
+      const before = new Set<string>();
+      for (let i = 0; i < keys.length; i += 200) {
+        const { data: ex } = await supabase.from("keyword_bank").select("keyword").in("keyword", keys.slice(i, i + 200));
+        for (const x of (ex ?? []) as { keyword: string }[]) before.add(x.keyword);
+      }
+      if (items.size) {
+        const { data: kt } = await supabase.rpc("kw_token_get");
+        const { error } = await supabase.rpc("kw_ingest", { p_token: kt as string, p_seed: `trend buzz ${range}`, p_items: [...items.values()], p_failed: false, p_note: report.period });
+        if (error) throw new Error(`Kelime bankasına yazılamadı: ${error.message}`);
+      }
+      report.okRows = items.size;
+      const added = keys.filter((k) => !before.has(k)).length;
+      report.warnings.push(`${added} yeni kelime eklendi, ${items.size - added} kelimenin sayısı güncellendi.`);
+      if (blocked.length) report.warnings.push(`Marka / dizi / ünlü / mağaza adı ya da telif riski olduğu için alınmadı: ${blocked.slice(0, 15).join(", ")}${blocked.length > 15 ? "…" : ""}`);
+      if (weak) report.warnings.push(`${weak} kelime ayda 100'den az arandığı (ya da sayısı bilinmediği) için alınmadı.`);
     } else {
       const out: { period: string; term: string; visits: number }[] = [];
       for (const { a, b } of reads) {

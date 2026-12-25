@@ -1,5 +1,5 @@
 /** Veri yükleme türleri: ne, nereden, ne sıklıkla, ne işe yarar (menüde ve sayfada aynı metin) */
-export type VeriKind = "istatistik" | "reklam" | "kelime" | "arama";
+export type VeriKind = "istatistik" | "reklam" | "kelime" | "arama" | "trend";
 export const KINDS: { id: VeriKind; emoji: string; label: string; often: string; where: string; why: string; steps: string[] }[] = [
   {
     id: "istatistik",
@@ -41,5 +41,18 @@ export const KINDS: { id: VeriKind; emoji: string; label: string; often: string;
     where: "Etsy → Stats → aşağıda \"Etsy search terms\" bölümü (Last 7 days).",
     why: "Müşteriler mağazana hangi aramalarla geliyor. Kelime havuzu gerçek veriyle dolar, etiket önerileri güçlenir.",
     steps: ["Stats'ta tarihi \"Last 7 days\" yap, search terms bölümünü aç.", "Görüntüsünü yapıştır.", "\"Oku ve kaydet\"."],
+  },
+  {
+    id: "trend",
+    emoji: "📈",
+    label: "Kelime bankası (eRank Trend Buzz)",
+    often: "Haftada bir",
+    where: "eRank → Trend Buzz. Marketplace: Etsy, Country: USA, Category: Clothing. İlk sefer Timeframe \"Last 30 days\", sonra haftada bir \"Last 7 days\".",
+    why: "Etsy'de araması hızla yükselen kelimeler kelime bankasına eklenir, bankada olanların arama sayısı güncellenir. Etiket ve başlık önerileri bu kelimeleri de kullanır.",
+    steps: [
+      "eRank'te Trend Buzz sayfasını aç, ayarları yukarıdaki gibi seç.",
+      "Tablonun ekran görüntüsünü al (Win+Shift+S) ve burada Ctrl+V yap. Aşağı kaydırıp her ekranın görüntüsünü al, sayfaları da gez, hepsini yapıştır (bir seferde en fazla 12).",
+      "\"Oku ve kaydet\"e bas. Panel her görüntüyü iki kez okur; iki okumada aynı çıkmayan satırları kaydetmez.",
+    ],
   },
 ];

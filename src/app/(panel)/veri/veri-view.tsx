@@ -19,6 +19,7 @@ const RANGES: Record<VeriKind, { id: string; label: string }[]> = {
   reklam: [{ id: "son30", label: "Son 30 gün" }, { id: "son7", label: "Son 7 gün" }, { id: "yil", label: "Bu yıl (This year)" }, { id: "dun", label: "Dün (Yesterday)" }, { id: "bugun", label: "Bugün (Today)" }],
   kelime: [{ id: "son30", label: "Son 30 gün" }, { id: "son7", label: "Son 7 gün" }],
   arama: [{ id: "son7", label: "Son 7 gün" }, { id: "son30", label: "Son 30 gün" }],
+  trend: [{ id: "son30", label: "Son 30 gün (ilk yükleme)" }, { id: "son7", label: "Son 7 gün (haftalık)" }, { id: "dun", label: "Dün (Yesterday)" }],
 };
 const istToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
 const shift = (d: string, n: number) => new Date(new Date(d + "T12:00:00Z").getTime() + n * 86400_000).toISOString().slice(0, 10);
