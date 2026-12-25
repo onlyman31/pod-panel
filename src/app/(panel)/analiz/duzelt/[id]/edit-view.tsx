@@ -121,7 +121,7 @@ export function EditView({ initial }: { initial: EditData }) {
     autoRan.current = true;
     searchNow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bridge?.ok]);
+  }, [bridge?.ok, noData]);
 
   const done = (text: string, ok = true) => {
     setMsg({ ok, text });
@@ -592,7 +592,7 @@ export function EditView({ initial }: { initial: EditData }) {
               )}
               </div>
             </div>
-            {(erankRunning || waitingTags.length > 0) && (
+            {(erankRunning || noData > 0) && (
               <div className={"mb-3 flex items-center gap-2 rounded-xl px-3 py-2 text-[12.5px] font-semibold " + (erankRunning ? "bg-[#eef3ff] text-[#2f4fb3]" : "bg-[#fff7e6] text-[#7a5a0a]")}>
                 {erankRunning ? (
                   <>
@@ -604,7 +604,7 @@ export function EditView({ initial }: { initial: EditData }) {
                   </>
                 ) : (
                   <span>
-                    ⏸ {waitingTags.length} etiket sırada, eRank araması şu an çalışmıyor
+                    ⏸ {noData} etiketin eRank verisi yok, arama şu an çalışmıyor
                     {bridge && !bridge.ok ? " (köprü eklentisi bu tarayıcıda yanıt vermiyor)" : bridge?.st?.error ? ` (son hata: ${bridge.st.error})` : ""}. &quot;eRank&apos;te şimdi ara&quot;ya bas. Köprü hazır olunca arama kendiliğinden başlar.
                   </span>
                 )}

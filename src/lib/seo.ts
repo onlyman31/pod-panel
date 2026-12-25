@@ -118,7 +118,7 @@ export async function seedKeywords(concept: string, productLabel: string, custom
 
 /** Tasarımı anlatmayan, her ilana uyan kelimeler (etiket doğrulamasında serbest) */
 const LOOSE = new Set(
-  "aesthetic aesthetics cozy cute fun funny humor humorous vintage retro graphic gift gifts present idea ideas lover lovers fan fans season seasonal style lettering art artsy minimalist boho classic modern trendy cool unique novelty soft relaxed".split(" "),
+  "aesthetic aesthetics cozy cute fun funny humor humorous vintage retro graphic gift gifts present idea ideas lover lovers fan fans season seasonal style life lifestyle lettering art artsy minimalist boho classic modern trendy cool unique novelty soft relaxed".split(" "),
 );
 
 /** Bu ürüne (Comfort Colors 1717 kısa kol tişört) ait olmayan etiketler */
@@ -360,18 +360,26 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     const ws = k.match(new RegExp(STYLE.source, "g")) ?? [];
     return ws.every((w) => new RegExp(`\\b${w}`).test(briefL));
   };
+  // ÇAPA: her etiket tasarımın ana konusundan en az bir kelime taşımalı (loon, lake, bird…) — "tree of life", "mom life shirt", "striped shirt" gibi yalnızca yan kelimeye takılanlar elenir
+  const stem = (w: string) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w);
+  const anchors = new Set(
+    [...opts.seeds.flatMap((x) => x.split(" ")), ...mustWords]
+      .map((w) => stem(w.replace(/[^a-z0-9]/g, "")))
+      .filter((w) => w.length >= 3 && !GENERIC.has(w) && !LOOSE.has(w) && !PRODUCT_WORDS.has(w)),
+  );
+  const anchored = (k: string) => !anchors.size || k.split(" ").some((w) => anchors.has(stem(w)));
   for (let i = tags.length - 1; i >= 0; i--) {
     const t = tags[i];
     const twin = tags.findIndex((o, j) => j !== i && core(o.k) === core(t.k) && o.searches >= t.searches);
-    if ((twin >= 0 || !styleOk(t.k)) && !PRODUCT_TAG.test(t.k)) {
-      notes.push(twin >= 0 ? `"${t.k}" başka bir etiketin aynısı olduğu için çıkarıldı` : `"${t.k}" tasarımda olmayan bir tarzı anlattığı için çıkarıldı`);
+    if ((twin >= 0 || !styleOk(t.k) || !anchored(t.k)) && !PRODUCT_TAG.test(t.k)) {
+      notes.push(twin >= 0 ? `"${t.k}" başka bir etiketin aynısı olduğu için çıkarıldı` : !anchored(t.k) ? `"${t.k}" tasarımın ana konusunu içermediği için çıkarıldı` : `"${t.k}" tasarımda olmayan bir tarzı anlattığı için çıkarıldı`);
       keys.delete(dupKey(t.k));
       tags.splice(i, 1);
     }
   }
   const usedCore = () => new Set(tags.map((t) => core(t.k)));
   const strongPool = scored
-    .filter((x) => x.r.avg_searches >= 100 && trueForDesign(x.r.keyword) && tagOk(x.r) && styleOk(x.r.keyword) && !NOT_THIS_PRODUCT.test(x.r.keyword) && fits(x.r.keyword))
+    .filter((x) => x.r.avg_searches >= 100 && trueForDesign(x.r.keyword) && tagOk(x.r) && styleOk(x.r.keyword) && !NOT_THIS_PRODUCT.test(x.r.keyword) && fits(x.r.keyword) && (anchored(x.r.keyword) || PRODUCT_TAG.test(x.r.keyword)))
     .sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r))
     .map((x) => x.r);
   const takeStrong = () =>
