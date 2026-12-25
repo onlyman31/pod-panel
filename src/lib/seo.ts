@@ -352,7 +352,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   // 1) aynı etiketin "shirt/tee/gift" eksik hali (funny bigfoot ↔ funny bigfoot shirt) çift sayılır → zayıfı atılır
   // 2) tasarımda/başlıkta olmayan tarz kelimesi (retro, vintage, boho…) taşıyan etiket atılır
   // 3) ayda 100'den az aranan etiket, kullanılmamış ve tasarıma uyan ≥100'lük bir aday varsa onunla değişir
-  const core = (k: string) => k.split(" ").filter((x) => !/^(shirts?|tees?|tshirts?|gifts?|t-shirts?|t)$/.test(x)).join(" ");
+  const core = (k: string) => k.split(" ").filter((x) => !/^(shirts?|tees?|tshirts?|t-shirts?|t)$/.test(x)).map((x) => (x.length > 3 && x.endsWith("s") && !x.endsWith("ss") ? x.slice(0, -1) : x)).join(" ");
   // tarz / ton / meslek dalı kelimeleri: tasarımda (açıklama, başlık, tasarım kelimeleri) geçmiyorsa etiket uydurmasın ("funny teacher shirt", "art teacher shirt")
   const STYLE = /\b(retro|vintage|boho|minimalist|watercolor|groovy|y2k|aesthetic|kawaii|gothic|western|preppy|funny|sarcastic|hilarious|cute|art|math|science|music|kindergarten|preschool|spanish|english|history|nurse|nursing)\b/;
   const briefL = (opts.concept + " " + opts.words.join(" ")).toLowerCase();
@@ -391,6 +391,19 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     keys.delete(dupKey(t.k));
     keys.add(dupKey(c.keyword));
     tags[i] = { k: c.keyword, searches: c.avg_searches, competition: c.competition, peak: c.peak };
+  }
+
+  // ÇEŞİTLİLİK: aynı ana kelimeden (ör. camping) en fazla 3 etiket; fazlası diğer ana kelimelerin güçlü etiketleriyle değişir
+  for (const w of coverWords) {
+    const withW = tags.filter((t) => hasTok(t.k, w) && !PRODUCT_TAG.test(t.k)).sort((a, b) => b.searches - a.searches);
+    for (const extra of withW.slice(3)) {
+      const c = strongPool.find((x) => !hasTok(x.keyword, w) && !tags.some((t) => t.k === x.keyword) && !keys.has(dupKey(x.keyword)) && !usedCore().has(core(x.keyword)));
+      if (!c) break;
+      const i = tags.indexOf(extra);
+      keys.delete(dupKey(extra.k));
+      keys.add(dupKey(c.keyword));
+      tags[i] = { k: c.keyword, searches: c.avg_searches, competition: c.competition, peak: c.peak };
+    }
   }
 
   let title = cleanText(r.title ?? "")

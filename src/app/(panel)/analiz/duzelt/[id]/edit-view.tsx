@@ -167,7 +167,8 @@ export function EditView({ initial }: { initial: EditData }) {
       if (!s2) return;
       // Zayıf: eRank'te bakılmış ve ayda 100'den az aranan. Verisi olmayan (sırada/bakılmadı) etiketlere dokunulmaz.
       // Aynı anlamdaki etiketler ("alien shirt" ↔ "alien t shirt", "funny bigfoot" ↔ "funny bigfoot shirt") bir kez kalır, çok aranan seçilir.
-      const core = (t: string) => norm(t).split(" ").filter((w) => !/^(shirts?|tees?|tshirts?|t|gifts?)$/.test(w)).join(" ");
+      // "shirt/tee/t-shirt" ve çoğul eki anlamı değiştirmez; "gift" değiştirir (hediye arayan ≠ tişört arayan)
+      const core = (t: string) => norm(t).split(" ").filter((w) => !/^(shirts?|tees?|tshirts?|t)$/.test(w)).map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w)).join(" ");
       const sOf = (t: string) => d.bank[norm(t)]?.searches ?? s2.tags.find((x) => norm(x.k) === norm(t))?.searches ?? null;
       const isWeak = (t: string) => {
         const n = sOf(t);
