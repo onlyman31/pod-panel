@@ -11,6 +11,7 @@ import { SalesTab } from "./sales-tab";
 import { CardsView, type CardRow, type PickRow } from "./cards-view";
 import { PRODUCTS, isProduct } from "@/lib/products";
 import { DesignsTab } from "./designs-tab";
+import { RadarBox } from "./radar-box";
 
 export const maxDuration = 300;
 
@@ -109,6 +110,7 @@ async function cardsContent(supabase: Awaited<ReturnType<typeof createClient>>, 
           </Link>
         ))}
       </div>
+      <RadarBox />
       <CardsView
         cards={(cards ?? []) as CardRow[]}
         connected={!!ai}

@@ -1,0 +1,72 @@
+import { createClient } from "@/lib/supabase/server";
+import { isBlocked } from "@/lib/seo";
+import { loadIpTerms } from "@/lib/trend-data";
+
+type R = { msg_id: number; posted_at: string | null; title: string; url: string; favorites: number | null; price: string | null; fav_per_hour: number | null; reviews_7d: number | null; reviews_24h: number | null; first_listed: string | null };
+const OTHER = /\b(hoodies?|sweatshirts?|sweaters?|crewnecks?|mugs?|tumblers?|posters?|stickers?|ornaments?|blankets?|pillows?|totes?|hats?|socks|onesies?|necklaces?|earrings?|rings?|bracelets?|prints?|canvas)\b/i;
+const time = new Intl.DateTimeFormat("tr-TR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Istanbul" });
+
+// Pod Trend Radar (Podbul'un Telegram kanalı) → son 7 günün yükselen ürünleri, bizim telif ve ürün kurallarımızdan geçerek
+const sinceDays = (d: number) => new Date(Date.now() - d * 86400_000).toISOString();
+
+export async function RadarBox() {
+  const supabase = await createClient();
+  const since = sinceDays(7);
+  const { data, error } = await supabase.from("trend_radar").select("msg_id, posted_at, title, url, favorites, price, fav_per_hour, reviews_7d, reviews_24h, first_listed").gte("posted_at", since).order("posted_at", { ascending: false }).limit(500);
+  if (error || !data?.length) return null;
+  const custom = await loadIpTerms(supabase);
+  // aynı ilan birden çok mesajda geçer: en son ölçümü al
+  const byKey = new Map<string, R>();
+  for (const r of data as R[]) {
+    const k = r.url || r.title.toLowerCase();
+    if (!byKey.has(k)) byKey.set(k, r);
+  }
+  const rows = [...byKey.values()]
+    .map((r) => ({ ...r, risk: isBlocked(r.title, custom), notTee: OTHER.test(r.title) }))
+    .sort((a, b) => Number(a.risk || a.notTee) - Number(b.risk || b.notTee) || (b.fav_per_hour ?? 0) - (a.fav_per_hour ?? 0));
+  const last = (data as R[])[0]?.posted_at;
+  return (
+    <div className="overflow-hidden rounded-xl border border-line bg-white">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+        <div>
+          <div className="text-sm font-bold">📡 Pod Trend Radar · yükselen ürünler</div>
+          <div className="text-xs text-muted">Kaynak: Podbul ekibinin Telegram kanalı · son 7 gün · favori artış hızına göre · telif riski ve tişört dışı ürünler en altta</div>
+        </div>
+        {last && <div className="text-xs text-muted">son mesaj: {time.format(new Date(last))}</div>}
+      </div>
+      <table className="w-full text-sm">
+        <thead className="bg-[#f6f7fb] text-left text-xs text-muted">
+          <tr>
+            <th className="px-3 py-2">Ürün</th>
+            <th className="px-3 py-2 text-right">Favori</th>
+            <th className="px-3 py-2 text-right">Hız</th>
+            <th className="px-3 py-2 text-right">Yorum (7g / 24s)</th>
+            <th className="px-3 py-2">Durum</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.slice(0, 25).map((r) => (
+            <tr key={r.url || r.title} className={"border-t border-line " + (r.risk || r.notTee ? "opacity-60" : "")}>
+              <td className="max-w-[520px] px-3 py-2">
+                {r.url ? (
+                  <a href={r.url} target="_blank" rel="noreferrer" className="line-clamp-2 font-medium hover:underline">
+                    {r.title}
+                  </a>
+                ) : (
+                  <span className="line-clamp-2 font-medium">{r.title}</span>
+                )}
+                <div className="text-[11px] text-muted">{[r.price, r.first_listed ? `ilk yayın ${r.first_listed}` : ""].filter(Boolean).join(" · ")}</div>
+              </td>
+              <td className="px-3 py-2 text-right whitespace-nowrap">{r.favorites?.toLocaleString("tr-TR") ?? "—"}</td>
+              <td className="px-3 py-2 text-right whitespace-nowrap font-semibold">{r.fav_per_hour != null ? `+${r.fav_per_hour.toLocaleString("tr-TR")}/saat` : "—"}</td>
+              <td className="px-3 py-2 text-right whitespace-nowrap">{r.reviews_7d ?? "—"} / {r.reviews_24h ?? "—"}</td>
+              <td className="px-3 py-2 whitespace-nowrap text-xs">
+                {r.risk ? <span className="rounded-full bg-[#fdecec] px-2 py-0.5 font-semibold text-[#a12a2a]">telif riski</span> : r.notTee ? <span className="rounded-full bg-[#eef1f6] px-2 py-0.5 font-semibold text-muted">tişört değil</span> : <span className="rounded-full bg-[#e7f6ec] px-2 py-0.5 font-semibold text-[#1d7a3c]">uygun</span>}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}

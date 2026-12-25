@@ -18,6 +18,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
   const supabase = await createClient();
   const me = await getAuth();
   const uid = me?.id ?? "";
+  const radarKey = (await supabase.rpc("kopru_token_get")).data as string | null;
 
   const [{ data: profile }, { data: conn }, { data: drive }, { data: ai }, { data: dw }, { data: et }, { data: appRow }, { data: shopRows }, { data: tg }, { data: merc }] = await Promise.all([
     supabase.from("profiles").select("company_name").eq("id", uid).maybeSingle(),
@@ -64,6 +65,28 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
       <div className="flex max-w-3xl flex-col gap-6">
         <div className="flex flex-col gap-2">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Genel</h2>
+        <details id="radar" className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Pod Trend Radar okuyucusu</h2>
+            <span className="flex items-center gap-3">
+              <span className="text-xs text-muted">Podbul&apos;un Telegram kanalı → Trendler</span>
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4 text-sm">
+            <p className="text-muted">Bilgisayarındaki küçük program kendi Telegram hesabınla &quot;Pod Trend Radar&quot; kanalının yeni mesajlarını okur ve buraya gönderir. Sadece okur, hiçbir mesaj göndermez. Ürünler Trendler sayfasında ayrı kaynak olarak, telif kontrolünden geçmiş görünür. Mesaj düzeni değişirse Telegram&apos;dan uyarı gelir.</p>
+            <div>
+              <div className="text-xs font-semibold text-muted">Panel anahtarı (programa bir kez yapıştırılır, kimseyle paylaşma)</div>
+              <code className="mt-1 block select-all break-all rounded-lg bg-[#f6f7fb] px-3 py-2 font-mono text-[12px]">{radarKey ?? "—"}</code>
+            </div>
+            <ol className="list-decimal space-y-1 pl-5">
+              <li>Drive&apos;da <b>POD Panel → Telegram Okuyucu</b> klasöründeki <b>baslat.bat</b> dosyasına çift tıkla.</li>
+              <li>İlk seferde senden api_id ve api_hash ister: <b>my.telegram.org</b> → telefon numaranla gir → <b>API development tools</b> → uygulama adı yaz → çıkan iki değeri programa yapıştır.</li>
+              <li>Sonra yukarıdaki panel anahtarını yapıştır, telefon numaranı ve Telegram&apos;a gelen kodu programa yaz.</li>
+              <li>Bitti. Pencereyi küçült; açık kaldıkça 10 dakikada bir yeni mesajları alır.</li>
+            </ol>
+          </div>
+        </details>
         <details id="motor" className="group rounded-xl border border-line bg-white">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
             <h2 className="font-display text-base font-bold">Mockup motoru</h2>
