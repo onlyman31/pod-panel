@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { unEntity, ageDays, diagnose, isDead, statusHelp, scoreListing, statusOf, swapSuggestions, tagPool, toCsv, type ListingRow, type Row, type Stat, type TagStat } from "@/lib/shop-analysis";
 import { KopruCard } from "./kopru-card";
-import { familyOf, finishSync, setBadges, syncListingsPage, type FamilyMember } from "./actions";
+import { familyOf, finishSync, setBadges, syncListingsPage, syncSalesTx, type FamilyMember } from "./actions";
 import { applySwap, checkSwap, type SwapCheck } from "./swap-actions";
 
 type Cart = { period: string; carts: number; listings: number; revenue: number };
@@ -189,14 +189,17 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
         }
       }
       await finishSync(startedAt);
-      setSync({ done, total, msg: `${nf.format(done)} ilan çekildi.` });
+      const sx = await syncSalesTx();
+      setSync({ done, total, msg: `${nf.format(done)} ilan çekildi${sx.ok ? " · satışlar güncellendi" : ` · satışlar alınamadı: ${sx.error}`}.` });
       router.refresh();
     });
   // Köprü artık gece çalışmadığı için: sayfa açıldığında ilan listesi 20 saatten eskiyse Etsy API'sinden kendiliğinden tazelenir
   // (sadece resmî API; günlük görüntülenme kaydı da böylece devam eder)
   const autoRan = useRef(false);
   useEffect(() => {
-    if (autoRan.current || !lastSync || Date.now() - new Date(lastSync).getTime() < 20 * 3600_000) return;
+    // günde bir kez: o gün (İstanbul) henüz çekim yapılmadıysa panel ilk açılışta API'den çeker
+    const ist = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(d);
+    if (autoRan.current || (lastSync && ist(new Date(lastSync)) === ist(new Date()))) return;
     autoRan.current = true;
     runSync();
     // eslint-disable-next-line react-hooks/exhaustive-deps

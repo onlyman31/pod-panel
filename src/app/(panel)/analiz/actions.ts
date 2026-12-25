@@ -131,3 +131,39 @@ export async function familyOf(listingId: number): Promise<FamilyMember[]> {
     return { designId: r.id, listingId: lid, variant: r.variant ?? "", concept: r.concept.slice(0, 90), createdAt: r.created_at, days: since, visits: v, favorites: f, orders: o, verdict };
   });
 }
+
+/** Satış kalemlerini (sipariş + gelir) Etsy API'sinden tazeler — Finans'la aynı kayıt. SADECE OKUR. */
+export async function syncSalesTx(): Promise<{ ok: boolean; n: number; error?: string }> {
+  try {
+    const { etsyCreds, etsyFetch } = await import("@/lib/etsy");
+    const c = await etsyCreds();
+    if (!c.shop_id) return { ok: false, n: 0, error: "Etsy mağazası bulunamadı." };
+    const supabase = await createClient();
+    const { data: lastTx } = await supabase.from("etsy_tx").select("created_at").order("created_at", { ascending: false }).limit(1).maybeSingle();
+    const stopAt = lastTx?.created_at ? new Date(lastTx.created_at as string).getTime() - 3 * 86_400_000 : 0;
+    const money = (m?: { amount: number; divisor: number }) => (m && m.divisor ? Number(m.amount ?? 0) / m.divisor : 0);
+    type RawTx = { transaction_id: number; receipt_id: number; listing_id: number | null; title?: string; quantity?: number; price?: { amount: number; divisor: number }; shipping_cost?: { amount: number; divisor: number }; created_timestamp?: number; create_timestamp?: number };
+    let n = 0;
+    for (let off = 0; off < 5000; off += 100) {
+      const { results } = await etsyFetch<{ results: RawTx[] }>(`/shops/${c.shop_id}/transactions?limit=100&offset=${off}`);
+      if (!results?.length) break;
+      const rows = results.map((t) => ({
+        transaction_id: t.transaction_id,
+        receipt_id: t.receipt_id,
+        listing_id: t.listing_id ?? null,
+        title: (t.title ?? "").slice(0, 300),
+        quantity: t.quantity ?? 1,
+        price: money(t.price),
+        shipping: money(t.shipping_cost),
+        created_at: new Date(((t.created_timestamp ?? t.create_timestamp ?? 0) as number) * 1000).toISOString(),
+      }));
+      await supabase.from("etsy_tx").upsert(rows, { onConflict: "owner_id,transaction_id" });
+      n += rows.length;
+      const oldest = Math.min(...rows.map((r) => new Date(r.created_at).getTime()));
+      if (results.length < 100 || oldest < stopAt) break;
+    }
+    return { ok: true, n };
+  } catch (e) {
+    return { ok: false, n: 0, error: e instanceof Error ? e.message : "Bilinmeyen hata" };
+  }
+}

@@ -9,6 +9,7 @@ const STAT_RANGE: Record<string, string> = { bugun: "today", "7": "last_7", "30"
 const TOTAL_RANGE: Record<string, string> = { bugun: "today", dun: "yesterday", "7": "last_7", "30": "last_30", tum: "all_time" };
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+const nowMs = () => Date.now();
 
 /** Supabase 1000 satır sınırı: sayfaları 4'erli paralel çeker (sıra korunur) */
 async function fetchAll<T>(q: (from: number, to: number) => PromiseLike<{ data: T[] | null }>): Promise<T[]> {
@@ -164,6 +165,100 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
       const sub = (k: "visits" | "orders" | "revenue" | "favorites") => (same && tdTot ? Number(tdTot[k] ?? 0) : 0);
       tot = { ...tot0, visits: (tot0.visits as number) - sub("visits") + sum("visits"), orders: (tot0.orders as number) - sub("orders") + sum("orders"), revenue: Number(tot0.revenue) - sub("revenue") + sum("revenue"), favorites: tot0.favorites == null ? null : (tot0.favorites as number) - sub("favorites") + sum("favorites") };
     }
+  }
+  // ── KESİN VERİ (Etsy API) ──
+  // Sipariş + gelir: Etsy sipariş kayıtları (Finans'la aynı). Görüntülenme + favori: günlük API kayıtlarının farkı.
+  // Ekran görüntüsünden gelen sayılar bunların yerine geçmez.
+  const dayStart = (d: string) => new Date(`${d}T00:00:00+03:00`).getTime();
+  const yday = new Date(dayStart(today) - 12 * 3600_000).toISOString().slice(0, 10);
+  const win: [number, number] | null =
+    period === "tum" ? null : period === "dun" ? [dayStart(yday), dayStart(today)] : period === "bugun" ? [dayStart(today), nowMs() + 1] : [nowMs() - PERIODS[period] * 86_400_000, nowMs() + 1];
+  const txs = await fetchAll<{ listing_id: number | null; quantity: number; price: number; created_at: string }>((a, b) =>
+    supabase.from("etsy_tx").select("listing_id, quantity, price, created_at").order("transaction_id").range(a, b),
+  );
+  if (!tot) tot = { visits: 0, orders: 0, revenue: 0, conversion: null, favorites: null, fetched_at: null } as unknown as typeof tot;
+  if (txs.length) {
+    const zero = (): Stat => ({ visits: 0, favorites: 0, orders: 0, revenue: 0 });
+    const allTx: Record<number, { o: number; r: number }> = {};
+    const perTx: Record<number, { o: number; r: number }> = {};
+    let tO = 0;
+    let tR = 0;
+    for (const t of txs) {
+      if (!t.listing_id) continue;
+      const q = Number(t.quantity) || 1;
+      const rv = q * Number(t.price);
+      const a = (allTx[t.listing_id] ??= { o: 0, r: 0 });
+      a.o += q;
+      a.r += rv;
+      const ts = new Date(t.created_at).getTime();
+      if (!win || (ts >= win[0] && ts < win[1])) {
+        const p = (perTx[t.listing_id] ??= { o: 0, r: 0 });
+        p.o += q;
+        p.r += rv;
+        tO += q;
+        tR += rv;
+      }
+    }
+    for (const r of rows) {
+      const id = r.listing_id;
+      all[id] = { ...(all[id] ?? zero()), orders: allTx[id]?.o ?? 0, revenue: Math.round((allTx[id]?.r ?? 0) * 100) / 100 };
+      stats[id] = { ...(stats[id] ?? zero()), orders: perTx[id]?.o ?? 0, revenue: Math.round((perTx[id]?.r ?? 0) * 100) / 100 };
+    }
+    if (tot) tot = { ...tot, orders: tO, revenue: Math.round(tR * 100) / 100 };
+  }
+  // görüntülenme + favori: dönem başındaki API kaydı ile bugünkü sayı arasındaki fark
+  let snapBase = base;
+  if (period === "dun") {
+    const prev = await fetchAll<{ listing_id: number; views: number; favorites: number }>((a, b) =>
+      supabase.from("listing_snapshots").select("listing_id, views, favorites").eq("day", yday).order("listing_id").range(a, b),
+    );
+    const cur = await fetchAll<{ listing_id: number; views: number; favorites: number }>((a, b) =>
+      supabase.from("listing_snapshots").select("listing_id, views, favorites").eq("day", today).order("listing_id").range(a, b),
+    );
+    if (prev.length && cur.length) {
+      const pm = Object.fromEntries(prev.map((x) => [x.listing_id, x]));
+      snapBase = null;
+      let tv = 0;
+      let tf = 0;
+      for (const c of cur) {
+        const p = pm[c.listing_id];
+        if (!p) continue;
+        const v = Math.max(0, c.views - p.views);
+        const f = Math.max(0, c.favorites - p.favorites);
+        stats[c.listing_id] = { ...(stats[c.listing_id] ?? { visits: 0, favorites: 0, orders: 0, revenue: 0 }), visits: v, favorites: f };
+        tv += v;
+        tf += f;
+      }
+      if (tot) tot = { ...tot, visits: tv, favorites: tf };
+    }
+  }
+  if (snapBase && period !== "dun") {
+    let tv = 0;
+    let tf = 0;
+    for (const r of rows) {
+      const b0 = snapBase[r.listing_id];
+      if (!b0) continue;
+      const v = Math.max(0, (r.views ?? 0) - b0.v);
+      const f = Math.max(0, (r.favorites ?? 0) - b0.f);
+      stats[r.listing_id] = { ...(stats[r.listing_id] ?? { visits: 0, favorites: 0, orders: 0, revenue: 0 }), visits: v, favorites: f };
+      tv += v;
+      tf += f;
+    }
+    if (tot) tot = { ...tot, visits: tv, favorites: tf };
+  }
+  if (period === "tum") {
+    // tüm zamanlar: Etsy'nin ilan başına toplam görüntülenme ve favori sayısı (API)
+    let tv = 0;
+    let tf = 0;
+    for (const r of rows) {
+      const v = r.views ?? 0;
+      const f = r.favorites ?? 0;
+      stats[r.listing_id] = { ...(stats[r.listing_id] ?? { visits: 0, favorites: 0, orders: 0, revenue: 0 }), visits: v, favorites: f };
+      all[r.listing_id] = { ...(all[r.listing_id] ?? { visits: 0, favorites: 0, orders: 0, revenue: 0 }), visits: v, favorites: f };
+      tv += v;
+      tf += f;
+    }
+    if (tot) tot = { ...tot, visits: tv, favorites: tf };
   }
   const { data: carts } = await pCarts;
   // Kaynak: panelden çıkan ilanlar nereden geldi (trend / referans / ürün ailesi-grup)
