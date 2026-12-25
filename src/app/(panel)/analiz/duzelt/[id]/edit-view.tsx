@@ -183,7 +183,8 @@ export function EditView({ initial }: { initial: EditData }) {
         if ((sOf(t) ?? 0) > (sOf(merged[at]) ?? 0)) merged[at] = t;
       };
       tags.filter((t) => !isWeak(t)).forEach(put);
-      s2.tags.map((x) => x.k).forEach(put);
+      // yeni eklenen etiket de ayda en az 100 aranmalı; zayıf yeni etiket eski zayıf etiketin yerine geçmez
+      s2.tags.filter((x) => (x.searches ?? 0) >= 100).map((x) => x.k).forEach(put);
       // fazlaysa en az arananı çıkar (ürün etiketi "comfort colors…" hariç); eksikse en iyi zayıf eskilerle tamamla
       while (merged.length > 13) {
         const idx = merged.reduce((lo, t, k) => (/comfort colors/.test(t) ? lo : lo < 0 || (sOf(t) ?? 0) < (sOf(merged[lo]) ?? 0) ? k : lo), -1);
@@ -194,7 +195,8 @@ export function EditView({ initial }: { initial: EditData }) {
       const added = next.filter((t) => !tags.some((x) => norm(x) === norm(t)));
       setTags(next);
       setFresh(added.map(norm));
-      const note = untouched ? ` eRank verisi henüz gelmemiş ${untouched} etikete dokunulmadı; "eRank'te şimdi ara" ile arat, sonra tekrar bas.` : "";
+      const weakLeft = next.filter(isWeak).length;
+      const note = (weakLeft ? ` ${weakLeft} etiket için ayda 100+ aranan uygun kelime bulunamadı, eskisi kaldı.` : "") + (untouched ? ` eRank verisi henüz gelmemiş ${untouched} etikete dokunulmadı; "eRank'te şimdi ara" ile arat, sonra tekrar bas.` : "");
       setMsg({ ok: true, text: (added.length ? `${added.length} zayıf etiket eRank'te aranan etiketlerle değişti (mor olanlar). Beğenirsen sağdan onayla.` : "Değiştirilecek zayıf etiket yok.") + note });
     });
 

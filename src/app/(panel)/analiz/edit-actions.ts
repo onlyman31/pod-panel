@@ -229,7 +229,7 @@ export async function prepareSuggest(lid: number, title: string, tags: string[],
     const custom = await loadIpTerms(supabase);
     const r = await askJson<{ brief: string; seeds: string[]; design_words: string[] }>({
       system:
-        "You are an Etsy SEO expert for a US print-on-demand shop selling Comfort Colors t-shirts. Look at the listing's cover image (the shirt design), its current title and tags. Return: brief = 1-2 English sentences describing exactly what is printed on the shirt (text, subject, style) and who would buy it; seeds = 4 short Etsy search phrases (2-4 words, lowercase) real US shoppers type to find exactly this shirt, each a different angle (main theme, occasion, recipient, style), ending in shirt/tee where natural; design_words = 4-8 lowercase English words or 2-word phrases for what is actually drawn or written on the design. Never use brands, teams, celebrities, characters, movies, songs or trademarks, nor 'most likely to' or 'road trip'.",
+        "You are an Etsy SEO expert for a US print-on-demand shop selling Comfort Colors t-shirts. Look at the listing's cover image (the shirt design), its current title and tags. Return: brief = 1-2 English sentences describing exactly what is printed on the shirt (text, subject, style) and who would buy it; seeds = 8 short Etsy search phrases (2-4 words, lowercase) real US shoppers type: first 4 find exactly this shirt, each a different angle (main subject, occasion, recipient, style), ending in shirt/tee where natural; last 4 are close related niches the same buyer also searches, still about the design's subject (e.g. for a harbor seal design: 'sea lion shirt', 'ocean animal tee', 'marine biologist gift', 'beach lover gift'), so there are enough real searched keywords; design_words = 4-8 lowercase English words or 2-word phrases for what is actually drawn or written on the design. Never use brands, teams, celebrities, characters, movies, songs or trademarks, nor 'most likely to' or 'road trip'.",
       user: JSON.stringify({ title, tags }),
       images: cover ? [cover] : undefined,
       schemaName: "listing_seeds",
@@ -241,7 +241,7 @@ export async function prepareSuggest(lid: number, title: string, tags: string[],
       },
       timeoutMs: 60000,
     });
-    const seeds = [...new Set((r.seeds ?? []).map(normKw))].filter((x) => x.split(" ").length >= 2 && x.length <= 60 && !isBlocked(x, custom)).slice(0, 4);
+    const seeds = [...new Set((r.seeds ?? []).map(normKw))].filter((x) => x.split(" ").length >= 2 && x.length <= 60 && !isBlocked(x, custom)).slice(0, 8);
     const words = [...new Set((r.design_words ?? []).map(normKw))].filter((w) => w.length >= 3 && !isBlocked(w, custom)).slice(0, 10);
     if (!seeds.length) return { ok: false, error: "Arama kelimesi çıkarılamadı, tekrar dene." };
     // aranacaklar: tohumlar + ilanın eRank'te bakılmamış etiketleri
