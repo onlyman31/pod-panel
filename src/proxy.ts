@@ -38,7 +38,8 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  if (user && isLogin) {
+  // şifre yenileme adımları giriş yapmış kişiye de açık olmalı (bağlantı oturum açar)
+  if (user && isLogin && !path.startsWith("/giris/yeni-sifre") && !path.startsWith("/giris/dogrula")) {
     const url = request.nextUrl.clone();
     url.pathname = "/magazalar";
     url.search = "";

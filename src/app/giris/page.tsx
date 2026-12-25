@@ -54,6 +54,9 @@ export default function LoginPage() {
         >
           {pending ? "Giriş yapılıyor…" : "Giriş yap"}
         </button>
+        <a href="/giris/sifre" className="text-center text-[13px] font-semibold text-muted hover:text-accent">
+          Şifremi unuttum
+        </a>
       </form>
     </main>
   );
