@@ -119,10 +119,17 @@ export async function POST(req: NextRequest) {
       // KONTROL 1: görüntüdeki dönem seçilen dönemle aynı mı (yanlış tarih seçiliyse hiçbir şey kaydedilmez)
       const PER: Record<string, RegExp> = { dun: /yesterday|dün/i, son7: /7/, son30: /30/, tum: /all\s*time|tüm/i };
       const LBL: Record<string, string> = { dun: "Dün", son7: "Son 7 gün", son30: "Son 30 gün", tum: "Tüm zamanlar" };
+      // tablo sayfalarının görüntüsünde tarih seçici görünmez: dönemi sadece gösteren görüntülerden kontrol et
+      let matched = false;
       for (const { a, b } of reads) {
-        const seen = `${(a as StatRead).period_seen} ${(b as StatRead).period_seen}`;
-        if (!PER[range]?.test(seen)) return NextResponse.json({ ok: false, error: `Görüntüde seçili dönem "${(a as StatRead).period_seen || "okunamadı"}" görünüyor, sen "${LBL[range] ?? range}" seçtin. Etsy'de aynı dönemi seçip görüntüyü yeniden al. Hiçbir şey kaydedilmedi.` });
+        const pa = ((a as StatRead).period_seen ?? "").trim();
+        const pb = ((b as StatRead).period_seen ?? "").trim();
+        const seen = `${pa} ${pb}`.trim();
+        if (!seen) continue;
+        if (!PER[range]?.test(seen)) return NextResponse.json({ ok: false, error: `Görüntüde seçili dönem "${pa || pb}" görünüyor, sen "${LBL[range] ?? range}" seçtin. Etsy'de aynı dönemi seçip görüntüyü yeniden al. Hiçbir şey kaydedilmedi.` });
+        matched = true;
       }
+      if (!matched) return NextResponse.json({ ok: false, error: `Hiçbir görüntüde Etsy'de seçili dönem görünmüyor. İlk görüntüyü sayfanın en üstünden, tarih seçicisi (${LBL[range] ?? range}) görünecek şekilde al. Hiçbir şey kaydedilmedi.` });
       if (rg === "yesterday") {
         const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
         const want = new Date(yday + "T12:00:00Z");
