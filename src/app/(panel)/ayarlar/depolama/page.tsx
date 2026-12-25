@@ -7,6 +7,7 @@ type R = {
   total: number;
   files: number;
   byBucket: { bucket: string; bytes: number; files: number }[];
+  kinds?: { kind: string; files: number; bytes: number; old14: number; old14b: number }[];
   groups: { folder: string; files: number; bytes: number; old30: number; old30b: number }[];
   largest: { bucket: string; path: string; size: number; at: string }[];
 };
@@ -44,6 +45,31 @@ export default function Depolama() {
               </div>
             ))}
           </div>
+          {!!r.kinds?.length && (
+            <div className="overflow-hidden rounded-xl border border-line bg-white">
+              <div className="px-3 py-2 text-sm font-bold">Tasarımlar klasörü: dosya türlerine göre</div>
+              <table className="w-full text-sm">
+                <thead className="bg-[#f6f7fb] text-left text-xs text-muted">
+                  <tr>
+                    <th className="px-3 py-2">Tür</th>
+                    <th className="px-3 py-2 text-right">Dosya</th>
+                    <th className="px-3 py-2 text-right">Boyut</th>
+                    <th className="px-3 py-2 text-right">14 günden eski</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {r.kinds.map((k) => (
+                    <tr key={k.kind} className="border-t border-line">
+                      <td className="px-3 py-2">{k.kind}</td>
+                      <td className="px-3 py-2 text-right">{k.files.toLocaleString("tr-TR")}</td>
+                      <td className="px-3 py-2 text-right font-semibold">{mb(k.bytes)}</td>
+                      <td className="px-3 py-2 text-right text-muted">{k.old14 ? `${k.old14} · ${mb(k.old14b)}` : "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
           <div className="overflow-hidden rounded-xl border border-line bg-white">
             <table className="w-full text-sm">
               <thead className="bg-[#f6f7fb] text-left text-xs text-muted">

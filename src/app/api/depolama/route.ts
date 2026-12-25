@@ -3,6 +3,9 @@ import { createClient, getAuth } from "@/lib/supabase/server";
 
 export const maxDuration = 60;
 
+// Mockup motoru için tasarımın küçültülmüş kopyaları: her mockup üretiminde yeniden yazılır, yoksa baskı dosyasından yeniden üretilir
+const MOCK_CACHE = /-(mock|mock-dark|mock-light|mock-lightm|mockraw|mockraw2)\.png$/;
+
 type Obj = { bucket: string; path: string; size: number; at: string };
 
 // Depolama raporu: kendi klasöründeki tüm dosyaları sayar (SADECE OKUR, hiçbir şey silmez)
@@ -40,12 +43,32 @@ export async function GET() {
     }
     groups.set(key, g);
   }
+  const kindOf = (p: string) => {
+    const n = p.split("/").pop() ?? "";
+    if (MOCK_CACHE.test(n)) return "Mockup motoru kopyası (yeniden üretilir)";
+    if (/-print(-dark)?\.png$/.test(n)) return "Baskı dosyası";
+    if (/-s\.png$/.test(n)) return "Küçük önizleme";
+    return "Diğer";
+  };
+  const kinds = new Map<string, { files: number; bytes: number; old14: number; old14b: number }>();
+  for (const o of out.filter((x) => x.bucket === "designs")) {
+    const k = kindOf(o.path);
+    const g = kinds.get(k) ?? { files: 0, bytes: 0, old14: 0, old14b: 0 };
+    g.files++;
+    g.bytes += o.size;
+    if (o.at && now - new Date(o.at).getTime() > 14 * 86_400_000) {
+      g.old14++;
+      g.old14b += o.size;
+    }
+    kinds.set(k, g);
+  }
   const total = out.reduce((s, o) => s + o.size, 0);
   return NextResponse.json({
     ok: true,
     total,
     files: out.length,
     byBucket: ["designs", "mockups"].map((b) => ({ bucket: b, bytes: out.filter((o) => o.bucket === b).reduce((s, o) => s + o.size, 0), files: out.filter((o) => o.bucket === b).length })),
+    kinds: [...kinds.entries()].map(([kind, g]) => ({ kind, ...g })).sort((a, b) => b.bytes - a.bytes),
     groups: [...groups.entries()].map(([k, g]) => ({ folder: k, ...g })).sort((a, b) => b.bytes - a.bytes).slice(0, 60),
     largest: [...out].sort((a, b) => b.size - a.size).slice(0, 25).map((o) => ({ ...o, path: o.path.split("/").slice(1).join("/") })),
   });
@@ -64,6 +87,30 @@ export async function POST(req: NextRequest) {
   };
   const supabase = await createClient();
   const result: Record<string, { files: number; bytes: number }> = {};
+  // 14 günden eski tasarımların mockup motoru kopyaları (yeni tasarımlara dokunmaz: onlar hâlâ kullanılıyor olabilir)
+  if ((b.what ?? []).includes("mockcache")) {
+    const files: { path: string; size: number }[] = [];
+    for (let offset = 0; ; offset += 1000) {
+      const { data } = await supabase.storage.from("designs").list(me.id, { limit: 1000, offset });
+      if (!data?.length) break;
+      for (const f of data) {
+        const at = f.created_at ?? f.updated_at ?? "";
+        if (f.id != null && MOCK_CACHE.test(f.name) && at && Date.now() - new Date(at).getTime() > 14 * 86_400_000)
+          files.push({ path: `${me.id}/${f.name}`, size: Number((f.metadata as { size?: number } | null)?.size ?? 0) });
+      }
+      if (data.length < 1000) break;
+    }
+    let done = 0;
+    let bytes = 0;
+    for (let i = 0; i < files.length; i += 100) {
+      const part = files.slice(i, i + 100);
+      const { error } = await supabase.storage.from("designs").remove(part.map((f) => f.path));
+      if (error) return NextResponse.json({ ok: false, error: `Silinirken hata: ${error.message}`, result });
+      done += part.length;
+      bytes += part.reduce((s, f) => s + f.size, 0);
+    }
+    result.mockcache = { files: done, bytes };
+  }
   for (const w of (b.what ?? []).filter((x) => x in ALLOWED)) {
     const { bucket, prefix } = ALLOWED[w];
     const files: { path: string; size: number }[] = [];
