@@ -87,15 +87,23 @@ export async function POST(req: NextRequest) {
   };
   const supabase = await createClient();
   const result: Record<string, { files: number; bytes: number }> = {};
-  // 14 günden eski tasarımların mockup motoru kopyaları (yeni tasarımlara dokunmaz: onlar hâlâ kullanılıyor olabilir)
+  // Mockup motoru kopyaları: Etsy'ye yüklenmiş ya da 14 günden eski tasarımlarınki (yeni, yüklenmemiş tasarımlara dokunmaz)
   if ((b.what ?? []).includes("mockcache")) {
+    // Etsy'ye yüklenmiş tasarımlar: mockupları bitti, motor kopyasına artık gerek yok
+    const onEtsy = new Set<string>();
+    for (let from = 0; ; from += 1000) {
+      const { data } = await supabase.from("designs").select("id").not("etsy->>listingId", "is", null).range(from, from + 999);
+      for (const x of (data ?? []) as { id: string }[]) onEtsy.add(x.id);
+      if (!data || data.length < 1000) break;
+    }
     const files: { path: string; size: number }[] = [];
     for (let offset = 0; ; offset += 1000) {
       const { data } = await supabase.storage.from("designs").list(me.id, { limit: 1000, offset });
       if (!data?.length) break;
       for (const f of data) {
         const at = f.created_at ?? f.updated_at ?? "";
-        if (f.id != null && MOCK_CACHE.test(f.name) && at && Date.now() - new Date(at).getTime() > 14 * 86_400_000)
+        const did = f.name.match(/^([0-9a-f-]{36})-/)?.[1] ?? "";
+        if (f.id != null && MOCK_CACHE.test(f.name) && ((at && Date.now() - new Date(at).getTime() > 14 * 86_400_000) || onEtsy.has(did)))
           files.push({ path: `${me.id}/${f.name}`, size: Number((f.metadata as { size?: number } | null)?.size ?? 0) });
       }
       if (data.length < 1000) break;
