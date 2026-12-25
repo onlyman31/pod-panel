@@ -427,11 +427,13 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     const SMALL = new Set(["and", "for", "the", "with", "of", "to", "in", "on", "a", "an"]);
     const foreign = (t: string) =>
       t.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !SMALL.has(w) && !GENERIC.has(w) && !LOOSE.has(w) && !PRODUCT_WORDS.has(w) && w !== "colors" && !allowed.has(stem0(w)));
-    const okTitle = (t: string) => !!t && mustWords.every((w) => hasWord(t, w)) && !foreign(t).length && !repeatedWords(t).length;
+    // kişiye özel olmayan ilanda "Custom / Personalized" yazılmaz (alıcı isim basılacak sanır)
+    const fakeCustom = (t: string) => personal === "none" && /\b(custom|personali[sz]ed)\b/i.test(t);
+    const okTitle = (t: string) => !!t && mustWords.every((w) => hasWord(t, w)) && !foreign(t).length && !repeatedWords(t).length && !fakeCustom(t);
     if (top.length >= 3 && !okTitle(r.title ?? "")) {
       for (let attempt = 0; attempt < 2; attempt++) {
         const fx = await askJson<{ title: string }>({
-          system: `Write one Etsy title for a Comfort Colors t-shirt. EXACTLY 13 or 14 words, max 140 characters, phrases separated by commas. "Comfort Colors" within the first 6 words. Build it from these eRank-verified search phrases (most searched first), using the first 3 of them as whole phrases: ${JSON.stringify(top)}. It MUST contain these words: ${JSON.stringify(mustWords)}. Use ONLY words from those phrases or from the design words ${JSON.stringify(opts.words)} (plus Comfort Colors, Tee, Shirt, Gift, and, for). NO WORD MAY APPEAR TWICE (except and/for). Never brands, trademarks, "Most Likely To" or "Road Trip".${opts.usedLeads.length ? ` Must NOT start with: ${JSON.stringify(opts.usedLeads.slice(0, 40))}.` : ""}${attempt ? ` Previous attempt was rejected: missing required words or used words not in the lists.` : ""} Return only the title.`,
+          system: `Write one Etsy title for a Comfort Colors t-shirt. EXACTLY 13 or 14 words, max 140 characters, phrases separated by commas. "Comfort Colors" within the first 6 words. Build it from these eRank-verified search phrases (most searched first), using the first 3 of them as whole phrases: ${JSON.stringify(top)}. It MUST contain these words: ${JSON.stringify(mustWords)}. Use ONLY words from those phrases or from the design words ${JSON.stringify(opts.words)} (plus Comfort Colors, Tee, Shirt, Gift, and, for).${personal === "none" ? " Never use Custom or Personalized." : ""} NO WORD MAY APPEAR TWICE (except and/for). Never brands, trademarks, "Most Likely To" or "Road Trip".${opts.usedLeads.length ? ` Must NOT start with: ${JSON.stringify(opts.usedLeads.slice(0, 40))}.` : ""}${attempt ? ` Previous attempt was rejected: missing required words or used words not in the lists.` : ""} Return only the title.`,
           user: opts.concept,
           schemaName: "title",
           schema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" } } },
