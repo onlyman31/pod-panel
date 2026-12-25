@@ -1,0 +1,58 @@
+// Başlık kuralı (saf fonksiyon, test edilebilir):
+// [Custom Name] [ana kelimeler + slogan], Comfort Colors <etiket>, <etiket>, ...
+// - etiketler AYNEN geçer (puan kartı: en az 3), en çok aranan önce
+// - hiçbir kelime iki kez geçmez, en fazla 140 karakter
+// - en çok aranan ana kelimeler (mothman, cryptid…) asla düşmez
+import { repeatedWords } from "./seo-score";
+
+export type RuleTag = { k: string; searches: number };
+const tc = (x: string) => x.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+const words = (t: string) => t.toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
+export const tagsInTitle = (t: string, tags: RuleTag[]) => tags.filter((x) => (" " + t.toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + x.k + " ")).length;
+
+export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: string; hookCands: string[][]; okWord: (w: string) => boolean }): string {
+  const { tags, pre } = o;
+  const must = o.mustWords.map((w) => w.toLowerCase());
+  const touches = (k: string) => must.some((w) => words(k).includes(w));
+  const ordered = [...tags].filter((x) => x.k !== "comfort colors").sort((a, b) => Number(touches(b.k)) - Number(touches(a.k)) || b.searches - a.searches);
+  const cc = ordered.find((x) => /^comfort colors /.test(x.k));
+  const segs: string[] = [];
+  const joinAll = (head: string, ss: string[]) => (head ? [head, ...ss] : ss).join(", ");
+  for (const x of cc ? [cc, ...ordered.filter((y) => y !== cc)] : ordered) {
+    const seg = segs.length === 0 && !/^comfort colors/.test(x.k) ? `Comfort Colors ${tc(x.k)}` : tc(x.k);
+    const cand = joinAll(pre, [...segs, seg]);
+    if (cand.length > 140 || repeatedWords(cand).length) continue;
+    segs.push(seg);
+  }
+  const body = () => segs.join(", ");
+  const used = () => new Set(words(`${pre} ${body()}`));
+  // slogan: aday cümlenin kullanılmamış sözcüklerinden oluşan İLK BİTİŞİK parça (en az 2, en fazla 4 sözcük) — cümle bozulmaz
+  let extra: string[] = [];
+  for (const cand of o.hookCands) {
+    let run: string[] = [];
+    for (const w of cand) {
+      const ok = !/^(custom|personali[sz]ed|name|photo)$/i.test(w) && !used().has(w.toLowerCase()) && o.okWord(w) && !run.some((v) => v.toLowerCase() === w.toLowerCase());
+      if (ok) run.push(w);
+      else if (run.length >= 2) break;
+      else run = [];
+      if (run.length === 4) break;
+    }
+    if (run.length >= 2) {
+      extra = run;
+      break;
+    }
+  }
+  // etiketlerle ve sloganla girmeyen ana kelimeler sloganın arkasına (asla atılmaz)
+  const missMust = must.filter((w) => !used().has(w) && !extra.some((v) => v.toLowerCase() === w)).map(tc);
+  const make = () => joinAll([pre, ...extra, ...missMust].filter(Boolean).join(" "), segs);
+  let t = make();
+  // sığdır: önce slogan sözcükleri, sonra en az aranan etiket çıkar (en az 3 etiket kalır)
+  while (t.length > 140 || repeatedWords(t).length) {
+    if (extra.length > 2) extra = extra.slice(0, -1);
+    else if (extra.length) extra = [];
+    else if (segs.length > 3) segs.pop();
+    else break;
+    t = make();
+  }
+  return tc(t);
+}

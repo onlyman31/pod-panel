@@ -82,6 +82,7 @@ More designs from our shop:
 https://www.etsy.com/shop/SahinKayaStudio`;
 
 export { MATERIALS, repeatedWords, tagsInText, seoScore } from "./seo-score";
+import { buildRuleTitle } from "./title-rule";
 import { repeatedWords, tagsInText } from "./seo-score";
 
 export const normKw = (s: string) => s.toLowerCase().replace(/[^a-z0-9' &-]+/g, " ").replace(/\s+/g, " ").trim();
@@ -461,39 +462,8 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
       // slogan: yapay zekânın ilk başlığında "Comfort Colors"tan önceki tasarım sözcükleri; yoksa mevcut Etsy başlığının ilk parçası
       const fromAi = aiTitle0.split(/,|comfort colors/i)[0].split(/\s+/).filter((w) => w && !GEN.test(w));
       const fromCur = cur.split(",")[0].split(/\s+/).filter((w) => w && !GEN.test(w));
-      // önce etiketler (en çok aranan, tekrar yok), sonra sloganın etiketlerde olmayan sözcükleri başa
       const pre = personal === "photo" ? "Custom Photo" : personal !== "none" ? "Custom Name" : "";
-      const ordered = [...tags]
-        .filter((x) => x.k !== "comfort colors")
-        .sort((a, b) => Number(mustWords.some((w) => hasTok(b.k, w))) - Number(mustWords.some((w) => hasTok(a.k, w))) || b.searches - a.searches);
-      const cc = ordered.find((x) => /^comfort colors /.test(x.k));
-      let body = "";
-      let first = true;
-      for (const x of cc ? [cc, ...ordered.filter((y) => y !== cc)] : ordered) {
-        const seg = first && !/^comfort colors/.test(x.k) ? `Comfort Colors ${tc(x.k)}` : tc(x.k);
-        const cand = body ? `${body}, ${seg}` : seg;
-        if (`${pre} ${cand}`.length > 128 || repeatedWords(`${pre} ${cand}`).length) continue;
-        body = cand;
-        first = false;
-      }
-      const used = new Set(`${pre} ${body}`.toLowerCase().split(/[^a-z0-9']+/));
-      // en çok aranan ana kelimeler (mothman, cryptid…) etiketlerle girmediyse sloganın başına eklenir
-      const missMust = mustWords.filter((w) => !hasWord(`${pre} ${body}`, w)).map(tc);
-      const notPre = (w: string) => !/^(custom|personali[sz]ed|name|photo)$/i.test(w);
-      let hook: string[] = [];
-      for (const cand of [fromCur, fromAi]) {
-        const left = [...missMust, ...cand.filter((w) => notPre(w) && !used.has(w.toLowerCase()) && !foreign(w).length && !missMust.some((m) => m.toLowerCase() === w.toLowerCase()))].slice(0, Math.max(4, missMust.length));
-        if (left.length >= 2) {
-          hook = left;
-          break;
-        }
-      }
-      let t = "";
-      for (let n = hook.length; n >= 0; n--) {
-        const head = [pre, ...hook.slice(0, n)].filter(Boolean).join(" ");
-        t = head ? `${head}, ${body}` : body;
-        if (t.length <= 140 && !repeatedWords(t).length && (n === 0 || n >= 2)) break;
-      }
+      let t = buildRuleTitle({ tags: tags.map((x) => ({ k: x.k, searches: x.searches })), mustWords, pre, hookCands: [fromCur, fromAi], okWord: (w) => !foreign(w).length });
       t = tc(t);
       if (tagsIn(t) >= 3 && !repeatedWords(t).length) {
         r = { ...r, title: t };
