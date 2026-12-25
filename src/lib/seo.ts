@@ -402,10 +402,11 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   }
 
   // ÇEŞİTLİLİK: aynı ana kelimeden (ör. camping) en fazla 3 etiket; fazlası diğer ana kelimelerin güçlü etiketleriyle değişir
-  for (const w of coverWords) {
-    const withW = tags.filter((t) => hasTok(t.k, w) && !PRODUCT_TAG.test(t.k)).sort((a, b) => b.searches - a.searches);
+  const divWords = [...new Set(tags.flatMap((t) => t.k.split(" ").map(stem)))].filter((w) => w.length >= 3 && !GENERIC.has(w) && !LOOSE.has(w) && !PRODUCT_WORDS.has(w) && w !== "comfort" && w !== "color");
+  for (const w of divWords) {
+    const withW = tags.filter((t) => t.k.split(" ").some((x) => stem(x) === w) && !PRODUCT_TAG.test(t.k)).sort((a, b) => b.searches - a.searches);
     for (const extra of withW.slice(3)) {
-      const c = strongPool.find((x) => !hasTok(x.keyword, w) && !tags.some((t) => t.k === x.keyword) && !keys.has(dupKey(x.keyword)) && !usedCore().has(core(x.keyword)));
+      const c = strongPool.find((x) => !x.keyword.split(" ").some((y) => stem(y) === w) && !divWords.some((d) => d !== w && x.keyword.split(" ").some((y) => stem(y) === d) && tags.filter((t) => t.k.split(" ").some((z) => stem(z) === d)).length >= 3) && !tags.some((t) => t.k === x.keyword) && !keys.has(dupKey(x.keyword)) && !usedCore().has(core(x.keyword)));
       if (!c) break;
       const i = tags.indexOf(extra);
       keys.delete(dupKey(extra.k));
