@@ -194,12 +194,15 @@ export async function writeSeo(opts: {
 
   // KURAL (Ercan): başlık, bu tasarım için en çok aranan kelimeleri kesinlikle içermeli (ör. mothman, cryptid) — düşürülemez, eş anlamlıyla değiştirilemez
   const PRODUCT_WORDS = new Set(["comfort", "colors", "shirt", "shirts", "tee", "tees", "tshirt", "t-shirt", "oversized", "garment", "dyed", "graphic", "gift", "gifts"]);
+  const stem0 = (w: string) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w);
+  // ana kelime adayı yalnızca tasarımın kendi kelimeleri olabilir ("stuffed animal" içindeki "stuffed" sayılmaz)
+  const designTok = new Set([...opts.words, ...opts.seeds].flatMap((x) => x.split(" ")).map((w) => stem0(w.replace(/[^a-z0-9]/g, ""))));
   const tokScore = new Map<string, number>();
   for (const x of scored) {
     if (x.rel <= 0) continue;
     for (const w of x.r.keyword.split(" ")) {
       const t = w.replace(/[^a-z0-9]/g, "");
-      if (t.length < 3 || GENERIC.has(t) || LOOSE.has(t) || PRODUCT_WORDS.has(t)) continue;
+      if (t.length < 3 || GENERIC.has(t) || LOOSE.has(t) || PRODUCT_WORDS.has(t) || !designTok.has(stem0(t))) continue;
       tokScore.set(t, Math.max(tokScore.get(t) ?? 0, x.r.avg_searches));
     }
   }
@@ -413,6 +416,37 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
       keys.add(dupKey(c.keyword));
       tags[i] = { k: c.keyword, searches: c.avg_searches, competition: c.competition, peak: c.peak };
     }
+  }
+
+  // BAŞLIK SON ETİKETLERDEN YAZILIR: en çok aranan doğrulanmış etiketler başlıkta geçer; tasarımda / etiketlerde olmayan kelime giremez
+  {
+    const top = [...tags].filter((t) => !PRODUCT_TAG.test(t.k)).sort((a, b) => b.searches - a.searches).slice(0, 6).map((t) => t.k);
+    const allowed = new Set(
+      [...tags.map((t) => t.k), ...opts.words, ...opts.seeds, opts.concept.toLowerCase()].flatMap((x) => x.toLowerCase().split(/[^a-z0-9]+/)).map(stem0),
+    );
+    const SMALL = new Set(["and", "for", "the", "with", "of", "to", "in", "on", "a", "an"]);
+    const foreign = (t: string) =>
+      t.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !SMALL.has(w) && !GENERIC.has(w) && !LOOSE.has(w) && !PRODUCT_WORDS.has(w) && w !== "colors" && !allowed.has(stem0(w)));
+    const okTitle = (t: string) => !!t && mustWords.every((w) => hasWord(t, w)) && !foreign(t).length && !repeatedWords(t).length;
+    if (top.length >= 3 && !okTitle(r.title ?? "")) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const fx = await askJson<{ title: string }>({
+          system: `Write one Etsy title for a Comfort Colors t-shirt. EXACTLY 13 or 14 words, max 140 characters, phrases separated by commas. "Comfort Colors" within the first 6 words. Build it from these eRank-verified search phrases (most searched first), using the first 3 of them as whole phrases: ${JSON.stringify(top)}. It MUST contain these words: ${JSON.stringify(mustWords)}. Use ONLY words from those phrases or from the design words ${JSON.stringify(opts.words)} (plus Comfort Colors, Tee, Shirt, Gift, and, for). NO WORD MAY APPEAR TWICE (except and/for). Never brands, trademarks, "Most Likely To" or "Road Trip".${opts.usedLeads.length ? ` Must NOT start with: ${JSON.stringify(opts.usedLeads.slice(0, 40))}.` : ""}${attempt ? ` Previous attempt was rejected: missing required words or used words not in the lists.` : ""} Return only the title.`,
+          user: opts.concept,
+          schemaName: "title",
+          schema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" } } },
+          timeoutMs: 45000,
+        }).catch(() => null);
+        const t2 = cleanText(fx?.title ?? "");
+        if (okTitle(t2)) {
+          r = { ...r, title: t2 };
+          break;
+        }
+      }
+    }
+    if (mustWords.every((w) => hasWord(r.title ?? "", w))) for (let i = notes.length - 1; i >= 0; i--) if (notes[i].startsWith("UYARI: önerilen başlıkta en çok aranan")) notes.splice(i, 1);
+    const fr = foreign(r.title ?? "");
+    if (fr.length) notes.push(`UYARI: önerilen başlıkta tasarımda olmayan kelime var: ${fr.join(", ")}`);
   }
 
   let title = cleanText(r.title ?? "")
