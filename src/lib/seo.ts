@@ -418,6 +418,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     }
   }
 
+  const tagsIn = (t: string) => tags.filter((x) => (" " + t.toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + x.k + " ")).length;
   // BAŞLIK SON ETİKETLERDEN YAZILIR: en çok aranan doğrulanmış etiketler başlıkta geçer; tasarımda / etiketlerde olmayan kelime giremez
   {
     const top = [...tags].filter((t) => !PRODUCT_TAG.test(t.k)).sort((a, b) => b.searches - a.searches).slice(0, 6).map((t) => t.k);
@@ -430,7 +431,6 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     // kişiye özel olmayan ilanda "Custom / Personalized" yazılmaz (alıcı isim basılacak sanır)
     const fakeCustom = (t: string) => personal === "none" && /\b(custom|personali[sz]ed)\b/i.test(t);
     // puan kartı: en az 3 etiket başlıkta AYNEN geçmeli
-    const tagsIn = (t: string) => tags.filter((x) => (" " + t.toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + x.k + " ")).length;
     const okTitle = (t: string) => !!t && mustWords.every((w) => hasWord(t, w)) && !foreign(t).length && !repeatedWords(t).length && !fakeCustom(t) && tagsIn(t) >= 3;
     if (top.length >= 3 && !okTitle(r.title ?? "")) {
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -449,6 +449,27 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
       }
     }
     if (mustWords.every((w) => hasWord(r.title ?? "", w))) for (let i = notes.length - 1; i >= 0; i--) if (notes[i].startsWith("UYARI: önerilen başlıkta en çok aranan")) notes.splice(i, 1);
+    // Yapay zekâ kurala uyan başlık yazamadıysa: başlığı kuralla kendimiz kurarız
+    // [tasarımın kendi sloganı], Comfort Colors + en çok aranan etiketler (kelime tekrarı olmadan, aynen)
+    if (!okTitle(r.title ?? "")) {
+      const tc = (x: string) => x.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+      const cur = opts.concept.match(/Current Etsy title: (.*)/)?.[1] ?? "";
+      const hookWords = cur.split(",")[0].split(/\s+/).filter((w) => w && !/^(shirts?|tees?|t-?shirts?|tshirts?|with|comfort|colors?|gift|for|and)$/i.test(w)).slice(0, 4);
+      let t = hookWords.join(" ");
+      const ordered = [...tags]
+        .filter((x) => x.k !== "comfort colors")
+        .sort((a, b) => Number(mustWords.some((w) => hasTok(b.k, w))) - Number(mustWords.some((w) => hasTok(a.k, w))) || b.searches - a.searches);
+      const cc = ordered.find((x) => /^comfort colors /.test(x.k));
+      let first = true;
+      for (const x of cc ? [cc, ...ordered.filter((y) => y !== cc)] : ordered) {
+        const seg = first && !/^comfort colors/.test(x.k) ? `Comfort Colors ${tc(x.k)}` : tc(x.k);
+        const cand = t ? `${t}, ${seg}` : seg;
+        if (cand.length > 140 || repeatedWords(cand).length) continue;
+        t = cand;
+        first = false;
+      }
+      if (okTitle(t) || (tagsIn(t) >= 3 && !repeatedWords(t).length)) r = { ...r, title: t };
+    }
     const fr = foreign(r.title ?? "");
     if (fr.length) notes.push(`UYARI: önerilen başlıkta tasarımda olmayan kelime var: ${fr.join(", ")}`);
   }
@@ -460,7 +481,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   const lead = (t: string) => t.toLowerCase().split(/[ ,]+/).slice(0, 3).join(" ");
   const leadTaken = (t: string) => opts.usedLeads.includes(lead(t));
   const personalOk = (t: string) => personal === "none" || /^(custom|personali[sz]ed)\b/i.test(t);
-  if (title && (wc < 12 || wc > 15 || repeatedWords(title).length || leadTaken(title) || !personalOk(title))) {
+  if (title && ((tagsIn(title) < 3 && (wc < 12 || wc > 15)) || repeatedWords(title).length || leadTaken(title) || !personalOk(title))) {
     // Kelime sayısı tutmadıysa bir kez düzelttir
     const fix = await askJson<{ title: string }>({
       system: `Rewrite this Etsy title to EXACTLY 13 or 14 words (max 140 characters), keeping the same keywords and order as much as possible, "Comfort Colors" within the first 6 words, commas only. No word may appear twice (except and/for/the): replace a repeated word with a different searched phrase. The title must NOT start with any of these openings (reorder phrases so it starts differently, e.g. with the design's own theme words or with "Comfort Colors"): ${JSON.stringify(opts.usedLeads.slice(0, 40))}. ${personal !== "none" ? `It MUST start with "Custom ${personal === "photo" ? "Photo" : "Name"}" or "Personalized ${personal === "photo" ? "Photo" : "Name"}". ` : ""}Return only the title.`,
@@ -471,8 +492,8 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     }).catch(() => null);
     const t2 = cleanText(fix?.title ?? "");
     const wc2 = t2.split(/\s+/).filter(Boolean).length;
-    if (t2 && wc2 >= 12 && wc2 <= 15 && repeatedWords(t2).length <= repeatedWords(title).length && (!leadTaken(t2) || leadTaken(title)) && (personalOk(t2) || !personalOk(title))) title = t2.slice(0, 140);
-    else if (wc < 12 || wc > 15) notes.push(`Başlık ${wc} kelime oldu; 13-14 olmalı, "Yeniden yaz" ile tekrar dene.`);
+    if (t2 && wc2 >= 12 && wc2 <= 15 && tagsIn(t2) >= Math.min(3, tagsIn(title)) && repeatedWords(t2).length <= repeatedWords(title).length && (!leadTaken(t2) || leadTaken(title)) && (personalOk(t2) || !personalOk(title))) title = t2.slice(0, 140);
+    else if (tagsIn(title) < 3 && (wc < 12 || wc > 15)) notes.push(`Başlık ${wc} kelime oldu; 13-14 olmalı, "Yeniden yaz" ile tekrar dene.`);
   }
   if (isBlocked(title, opts.custom)) {
     notes.push("Başlıkta telif riskli kelime vardı; yeniden yazdır.");
