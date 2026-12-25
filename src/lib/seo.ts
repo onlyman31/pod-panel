@@ -182,7 +182,7 @@ export async function writeSeo(opts: {
   const ok = opts.pool.filter((r) => r.avg_searches >= TAG_MIN_SEARCHES && !isBlocked(r.keyword, opts.custom));
   const scored = ok.map((r) => ({ r, rel: relevance(r.keyword, opts.words, opts.seeds) }));
   // "… art", "… poster" gibi duvar sanatı aramaları tişört etiketi olmaz
-  const tagOk = (r: BankRow) => r.keyword.length <= TAG_MAX_CHARS && r.keyword.includes(" ") && !/\b(png|svg|sticker|mug|download|digital|printable|clipart|mockup|cricut|sublimation|decal)\b/.test(r.keyword) && !/\b(art|poster|painting|canvas|wall decor|print)$/.test(r.keyword) && !/\b(top|tops|tank|hoodie|onesie|bodysuit|leggings|socks|hat|cap)\b/.test(r.keyword);
+  const tagOk = (r: BankRow) => r.keyword.length <= TAG_MAX_CHARS && r.keyword.includes(" ") && !/\b(png|svg|sticker|mug|download|digital|printable|clipart|mockup|cricut|sublimation|decal)\b/.test(r.keyword) && !/\b(art|painting|print)$/.test(r.keyword) && !/\b(poster|posters|decor|ornament|ornaments|canvas|tumbler|blanket|pillow|card|cards|sign|wall)\b/.test(r.keyword) && !/\b(top|tops|tank|hoodie|onesie|bodysuit|leggings|socks|hat|cap)\b/.test(r.keyword);
   // Rekabete göre: aynı aramada daha az rakip daha iyi
   const value = (r: BankRow) => r.avg_searches / Math.sqrt(Math.max(1, r.competition ?? 50000));
   const specific = scored.filter((x) => x.rel > 0 && tagOk(x.r)).sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r)).map((x) => x.r);

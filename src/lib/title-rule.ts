@@ -6,6 +6,8 @@
 import { repeatedWords } from "./seo-score";
 
 export type RuleTag = { k: string; searches: number };
+// tişört başlığına başka ürün türü girmez (mug, poster, decor…)
+const OTHER_PRODUCT = /\b(mugs?|cups?|tumblers?|posters?|decor|ornaments?|stickers?|canvas|blankets?|pillows?|cards?|signs?|prints?|hoodies?|sweatshirts?|crewnecks?|tanks?|totes?|hats?|socks|onesies?|bodysuits?|wall)\b/i;
 const tc = (x: string) => x.replace(/\b[a-z]/g, (c) => c.toUpperCase());
 const words = (t: string) => t.toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
 export const tagsInTitle = (t: string, tags: RuleTag[]) => tags.filter((x) => (" " + t.toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + x.k + " ")).length;
@@ -14,7 +16,7 @@ export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: s
   const { tags, pre } = o;
   const must = o.mustWords.map((w) => w.toLowerCase());
   const touches = (k: string) => must.some((w) => words(k).includes(w));
-  const ordered = [...tags].filter((x) => x.k !== "comfort colors").sort((a, b) => Number(touches(b.k)) - Number(touches(a.k)) || b.searches - a.searches);
+  const ordered = [...tags].filter((x) => x.k !== "comfort colors" && !OTHER_PRODUCT.test(x.k)).sort((a, b) => Number(touches(b.k)) - Number(touches(a.k)) || b.searches - a.searches);
   const cc = ordered.find((x) => /^comfort colors /.test(x.k));
   const segs: string[] = [];
   const joinAll = (head: string, ss: string[]) => (head ? [head, ...ss] : ss).join(", ");
@@ -31,7 +33,7 @@ export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: s
   for (const cand of o.hookCands) {
     let run: string[] = [];
     for (const w of cand) {
-      const ok = !/^(custom|personali[sz]ed|name|photo)$/i.test(w) && !used().has(w.toLowerCase()) && o.okWord(w) && !run.some((v) => v.toLowerCase() === w.toLowerCase());
+      const ok = !/^(custom|personali[sz]ed|name|photo)$/i.test(w) && !OTHER_PRODUCT.test(w) && !used().has(w.toLowerCase()) && o.okWord(w) && !run.some((v) => v.toLowerCase() === w.toLowerCase());
       if (ok) run.push(w);
       else if (run.length >= 2) break;
       else run = [];
@@ -47,7 +49,7 @@ export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: s
   const have = new Set([...used(), ...extra.map((v) => v.toLowerCase())].map(stem));
   const missMust: string[] = [];
   for (const w of must) {
-    if (have.has(stem(w))) continue;
+    if (have.has(stem(w)) || OTHER_PRODUCT.test(w)) continue;
     have.add(stem(w));
     missMust.push(tc(w));
   }
