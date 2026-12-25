@@ -1,0 +1,52 @@
+import { NextResponse } from "next/server";
+import { createClient, getAuth } from "@/lib/supabase/server";
+
+export const maxDuration = 60;
+
+type Obj = { bucket: string; path: string; size: number; at: string };
+
+// Depolama raporu: kendi klasöründeki tüm dosyaları sayar (SADECE OKUR, hiçbir şey silmez)
+export async function GET() {
+  const me = await getAuth();
+  if (!me) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
+  const supabase = await createClient();
+  const out: Obj[] = [];
+  const walk = async (bucket: string, prefix: string, depth: number): Promise<void> => {
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await supabase.storage.from(bucket).list(prefix, { limit: 1000, offset, sortBy: { column: "name", order: "asc" } });
+      if (error || !data?.length) return;
+      const dirs: string[] = [];
+      for (const f of data) {
+        const p = `${prefix}/${f.name}`;
+        if (f.id == null) dirs.push(p);
+        else out.push({ bucket, path: p, size: Number((f.metadata as { size?: number } | null)?.size ?? 0), at: f.created_at ?? f.updated_at ?? "" });
+      }
+      if (depth < 6) for (let i = 0; i < dirs.length; i += 8) await Promise.all(dirs.slice(i, i + 8).map((d) => walk(bucket, d, depth + 1)));
+      if (data.length < 1000) return;
+    }
+  };
+  await Promise.all(["designs", "mockups"].map((b) => walk(b, me.id, 0)));
+  const now = Date.now();
+  const groups = new Map<string, { files: number; bytes: number; old30: number; old30b: number }>();
+  for (const o of out) {
+    const seg = o.path.split("/").slice(1, -1);
+    const key = `${o.bucket}/${seg.slice(0, 2).join("/") || "(kök)"}`;
+    const g = groups.get(key) ?? { files: 0, bytes: 0, old30: 0, old30b: 0 };
+    g.files++;
+    g.bytes += o.size;
+    if (o.at && now - new Date(o.at).getTime() > 30 * 86_400_000) {
+      g.old30++;
+      g.old30b += o.size;
+    }
+    groups.set(key, g);
+  }
+  const total = out.reduce((s, o) => s + o.size, 0);
+  return NextResponse.json({
+    ok: true,
+    total,
+    files: out.length,
+    byBucket: ["designs", "mockups"].map((b) => ({ bucket: b, bytes: out.filter((o) => o.bucket === b).reduce((s, o) => s + o.size, 0), files: out.filter((o) => o.bucket === b).length })),
+    groups: [...groups.entries()].map(([k, g]) => ({ folder: k, ...g })).sort((a, b) => b.bytes - a.bytes).slice(0, 60),
+    largest: [...out].sort((a, b) => b.size - a.size).slice(0, 25).map((o) => ({ ...o, path: o.path.split("/").slice(1).join("/") })),
+  });
+}
