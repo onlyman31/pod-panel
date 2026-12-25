@@ -419,6 +419,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   }
 
   const tagsIn = (t: string) => tags.filter((x) => (" " + t.toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + x.k + " ")).length;
+  const aiTitle0 = cleanText(r.title ?? "");
   // BAŞLIK SON ETİKETLERDEN YAZILIR: en çok aranan doğrulanmış etiketler başlıkta geçer; tasarımda / etiketlerde olmayan kelime giremez
   {
     const top = [...tags].filter((t) => !PRODUCT_TAG.test(t.k)).sort((a, b) => b.searches - a.searches).slice(0, 6).map((t) => t.k);
@@ -432,7 +433,8 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     const fakeCustom = (t: string) => personal === "none" && /\b(custom|personali[sz]ed)\b/i.test(t);
     // puan kartı: en az 3 etiket başlıkta AYNEN geçmeli
     const okTitle = (t: string) => !!t && mustWords.every((w) => hasWord(t, w)) && !foreign(t).length && !repeatedWords(t).length && !fakeCustom(t) && tagsIn(t) >= 3;
-    if (top.length >= 3 && !okTitle(r.title ?? "")) {
+    // kural başlığı en az 3 etiket ister; etiket azsa yapay zekâya yazdırılır
+    if (top.length >= 3 && tags.length < 3 && !okTitle(r.title ?? "")) {
       for (let attempt = 0; attempt < 3; attempt++) {
         const fx = await askJson<{ title: string }>({
           system: `Write one Etsy title for a Comfort Colors t-shirt. EXACTLY 13 or 14 words, max 140 characters, phrases separated by commas. "Comfort Colors" within the first 6 words. Build it from these eRank-verified search phrases (most searched first), using AT LEAST 3 of them word-for-word as whole phrases (exact same words, same order; most searched first): ${JSON.stringify(top)}. Aim for 120-140 characters. It MUST contain these words: ${JSON.stringify(mustWords)}. Use ONLY words from those phrases or from the design words ${JSON.stringify(opts.words)} (plus Comfort Colors, Tee, Shirt, Gift, and, for).${personal === "none" ? " Never use Custom or Personalized." : ""} NO WORD MAY APPEAR TWICE (except and/for). Never brands, trademarks, "Most Likely To" or "Road Trip".${opts.usedLeads.length ? ` Must NOT start with: ${JSON.stringify(opts.usedLeads.slice(0, 40))}.` : ""}${attempt ? ` Previous attempt was rejected: it must contain at least 3 of the phrases word-for-word, all required words, and only words from the lists.` : ""} Return only the title.`,
@@ -451,11 +453,17 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     if (mustWords.every((w) => hasWord(r.title ?? "", w))) for (let i = notes.length - 1; i >= 0; i--) if (notes[i].startsWith("UYARI: önerilen başlıkta en çok aranan")) notes.splice(i, 1);
     // Yapay zekâ kurala uyan başlık yazamadıysa: başlığı kuralla kendimiz kurarız
     // [tasarımın kendi sloganı], Comfort Colors + en çok aranan etiketler (kelime tekrarı olmadan, aynen)
-    if (!okTitle(r.title ?? "")) {
-      const tc = (x: string) => x.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+    // Başlık her zaman bu kuralla kurulur (yapay zekânın kelime listesi gibi başlıklarını kullanmayız): öngörülebilir ve puan kartına uygun
+    const tc = (x: string) => x.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+    {
       const cur = opts.concept.match(/Current Etsy title: (.*)/)?.[1] ?? "";
-      const hookWords = cur.split(",")[0].split(/\s+/).filter((w) => w && !/^(shirts?|tees?|t-?shirts?|tshirts?|with|comfort|colors?|gift|for|and)$/i.test(w)).slice(0, 4);
-      let t = hookWords.join(" ");
+      const GEN = /^(shirts?|tees?|t-?shirts?|tshirts?|with|comfort|colors?|gifts?|for|and|the|a)$/i;
+      // slogan: yapay zekânın ilk başlığında "Comfort Colors"tan önceki tasarım sözcükleri; yoksa mevcut Etsy başlığının ilk parçası
+      const fromAi = aiTitle0.split(/,|comfort colors/i)[0].split(/\s+/).filter((w) => w && !GEN.test(w));
+      const fromCur = cur.split(",")[0].split(/\s+/).filter((w) => w && !GEN.test(w));
+      const hookWords = (fromAi.length >= 2 && !foreign(fromAi.join(" ")).length ? fromAi : fromCur).slice(0, 4);
+      const pre = personal === "photo" ? "Custom Photo" : personal !== "none" ? "Custom Name" : "";
+      let t = [pre, ...hookWords.filter((w) => !/^(custom|personali[sz]ed|name|photo)$/i.test(w))].filter(Boolean).join(" ");
       const ordered = [...tags]
         .filter((x) => x.k !== "comfort colors")
         .sort((a, b) => Number(mustWords.some((w) => hasTok(b.k, w))) - Number(mustWords.some((w) => hasTok(a.k, w))) || b.searches - a.searches);
@@ -468,7 +476,9 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
         t = cand;
         first = false;
       }
-      if (okTitle(t) || (tagsIn(t) >= 3 && !repeatedWords(t).length)) r = { ...r, title: t };
+      t = tc(t);
+      if (tagsIn(t) >= 3 && !repeatedWords(t).length && mustWords.every((w) => hasWord(t, w))) r = { ...r, title: t };
+      else if (okTitle(r.title ?? "")) r = { ...r, title: tc(r.title ?? "") };
     }
     const fr = foreign(r.title ?? "");
     if (fr.length) notes.push(`UYARI: önerilen başlıkta tasarımda olmayan kelime var: ${fr.join(", ")}`);
