@@ -13,7 +13,7 @@ KLASOR = os.path.dirname(os.path.abspath(__file__))
 AYAR = os.path.join(KLASOR, "ayar.json")
 PANEL = "https://pod-panel.vercel.app/api/trends/radar"
 KANAL = "Pod Trend Radar"
-ARALIK_DK = 10  # kaç dakikada bir bakılsın
+ARALIK_DK = 120  # kaç dakikada bir bakılsın (2 saat; aradaki tüm mesajlar toplu alınır)
 
 
 def ayar_oku():
@@ -54,7 +54,7 @@ async def main():
     if kanal is None:
         print(f'"{KANAL}" kanalı bulunamadı. Telegram hesabın o kanala üye mi?')
         return
-    print(f'Bağlandı: "{KANAL}". {ARALIK_DK} dakikada bir yeni mesajlara bakılıyor. Bu pencereyi küçültebilirsin.\n')
+    print(f'Bağlandı: "{KANAL}". 2 saatte bir yeni mesajlar toplu alınıyor. Bu pencereyi küçültebilirsin.\n')
     while True:
         try:
             r = requests.get(PANEL, params={"token": a["panel_anahtari"]}, timeout=30).json()
@@ -63,9 +63,22 @@ async def main():
             else:
                 son = int(r.get("last") or 0)
                 mesajlar = []
-                async for m in client.iter_messages(kanal, min_id=son, reverse=True, limit=300):
-                    if m.text:
-                        mesajlar.append({"id": m.id, "date": m.date.isoformat(), "text": m.text})
+                if son == 0:
+                    # ilk çalışma: kanalın EN SON 150 mesajı (eskiden yeniye)
+                    async for m in client.iter_messages(kanal, limit=150):
+                        if m.text:
+                            mesajlar.append({"id": m.id, "date": m.date.isoformat(), "text": m.text})
+                    mesajlar.reverse()
+                else:
+                    async for m in client.iter_messages(kanal, min_id=son, reverse=True, limit=300):
+                        if m.text:
+                            mesajlar.append({"id": m.id, "date": m.date.isoformat(), "text": m.text})
+                if mesajlar:
+                    # örnek: son mesajlar düz yazı olarak kaydedilir (okunamazsa düzeltmek için)
+                    with open(os.path.join(KLASOR, "ornek_mesajlar.txt"), "w", encoding="utf-8") as f:
+                        urun = [m for m in mesajlar if "favori" in m["text"]][-3:]
+                        for m in urun + mesajlar[-3:]:
+                            f.write(f"===== {m['id']} {m['date']}\n{m['text']}\n\n")
                 for i in range(0, len(mesajlar), 40):
                     parca = mesajlar[i : i + 40]
                     s = requests.post(PANEL, json={"token": a["panel_anahtari"], "messages": parca}, timeout=60).json()

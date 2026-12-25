@@ -83,7 +83,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
               <li>Drive&apos;da <b>POD Panel → Telegram Okuyucu</b> klasöründeki <b>baslat.bat</b> dosyasına çift tıkla.</li>
               <li>İlk seferde senden api_id ve api_hash ister: <b>my.telegram.org</b> → telefon numaranla gir → <b>API development tools</b> → uygulama adı yaz → çıkan iki değeri programa yapıştır.</li>
               <li>Sonra yukarıdaki panel anahtarını yapıştır, telefon numaranı ve Telegram&apos;a gelen kodu programa yaz.</li>
-              <li>Bitti. Pencereyi küçült; açık kaldıkça 10 dakikada bir yeni mesajları alır.</li>
+              <li>Bitti. Pencereyi küçült; açık kaldıkça 2 saatte bir aradaki tüm yeni mesajları toplu alır.</li>
             </ol>
           </div>
         </details>
