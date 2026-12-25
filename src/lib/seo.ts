@@ -477,10 +477,12 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
         first = false;
       }
       const used = new Set(`${pre} ${body}`.toLowerCase().split(/[^a-z0-9']+/));
+      // en çok aranan ana kelimeler (mothman, cryptid…) etiketlerle girmediyse sloganın başına eklenir
+      const missMust = mustWords.filter((w) => !hasWord(`${pre} ${body}`, w)).map(tc);
       const notPre = (w: string) => !/^(custom|personali[sz]ed|name|photo)$/i.test(w);
       let hook: string[] = [];
       for (const cand of [fromCur, fromAi]) {
-        const left = cand.filter((w) => notPre(w) && !used.has(w.toLowerCase()) && !foreign(w).length).slice(0, 4);
+        const left = [...missMust, ...cand.filter((w) => notPre(w) && !used.has(w.toLowerCase()) && !foreign(w).length && !missMust.some((m) => m.toLowerCase() === w.toLowerCase()))].slice(0, Math.max(4, missMust.length));
         if (left.length >= 2) {
           hook = left;
           break;
@@ -493,8 +495,14 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
         if (t.length <= 140 && !repeatedWords(t).length && (n === 0 || n >= 2)) break;
       }
       t = tc(t);
-      if (tagsIn(t) >= 3 && !repeatedWords(t).length && mustWords.every((w) => hasWord(t, w))) r = { ...r, title: t };
-      else if (okTitle(r.title ?? "")) r = { ...r, title: tc(r.title ?? "") };
+      if (tagsIn(t) >= 3 && !repeatedWords(t).length) {
+        r = { ...r, title: t };
+        const mm = mustWords.filter((w) => !hasWord(t, w));
+        if (mm.length) notes.push(`UYARI: önerilen başlıkta en çok aranan kelime eksik: ${mm.join(", ")}`);
+      } else {
+        notes.push(`UYARI: başlık kuralı tutmadı (${tagsIn(t)} etiket geçiyor${repeatedWords(t).length ? ", tekrar eden: " + repeatedWords(t).join(", ") : ""}) — bu başlığı kabul etme`);
+        if (okTitle(r.title ?? "")) r = { ...r, title: tc(r.title ?? "") };
+      }
     }
     const fr = foreign(r.title ?? "");
     if (fr.length) notes.push(`UYARI: önerilen başlıkta tasarımda olmayan kelime var: ${fr.join(", ")}`);
