@@ -7,12 +7,12 @@ import { repeatedWords } from "./seo-score";
 
 export type RuleTag = { k: string; searches: number };
 // tişört başlığına başka ürün türü girmez (mug, poster, decor…)
-const OTHER_PRODUCT = /\b(mugs?|cups?|tumblers?|posters?|decor|ornaments?|stickers?|canvas|blankets?|pillows?|cards?|signs?|prints?|hoodies?|sweatshirts?|crewnecks?|tanks?|totes?|hats?|socks|onesies?|bodysuits?|wall)\b/i;
+const OTHER_PRODUCT = /\b(mugs?|cups?|tumblers?|posters?|decor|ornaments?|stickers?|canvas|blankets?|pillows?|cards?|signs?|prints?|hoodies?|sweatshirts?|sweaters?|jumpers?|crewnecks?|tanks?|totes?|hats?|socks|onesies?|bodysuits?|wall)\b/i;
 const tc = (x: string) => x.replace(/\b[a-z]/g, (c) => c.toUpperCase());
 const words = (t: string) => t.toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
 export const tagsInTitle = (t: string, tags: RuleTag[]) => tags.filter((x) => (" " + t.toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + x.k + " ")).length;
 
-export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: string; hookCands: string[][]; okWord: (w: string) => boolean; usedLeads?: string[] }): string {
+export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: string; hookCands: string[][]; okWord: (w: string) => boolean; usedLeads?: string[]; fillers?: string[] }): string {
   const { tags, pre } = o;
   const must = o.mustWords.map((w) => w.toLowerCase());
   const touches = (k: string) => must.some((w) => words(k).includes(w));
@@ -66,6 +66,15 @@ export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: s
     else if (segs.length > 3) segs.pop();
     else break;
     t = make();
+  }
+  // Başlık kısa kaldıysa (110'dan az): tasarımı anlatan ek ifadeler eklenir (tekrarsız, başka ürün adı yok, en az 2 sözcük)
+  for (const f of o.fillers ?? []) {
+    if (t.length >= 110) break;
+    const ws = f.split(/\s+/).filter((w) => w && /^[a-z0-9'&-]+$/i.test(w) && !OTHER_PRODUCT.test(w) && o.okWord(w) && !words(t).includes(w.toLowerCase()) && !/^(comfort|colors?|shirts?|tees?|t-?shirts?|tshirts?|gifts?|and|for|with|the|a)$/i.test(w));
+    const uniq = ws.filter((w, i) => ws.findIndex((v) => v.toLowerCase() === w.toLowerCase()) === i).slice(0, 4);
+    if (uniq.length < 2) continue;
+    const cand = `${t}, ${uniq.join(" ")}`;
+    if (cand.length <= 140 && !repeatedWords(cand).length) t = cand;
   }
   // Aynı seriden ilanlar aynı sözle başlamasın (her aramada biz olalım): başlangıç doluysa sırayı değiştir
   const lead = (x: string) => x.toLowerCase().split(/[ ,]+/).slice(0, 3).join(" ");

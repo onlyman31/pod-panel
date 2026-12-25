@@ -463,11 +463,11 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
       const fromAi = aiTitle0.split(/,|comfort colors/i)[0].split(/\s+/).filter((w) => w && !GEN.test(w));
       const fromCur = cur.split(",")[0].split(/\s+/).filter((w) => w && !GEN.test(w));
       const pre = personal === "photo" ? "Custom Photo" : personal !== "none" ? "Custom Name" : "";
-      let t = buildRuleTitle({ tags: tags.map((x) => ({ k: x.k, searches: x.searches })), mustWords, pre, hookCands: [fromCur, fromAi], okWord: (w) => !foreign(w).length, usedLeads: opts.usedLeads });
+      let t = buildRuleTitle({ tags: tags.map((x) => ({ k: x.k, searches: x.searches })), mustWords, pre, hookCands: [fromCur, fromAi], okWord: (w) => !foreign(w).length, usedLeads: opts.usedLeads, fillers: [...aiTitle0.split(","), ...cur.split(","), ...opts.words] });
       t = tc(t);
       if (tagsIn(t) >= 3 && !repeatedWords(t).length) {
         r = { ...r, title: t };
-        const mm = mustWords.filter((w) => !hasWord(t, w));
+        const mm = mustWords.filter((w) => !hasWord(t, w) && !/^(mugs?|posters?|decor|ornaments?|stickers?|canvas|prints?|hoodies?|sweatshirts?|wall)$/i.test(w));
         if (mm.length) notes.push(`UYARI: önerilen başlıkta en çok aranan kelime eksik: ${mm.join(", ")}`);
       } else {
         notes.push(`UYARI: başlık kuralı tutmadı (${tagsIn(t)} etiket geçiyor${repeatedWords(t).length ? ", tekrar eden: " + repeatedWords(t).join(", ") : ""}) — bu başlığı kabul etme`);
