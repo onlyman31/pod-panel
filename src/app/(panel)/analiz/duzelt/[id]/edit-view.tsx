@@ -76,7 +76,7 @@ export function EditView({ initial }: { initial: EditData }) {
   const noData = unknown.length + waitingTags.length;
   // eRank aramasının durumu (köprü eklentisinden): sıradaki etiket varken birkaç saniyede bir sorulur
   const [bridge, setBridge] = useState<{ ok: boolean; st: ErankState | null } | null>(null);
-  const watch = waitingTags.length > 0 || !!erank;
+  const watch = waitingTags.length > 0 || unknown.length > 0 || !!erank;
   const wasRunning = useRef(false);
   useEffect(() => {
     if (!watch) return;
