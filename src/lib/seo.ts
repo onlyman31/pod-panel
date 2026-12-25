@@ -463,7 +463,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
       const fromAi = aiTitle0.split(/,|comfort colors/i)[0].split(/\s+/).filter((w) => w && !GEN.test(w));
       const fromCur = cur.split(",")[0].split(/\s+/).filter((w) => w && !GEN.test(w));
       const pre = personal === "photo" ? "Custom Photo" : personal !== "none" ? "Custom Name" : "";
-      let t = buildRuleTitle({ tags: tags.map((x) => ({ k: x.k, searches: x.searches })), mustWords, pre, hookCands: [fromCur, fromAi], okWord: (w) => !foreign(w).length, usedLeads: opts.usedLeads, fillers: [...aiTitle0.split(","), ...cur.split(","), ...opts.words] });
+      let t = buildRuleTitle({ tags: tags.map((x) => ({ k: x.k, searches: x.searches })), mustWords, pre, hookCands: [fromCur, fromAi], okWord: (w) => !foreign(w).length && !isBlocked(w, opts.custom), usedLeads: opts.usedLeads, fillers: [...aiTitle0.split(","), ...cur.split(","), ...opts.words] });
       t = tc(t);
       if (tagsIn(t) >= 3 && !repeatedWords(t).length) {
         r = { ...r, title: t };
@@ -500,8 +500,10 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     else if (tagsIn(title) < 3 && (wc < 12 || wc > 15)) notes.push(`Başlık ${wc} kelime oldu; 13-14 olmalı, "Yeniden yaz" ile tekrar dene.`);
   }
   if (isBlocked(title, opts.custom)) {
-    notes.push("Başlıkta telif riskli kelime vardı; yeniden yazdır.");
-    title = "";
+    // riskli kelime: slogan ve ek ifadeler olmadan, sadece doğrulanmış etiketlerden yeniden kur
+    const safe = buildRuleTitle({ tags: tags.filter((x) => !isBlocked(x.k, opts.custom)).map((x) => ({ k: x.k, searches: x.searches })), mustWords: mustWords.filter((w) => !isBlocked(w, opts.custom)), pre: personal === "photo" ? "Custom Photo" : personal !== "none" ? "Custom Name" : "", hookCands: [], okWord: () => false });
+    title = safe && !isBlocked(safe, opts.custom) ? safe : "";
+    if (!title) notes.push("Başlıkta telif riskli kelime vardı; yeniden yazdır.");
   }
   if (title && !/comfort colors/i.test(title.split(" ").slice(0, 7).join(" "))) notes.push("Başlıkta 'Comfort Colors' başa yakın değil.");
   if (tags.length < MAX_TAGS) notes.push(`Şimdilik ${tags.length} doğrulanmış etiket var; eksikler için eRank'te ek arama yapılıyor.`);

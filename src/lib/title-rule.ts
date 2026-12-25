@@ -18,14 +18,21 @@ export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: s
   const touches = (k: string) => must.some((w) => words(k).includes(w));
   const ordered = [...tags].filter((x) => x.k !== "comfort colors" && !OTHER_PRODUCT.test(x.k)).sort((a, b) => Number(touches(b.k)) - Number(touches(a.k)) || b.searches - a.searches);
   const cc = ordered.find((x) => /^comfort colors /.test(x.k));
-  const segs: string[] = [];
   const joinAll = (head: string, ss: string[]) => (head ? [head, ...ss] : ss).join(", ");
-  for (const x of cc ? [cc, ...ordered.filter((y) => y !== cc)] : ordered) {
-    const seg = segs.length === 0 && !/^comfort colors/.test(x.k) ? `Comfort Colors ${tc(x.k)}` : tc(x.k);
-    const cand = joinAll(pre, [...segs, seg]);
-    if (cand.length > 140 || repeatedWords(cand).length) continue;
-    segs.push(seg);
-  }
+  const fill = (list: RuleTag[]) => {
+    const out: string[] = [];
+    for (const x of list) {
+      const seg = out.length === 0 && !/^comfort colors/.test(x.k) ? `Comfort Colors ${tc(x.k)}` : tc(x.k);
+      const cand = joinAll(pre, [...out, seg]);
+      if (cand.length > 140 || repeatedWords(cand).length) continue;
+      out.push(seg);
+    }
+    return out;
+  };
+  // iki yol dene: "Comfort Colors Shirt" etiketiyle başla / onsuz başla ("… shirt" etiketlerini engelliyorsa) → daha çok etiket sığanı seç
+  const a = fill(cc ? [cc, ...ordered.filter((y) => y !== cc)] : ordered);
+  const b = cc ? fill(ordered.filter((y) => y !== cc)) : a;
+  const segs: string[] = b.length > a.length ? b : a;
   const body = () => segs.join(", ");
   const used = () => new Set(words(`${pre} ${body()}`));
   // slogan: aday cümlenin kullanılmamış sözcüklerinden oluşan İLK BİTİŞİK parça (en az 2, en fazla 4 sözcük) — cümle bozulmaz
@@ -57,7 +64,8 @@ export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: s
   const ci = segs.findIndex((x) => /^(custom|personali[sz]ed) /i.test(x));
   if (!pre && ci > 0) segs.unshift(...segs.splice(ci, 1));
   // slogan yoksa eksik ana kelimeler tek başına başa değil, sona ayrı parça olarak gelir
-  const make = () => (extra.length || pre ? joinAll([pre, ...extra, ...missMust].filter(Boolean).join(" "), segs) : joinAll("", missMust.length ? [...segs, missMust.join(" ")] : segs));
+  let tail = !(extra.length || pre) ? missMust.join(" ") : "";
+  const make = () => (extra.length || pre ? joinAll([pre, ...extra, ...missMust].filter(Boolean).join(" "), segs) : joinAll("", tail ? [...segs, tail] : segs));
   let t = make();
   // sığdır: önce slogan sözcükleri, sonra en az aranan etiket çıkar (en az 3 etiket kalır)
   while (t.length > 140 || repeatedWords(t).length) {
@@ -73,8 +81,14 @@ export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: s
     const ws = f.split(/\s+/).filter((w) => w && /^[a-z0-9'&-]+$/i.test(w) && !OTHER_PRODUCT.test(w) && o.okWord(w) && !words(t).includes(w.toLowerCase()) && !/^(comfort|colors?|shirts?|tees?|t-?shirts?|tshirts?|gifts?|and|for|with|the|a)$/i.test(w));
     const uniq = ws.filter((w, i) => ws.findIndex((v) => v.toLowerCase() === w.toLowerCase()) === i).slice(0, 4);
     if (uniq.length < 2) continue;
-    const cand = `${t}, ${uniq.join(" ")}`;
-    if (cand.length <= 140 && !repeatedWords(cand).length) t = cand;
+    // tek kalan ana kelime (ör. "Merry") ilk ek ifadenin başına yapışır, tek başına durmaz
+    const base = tail && t.endsWith(`, ${tc(tail)}`) ? t.slice(0, -(tc(tail).length + 2)) : t;
+    const phrase = tail && base !== t ? `${tc(tail)} ${uniq.join(" ")}` : uniq.join(" ");
+    const cand = `${base}, ${phrase}`;
+    if (cand.length <= 140 && !repeatedWords(cand).length) {
+      t = cand;
+      if (base !== t) tail = "";
+    }
   }
   // Aynı seriden ilanlar aynı sözle başlamasın (her aramada biz olalım): başlangıç doluysa sırayı değiştir
   const lead = (x: string) => x.toLowerCase().split(/[ ,]+/).slice(0, 3).join(" ");
