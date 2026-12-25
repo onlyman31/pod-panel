@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { createClient, getAuth } from "@/lib/supabase/server";
 
 export const maxDuration = 60;
@@ -49,4 +49,47 @@ export async function GET() {
     groups: [...groups.entries()].map(([k, g]) => ({ folder: k, ...g })).sort((a, b) => b.bytes - a.bytes).slice(0, 60),
     largest: [...out].sort((a, b) => b.size - a.size).slice(0, 25).map((o) => ({ ...o, path: o.path.split("/").slice(1).join("/") })),
   });
+}
+
+// Temizlik: SADECE yeniden üretilebilen önizleme önbelleği (mockups/<uid>/prev) ve indirilmiş sipariş baskı dosyaları (designs/<uid>/siparis).
+// Başka hiçbir klasöre dokunmaz. Onay (confirm) olmadan çalışmaz.
+export async function POST(req: NextRequest) {
+  const me = await getAuth();
+  if (!me) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
+  const b = (await req.json().catch(() => null)) as { what?: string[]; confirm?: boolean } | null;
+  if (!b?.confirm) return NextResponse.json({ ok: false, error: "Onay yok." });
+  const ALLOWED: Record<string, { bucket: string; prefix: string }> = {
+    prev: { bucket: "mockups", prefix: `${me.id}/prev` },
+    siparis: { bucket: "designs", prefix: `${me.id}/siparis` },
+  };
+  const supabase = await createClient();
+  const result: Record<string, { files: number; bytes: number }> = {};
+  for (const w of (b.what ?? []).filter((x) => x in ALLOWED)) {
+    const { bucket, prefix } = ALLOWED[w];
+    const files: { path: string; size: number }[] = [];
+    const walk = async (pre: string, depth: number): Promise<void> => {
+      for (let offset = 0; ; offset += 1000) {
+        const { data } = await supabase.storage.from(bucket).list(pre, { limit: 1000, offset });
+        if (!data?.length) return;
+        for (const f of data) {
+          if (f.id == null) {
+            if (depth < 4) await walk(`${pre}/${f.name}`, depth + 1);
+          } else files.push({ path: `${pre}/${f.name}`, size: Number((f.metadata as { size?: number } | null)?.size ?? 0) });
+        }
+        if (data.length < 1000) return;
+      }
+    };
+    await walk(prefix, 0);
+    let done = 0;
+    let bytes = 0;
+    for (let i = 0; i < files.length; i += 100) {
+      const part = files.slice(i, i + 100);
+      const { error } = await supabase.storage.from(bucket).remove(part.map((f) => f.path));
+      if (error) return NextResponse.json({ ok: false, error: `Silinirken hata: ${error.message}`, result });
+      done += part.length;
+      bytes += part.reduce((s, f) => s + f.size, 0);
+    }
+    result[w] = { files: done, bytes };
+  }
+  return NextResponse.json({ ok: true, result });
 }
