@@ -10,7 +10,7 @@ const tc = (x: string) => x.replace(/\b[a-z]/g, (c) => c.toUpperCase());
 const words = (t: string) => t.toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
 export const tagsInTitle = (t: string, tags: RuleTag[]) => tags.filter((x) => (" " + t.toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + x.k + " ")).length;
 
-export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: string; hookCands: string[][]; okWord: (w: string) => boolean }): string {
+export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: string; hookCands: string[][]; okWord: (w: string) => boolean; usedLeads?: string[] }): string {
   const { tags, pre } = o;
   const must = o.mustWords.map((w) => w.toLowerCase());
   const touches = (k: string) => must.some((w) => words(k).includes(w));
@@ -53,6 +53,20 @@ export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: s
     else if (segs.length > 3) segs.pop();
     else break;
     t = make();
+  }
+  // Aynı seriden ilanlar aynı sözle başlamasın (her aramada biz olalım): başlangıç doluysa sırayı değiştir
+  const lead = (x: string) => x.toLowerCase().split(/[ ,]+/).slice(0, 3).join(" ");
+  const taken = new Set(o.usedLeads ?? []);
+  if (taken.size && taken.has(lead(t))) {
+    const head = [pre, ...extra, ...missMust].filter(Boolean).join(" ");
+    const variants: string[] = [];
+    for (let i = 0; i < segs.length; i++) {
+      const rot = [...segs.slice(i), ...segs.slice(0, i)];
+      variants.push(joinAll(pre && i === 0 ? head : "", pre ? rot : [head, ...rot].filter(Boolean)));
+      if (head) variants.push(joinAll("", [...rot.slice(0, 1), head, ...rot.slice(1)]));
+    }
+    const v = variants.find((x) => x.length <= 140 && !repeatedWords(x).length && !taken.has(lead(x)) && (!pre || x.startsWith(pre)) && /comfort colors/i.test(x.split(" ").slice(0, 8).join(" ")));
+    if (v) t = v;
   }
   return tc(t);
 }

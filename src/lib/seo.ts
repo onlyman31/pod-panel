@@ -463,7 +463,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
       const fromAi = aiTitle0.split(/,|comfort colors/i)[0].split(/\s+/).filter((w) => w && !GEN.test(w));
       const fromCur = cur.split(",")[0].split(/\s+/).filter((w) => w && !GEN.test(w));
       const pre = personal === "photo" ? "Custom Photo" : personal !== "none" ? "Custom Name" : "";
-      let t = buildRuleTitle({ tags: tags.map((x) => ({ k: x.k, searches: x.searches })), mustWords, pre, hookCands: [fromCur, fromAi], okWord: (w) => !foreign(w).length });
+      let t = buildRuleTitle({ tags: tags.map((x) => ({ k: x.k, searches: x.searches })), mustWords, pre, hookCands: [fromCur, fromAi], okWord: (w) => !foreign(w).length, usedLeads: opts.usedLeads });
       t = tc(t);
       if (tagsIn(t) >= 3 && !repeatedWords(t).length) {
         r = { ...r, title: t };
