@@ -41,17 +41,36 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <header className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="font-display text-[30px] font-bold">Tasarım Stüdyosu</h1>
-          <Link href="/studyo/metin" className="inline-flex h-10 items-center gap-2 rounded-xl border border-line-strong bg-white px-4 text-sm font-semibold hover:border-accent hover:text-accent">🔤 Metin tasarım</Link>
-        </div>
+        <h1 className="font-display text-[30px] font-bold">Tasarım Stüdyosu</h1>
         <p className="text-sm text-muted">
           Beğendiğin bir tişört görselini ekle; yapay zekâ önce stilini okur ve telif kontrolü yapar, sonra o stilde <strong>özgün</strong> 3 tasarım
           üretir (kopya değil: yazı, karakter ve kompozisyon yeni olur). Beğendiğini &quot;✏️ Düzenle&quot; ile değiştir, koyu ya da açık tişörtte kaybolan yazılar için &quot;🎨 Renk
           sürümü&quot; yap.
         </p>
       </header>
-      {me && <RefAdd uid={me.id} shops={(shops ?? []).map((s) => ({ id: s.id as string, name: s.name as string }))} />}
+      {/* Üç yol yan yana: referanstan, hazır metinden, kişiye özel (custom) */}
+      <div className="grid items-stretch gap-4 xl:grid-cols-[1.7fr_1fr_1fr]">
+        {me && <RefAdd uid={me.id} shops={(shops ?? []).map((s) => ({ id: s.id as string, name: s.name as string }))} />}
+        <section className="flex flex-col gap-3 rounded-xl border border-line bg-white p-5">
+          <h2 className="font-display text-base font-bold">🔤 Metin tasarım</h2>
+          <p className="text-sm text-muted">
+            Hazır yazılı tasarım: İncil sözü, sevgililer günü sözü, mizah gibi yazıyı sen yazarsın; 25 ücretsiz font ve 8 stilden seçip şeffaf PNG tasarım olarak kaydedersin.
+          </p>
+          <Link href="/studyo/metin" className="mt-auto inline-flex h-10 items-center justify-center rounded-lg bg-ink px-4 text-sm font-semibold text-white hover:opacity-90">
+            Metin tasarımı aç
+          </Link>
+        </section>
+        <section className="flex flex-col gap-3 rounded-xl border border-dashed border-line-strong bg-[#fafbfc] p-5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-base font-bold">✍️ Custom (kişiye özel)</h2>
+            <span className="rounded-full bg-[#fff6e0] px-2 py-0.5 text-[11px] font-bold text-[#8a5a00]">Hazırlanıyor</span>
+          </div>
+          <p className="text-sm text-muted">
+            Müşterinin kendi yazısıyla basılan ilanlar: bir yazı şablonu kurulur, ilana kişiselleştirme kutusu eklenir; sipariş gelince panel müşterinin yazısını şablona koyup baskı dosyasını çıkarır.
+          </p>
+          <span className="mt-auto inline-flex h-10 items-center justify-center rounded-lg border border-line-strong px-4 text-sm font-semibold text-muted">Yakında</span>
+        </section>
+      </div>
       <nav className="flex gap-1 border-b border-line">
         {[
           { k: "ref", t: `Referanslar · ${items.length}`, href: "/studyo" },

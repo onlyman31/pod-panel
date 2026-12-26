@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { loadIpTerms } from "@/lib/trend-data";
 import { PRODUCTS, type ProductType } from "@/lib/products";
 import { AiError } from "@/lib/openai";
-import { DEFAULT_TEMPLATE, MATERIALS, isBlocked, moreSeeds, normKw, seedKeywords, writeSeo, type BankRow, type SeoResult } from "@/lib/seo";
+import { DEFAULT_TEMPLATE, MATERIALS, isBlocked, moreSeeds, normKw, seedKeywords, tagEligible, writeSeo, type BankRow, type SeoResult } from "@/lib/seo";
 
 export const maxDuration = 180;
 
@@ -29,7 +29,7 @@ export async function POST(req: NextRequest) {
     // Mağaza analizinden "aile / grup türet": kazanan ilanın etiketleri SEO'nun başlangıcı (eRank'te en çok arananlar)
     const wt = ((rf?.analysis as { winner?: { tags?: string[] } } | null)?.winner?.tags ?? []).map(normKw).filter((x) => x.split(" ").length >= 2);
     if (wt.length) {
-      const { data: wb } = await supabase.from("keyword_bank").select("keyword, avg_searches").in("keyword", wt).gte("avg_searches", 20).order("avg_searches", { ascending: false }).limit(3);
+      const { data: wb } = await supabase.from("keyword_bank").select("keyword, avg_searches").in("keyword", wt).gte("avg_searches", 5).order("avg_searches", { ascending: false }).limit(3);
       winnerTags = ((wb ?? []) as { keyword: string }[]).map((x) => x.keyword);
     }
   }
@@ -100,7 +100,7 @@ export async function POST(req: NextRequest) {
       .from("keyword_bank")
       .select("keyword, avg_searches, competition, chars")
       .or("keyword.ilike.%comfort colors%,keyword.ilike.%garment dyed%,keyword.ilike.%oversized tee%,keyword.ilike.%oversized shirt%")
-      .gte("avg_searches", 20)
+      .gte("avg_searches", 5)
       .order("avg_searches", { ascending: false })
       .limit(60);
     // Bankadaki (başka tasarımlar için aranmış) ama bu tasarımın konusunu içeren doğrulanmış kelimeler de havuza girer
@@ -125,10 +125,10 @@ export async function POST(req: NextRequest) {
     };
     const allRows = [...((bank ?? []) as BankRow[]).map(eff), ...((related ?? []) as BankRow[]).map(eff)];
     const lowSeen = new Set<string>();
-    const lowPool = allRows.filter((r) => r.avg_searches < 20 && r.avg_searches > 0 && !lowSeen.has(r.keyword) && !!lowSeen.add(r.keyword));
+    const lowPool = allRows.filter((r) => !tagEligible(r) && r.avg_searches > 0 && !lowSeen.has(r.keyword) && !!lowSeen.add(r.keyword));
     const seen = new Set<string>();
     const pool = [...((bank ?? []) as BankRow[]).map(eff), ...((related ?? []) as BankRow[]).map(eff), ...((prodRows ?? []) as BankRow[])]
-      .filter((r) => r.avg_searches >= 20)
+      .filter((r) => tagEligible(r))
       .filter((r) => !seen.has(r.keyword) && !!seen.add(r.keyword));
     if (pool.length < 5) return save({ status: "error", seeds, words, pool: pool.length, error: "eRank'te bu konu için yeterli aranan kelime çıkmadı. 'Yeni kelimelerle yeniden' dene." });
 

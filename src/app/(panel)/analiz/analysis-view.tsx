@@ -1170,7 +1170,8 @@ function SourcesView({ rows, sources }: { rows: Row[]; sources: Record<number, "
   const stat = (list: Row[]) => {
     const old = list.filter((r) => r.state === "active" && r.age >= 14);
     const n = old.length || 1;
-    const v = old.reduce((s, r) => s + (r.all?.visits ?? r.views), 0);
+    // ziyaret verisi ilan başına artık yok: Etsy API'nin kesin görüntülenmesi kullanılır
+    const v = old.reduce((s, r) => s + (r.views ?? 0), 0);
     const f = old.reduce((s, r) => s + (r.all?.favorites ?? r.favorites), 0);
     const o = old.reduce((s, r) => s + (r.all?.orders ?? 0), 0);
     const sold = old.filter((r) => (r.all?.orders ?? 0) > 0).length;
@@ -1191,10 +1192,40 @@ function SourcesView({ rows, sources }: { rows: Row[]; sources: Record<number, "
             <div className="mt-3 grid grid-cols-2 gap-2 text-[13px]">
               <div className="rounded-lg bg-[#f7f8fa] p-2"><div className="text-[11px] text-muted">Satış alan</div><b className={g.s.soldPct >= 10 ? "text-ok" : g.s.old ? "text-warn" : ""}>%{g.s.soldPct.toFixed(1)}</b></div>
               <div className="rounded-lg bg-[#f7f8fa] p-2"><div className="text-[11px] text-muted">Toplam sipariş</div><b>{g.s.o}</b></div>
-              <div className="rounded-lg bg-[#f7f8fa] p-2"><div className="text-[11px] text-muted">İlan başı ziyaret</div><b>{g.s.v.toFixed(1)}</b></div>
+              <div className="rounded-lg bg-[#f7f8fa] p-2"><div className="text-[11px] text-muted">İlan başı görüntülenme</div><b>{g.s.v.toFixed(1)}</b></div>
               <div className="rounded-lg bg-[#f7f8fa] p-2"><div className="text-[11px] text-muted">İlan başı favori</div><b>{g.s.f.toFixed(2)}</b></div>
             </div>
             {g.s.old > 0 && g.s.old < 10 && <div className="mt-2 text-[11px] text-muted">Az ilan var; karar için en az 10 ilan bekle.</div>}
+          </div>
+        ))}
+      </div>
+      <FixedSummary rows={rows} />
+    </div>
+  );
+}
+
+/** Panelde düzeltilen ilanlar: düzeltmeden sonra işe yaradı mı (7+ gün sonra öncesi/sonrası karşılaştırılır) */
+function FixedSummary({ rows }: { rows: Row[] }) {
+  const fixed = rows.filter((r) => !!r.fix);
+  const n = (res: string) => fixed.filter((r) => r.fix!.res === res).length;
+  const cells = [
+    { label: "Yükseliyor ↑", v: n("iyi"), cls: "text-ok" },
+    { label: "Aynı →", v: n("ayni"), cls: "text-[#8a5a00]" },
+    { label: "Düşüyor ↓", v: n("kotu"), cls: "text-warn" },
+    { label: "Veri bekliyor", v: n("bekle"), cls: "text-muted" },
+  ];
+  const orders = fixed.reduce((s, r) => s + (r.all?.orders ?? 0), 0);
+  return (
+    <div className="rounded-2xl border border-[#ddd3fb] bg-white p-4">
+      <div className="flex items-center gap-2 text-[15px] font-bold">
+        <span className="text-xl">✏️</span> Panelde düzeltilenler
+      </div>
+      <div className="mt-1 text-xs text-muted">{fixed.length} ilan düzeltildi · bu ilanların toplam siparişi {orders} · sonuç düzeltmeden en az 7 gün sonra görünür</div>
+      <div className="mt-3 grid grid-cols-2 gap-2 text-[13px] md:grid-cols-4">
+        {cells.map((c) => (
+          <div key={c.label} className="rounded-lg bg-[#f7f8fa] p-2">
+            <div className="text-[11px] text-muted">{c.label}</div>
+            <b className={c.cls}>{c.v}</b>
           </div>
         ))}
       </div>

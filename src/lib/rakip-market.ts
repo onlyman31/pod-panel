@@ -52,7 +52,9 @@ export async function readMarket(lid: string, listingPrice: { amount: number; di
   const price = listingPrice ? Math.round((listingPrice.amount / listingPrice.divisor) * 100) / 100 : null;
   const m: RakipMarket = { listing_id: Number(lid), at: new Date().toISOString(), price, variants: [], hook: null, bySize: {} };
   try {
-    const inv = await etsyFetch<RawInv>(`/listings/${lid}/inventory`);
+    // başka satıcının ilanında /inventory kapalı olabilir: önce ilanla birlikte (includes=Inventory) dene
+    const withInv = await etsyFetch<{ inventory?: RawInv }>(`/listings/${lid}?includes=Inventory`).catch(() => null);
+    const inv = withInv?.inventory?.products?.length ? withInv.inventory : await etsyFetch<RawInv>(`/listings/${lid}/inventory`);
     for (const p of inv.products ?? []) {
       if (p.is_deleted) continue;
       const o = (p.offerings ?? []).find((x) => x.is_enabled !== false && (x.quantity ?? 1) > 0);

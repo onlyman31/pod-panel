@@ -1,8 +1,18 @@
 import { askJson } from "@/lib/openai";
 import { ipCheck, type IpTerm } from "@/lib/trend-analysis";
 
-/** Etiket kuralları (Ercan'ın kuralı): eRank'te en az 20 aylık arama, en fazla 20 karakter, en az 2 kelime */
-export const TAG_MIN_SEARCHES = 20;
+/** Etiket kuralları (Ercan'ın kuralı, 26 Ara 2026): en fazla 20 karakter, en az 2 kelime ve eRank'te
+ *  ayda 100+ aranan; ya da 30–100 aranıp rakibi 5.000'in altında; ya da 5–30 aranıp rakibi 1.000'in altında.
+ *  Uymayanlar bankadan silinmez, kullanılmaz; arama sayısı güncellenince yeniden değerlendirilir. */
+export const TAG_MIN_SEARCHES = 5;
+export function tagEligible(r: { avg_searches: number; competition: number | null }) {
+  const s = r.avg_searches;
+  const c = r.competition;
+  if (s >= 100) return true;
+  if (s >= 30) return c != null && c < 5000;
+  if (s >= 5) return c != null && c < 1000;
+  return false;
+}
 export const TAG_MAX_CHARS = 20;
 export const MAX_TAGS = 13;
 
@@ -181,7 +191,7 @@ export async function writeSeo(opts: {
 }): Promise<{ title: string; tags: SeoTag[]; intro: string; print: string; notes: string[] }> {
   const personal = opts.personal ?? "none";
   const notes: string[] = [];
-  const ok = opts.pool.filter((r) => r.avg_searches >= TAG_MIN_SEARCHES && !isBlocked(r.keyword, opts.custom));
+  const ok = opts.pool.filter((r) => tagEligible(r) && !isBlocked(r.keyword, opts.custom));
   const scored = ok.map((r) => ({ r, rel: relevance(r.keyword, opts.words, opts.seeds) }));
   // "… art", "… poster" gibi duvar sanatı aramaları tişört etiketi olmaz
   const tagOk = (r: BankRow) => r.keyword.length <= TAG_MAX_CHARS && r.keyword.includes(" ") && !/\b(png|svg|sticker|mug|download|digital|printable|clipart|mockup|cricut|sublimation|decal)\b/.test(r.keyword) && !/\b(art|painting|print)$/.test(r.keyword) && !/\b(poster|posters|decor|ornament|ornaments|canvas|tumbler|blanket|pillow|card|cards|sign|wall)\b/.test(r.keyword) && !/\b(top|tops|tank|hoodie|onesie|bodysuit|leggings|socks|hat|cap)\b/.test(r.keyword);
@@ -510,7 +520,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   if (title && !/comfort colors/i.test(title.split(" ").slice(0, 7).join(" "))) notes.push("Başlıkta 'Comfort Colors' başa yakın değil.");
   if (tags.length < MAX_TAGS) notes.push(`Şimdilik ${tags.length} doğrulanmış etiket var; eksikler için eRank'te ek arama yapılıyor.`);
   const lowN = tags.filter((t) => t.low).length;
-  if (lowN) notes.push(`${lowN} etiket 13'e tamamlamak için eRank'te daha az aranan (ayda 20'den az) kelimelerden seçildi.`);
+  if (lowN) notes.push(`${lowN} etiket 13'e tamamlamak için arama/rakip kuralına uymayan (daha az aranan) kelimelerden seçildi.`);
   // Açıklamanın tasarıma özel kısmı: son etiketlerden en az 7'si doğal cümlelerle geçmeli
   const tagList = tags.map((t) => t.k);
   const need = Math.min(7, tagList.length);

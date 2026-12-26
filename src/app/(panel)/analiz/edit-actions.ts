@@ -72,7 +72,7 @@ export async function loadListingForEdit(lid: number): Promise<Result<EditData>>
           .from("keyword_bank")
           .select("keyword, avg_searches, competition, chars")
           .or(tokens.map((t) => `keyword.ilike.%${t}%`).join(","))
-          .gte("avg_searches", 20)
+          .gte("avg_searches", 5)
           .lte("chars", 20)
           .order("avg_searches", { ascending: false })
           .limit(60)
@@ -263,7 +263,7 @@ export async function prepareSuggest(lid: number, title: string, tags: string[],
 /** 2. adım: eRank'te doğrulanmış kelimelerle başlık + 13 etiket önerir (Etsy'ye dokunmaz; uygulamak senin onayınla) */
 export async function buildSuggest(lid: number, title: string, tags: string[], seeds: string[], words: string[], brief: string): Promise<Result<Suggestion>> {
   try {
-    const { writeSeo } = await import("@/lib/seo");
+    const { writeSeo, tagEligible } = await import("@/lib/seo");
     type BankRow = { keyword: string; avg_searches: number; competition: number | null; chars: number; trend?: { value: number }[] | null; peak?: boolean };
     const { loadIpTerms } = await import("@/lib/trend-data");
     const supabase = await createClient();
@@ -276,7 +276,7 @@ export async function buildSuggest(lid: number, title: string, tags: string[], s
       .from("keyword_bank")
       .select("keyword, avg_searches, competition, chars")
       .or("keyword.ilike.%comfort colors%,keyword.ilike.%garment dyed%,keyword.ilike.%oversized tee%,keyword.ilike.%oversized shirt%")
-      .gte("avg_searches", 20)
+      .gte("avg_searches", 5)
       .order("avg_searches", { ascending: false })
       .limit(60);
     const SK = new Set(["shirt", "shirts", "tee", "tees", "tshirt", "funny", "cute", "vintage", "retro", "graphic", "comfort", "colors", "gift", "gifts", "design", "lover", "style", "cozy"]);
@@ -297,9 +297,9 @@ export async function buildSuggest(lid: number, title: string, tags: string[], s
     };
     const all = [...((bySeed ?? []) as BankRow[]), ...((mineRows ?? []) as BankRow[]), ...((related ?? []) as BankRow[])].map(eff);
     const seenL = new Set<string>();
-    const lowPool = all.filter((r) => r.avg_searches < 20 && r.avg_searches > 0 && !seenL.has(r.keyword) && !!seenL.add(r.keyword));
+    const lowPool = all.filter((r) => !tagEligible(r) && r.avg_searches > 0 && !seenL.has(r.keyword) && !!seenL.add(r.keyword));
     const seen = new Set<string>();
-    const pool = [...all, ...((prodRows ?? []) as BankRow[])].filter((r) => r.avg_searches >= 20).filter((r) => !seen.has(r.keyword) && !!seen.add(r.keyword));
+    const pool = [...all, ...((prodRows ?? []) as BankRow[])].filter((r) => tagEligible(r)).filter((r) => !seen.has(r.keyword) && !!seen.add(r.keyword));
     if (pool.length < 5) return { ok: false, error: "eRank'te bu ilanın konusu için yeterli aranan kelime yok. Köprü eRank'te aradıktan sonra tekrar dene." };
     const concept = `${brief}\nCurrent Etsy title: ${title}\nCurrent tags: ${tags.join(", ")}`;
     const ccEnd = await (async () => {
