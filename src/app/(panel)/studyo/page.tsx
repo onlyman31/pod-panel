@@ -40,7 +40,10 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   return (
     <>
       <header className="flex flex-col gap-1.5">
-        <h1 className="font-display text-[30px] font-bold">Tasarım Stüdyosu</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="font-display text-[30px] font-bold">Tasarım Stüdyosu</h1>
+          <Link href="/studyo/metin" className="inline-flex h-10 items-center gap-2 rounded-xl border border-line-strong bg-white px-4 text-sm font-semibold hover:border-accent hover:text-accent">🔤 Metin tasarım</Link>
+        </div>
         <p className="text-sm text-muted">
           Beğendiğin bir tişört görselini ekle; yapay zekâ önce stilini okur ve telif kontrolü yapar, sonra o stilde <strong>özgün</strong> 3 tasarım
           üretir (kopya değil: yazı, karakter ve kompozisyon yeni olur). Beğendiğini &quot;✏️ Düzenle&quot; ile değiştir, koyu ya da açık tişörtte kaybolan yazılar için &quot;🎨 Renk

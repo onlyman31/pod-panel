@@ -1,0 +1,3 @@
+Bu klasördeki fontlar Fontsource (Google Fonts) paketlerinden alınmıştır.
+Hepsi ticari kullanıma serbesttir: SIL Open Font License 1.1 (OFL) ya da Apache License 2.0 (Ultra, Yellowtail).
+Tişört baskısında kullanılabilir; font dosyalarının kendisi satılamaz.
