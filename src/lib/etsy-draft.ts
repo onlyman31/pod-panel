@@ -268,7 +268,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   const { shop_id: shop } = await etsyCreds();
   if (!shop) throw new EtsyError("Etsy mağazası bulunamadı. Ayarlar'dan yeniden bağlan.", "not_connected");
 
-  const { data: d } = await supabase.from("designs").select("id, seo, etsy, product_type, concept, video, ref_id, price_mode, parent_id, dark_of").eq("id", designId).maybeSingle();
+  const { data: d } = await supabase.from("designs").select("id, seo, etsy, product_type, concept, video, ref_id, parent_id, dark_of").eq("id", designId).maybeSingle();
   if (!d) throw new EtsyError("Tasarım bulunamadı.", "api");
   const mk = await marketFor(await refOf(d as { ref_id?: string | null; parent_id?: string | null; dark_of?: string | null }));
   const seo = d.seo as SeoResult | null;
@@ -285,9 +285,6 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   const cover = pickCover(mocks, (trows ?? []) as TplRow[], n, prev?.cover ?? rakipCover(mocks, (trows ?? []) as TplRow[], mk));
   const ordered = cover ? [cover, ...mocks.filter((m) => m !== cover)] : mocks;
   const notes: string[] = [];
-  const { applyMarket } = await import("@/lib/rakip-market");
-  const priced = applyMarket(tpl.inventory, mk, (d.price_mode as "bizim" | "rakip" | null) ?? null);
-  if (mk) notes.push(...priced.notes);
 
   // 0) SKU + bölüm
   await setState({ step: "Bölüm seçiliyor" });
@@ -302,7 +299,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
     quantity: String(tpl.base.quantity),
     title: cleanTitle(seo.title),
     description: seo.description,
-    price: (mk ? priced.min : tpl.minPrice).toFixed(2),
+    price: tpl.minPrice.toFixed(2),
     who_made: tpl.base.who_made,
     when_made: tpl.base.when_made,
     taxonomy_id: String(tpl.base.taxonomy_id),
@@ -359,7 +356,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
 
   // 4) varyantlar + fiyatlar (aktif ilandaki yapı aynen)
   await setState({ step: "Varyant ve fiyatlar" });
-  await putInventory(lid, tpl, sku, priced.inv);
+  await putInventory(lid, tpl, sku);
 
   return { listingId: lid, notes, cover: cover?.template_name, sku, section: sec.title ?? undefined };
 }

@@ -64,7 +64,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
           .or(`dark_of.in.(${parentIds.join(",")}),and(variant.eq.light,parent_id.in.(${parentIds.join(",")}))`)
           .eq("status", "ok")
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
-    refIds.length ? supabase.from("design_refs").select("id, storage_path, title, market").in("id", refIds) : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+    refIds.length ? supabase.from("design_refs").select("id, storage_path, title").in("id", refIds) : Promise.resolve({ data: [] as Record<string, unknown>[] }),
     ids.length
       ? supabase.from("design_mockups").select("design_id, template_name, storage_path, sort").in("design_id", ids).order("sort")
       : Promise.resolve({ data: [] as Record<string, unknown>[] }),
@@ -79,7 +79,6 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
   const refPathView = new Map((refSigned ?? []).map((x) => [x.path, x.signedUrl]));
   const refView = new Map((refRows ?? []).map((x) => [x.id as string, refPathView.get(x.storage_path as string) ?? null]));
   const refTitle = new Map((refRows ?? []).map((x) => [x.id as string, (x.title as string | null) ?? null]));
-  const refRakip = new Set((refRows ?? []).filter((x) => !!(x.market as { hook?: unknown } | null)?.hook).map((x) => x.id as string));
   const colorMap = new Map<string, { id: string; kind: "dark" | "light"; view: string | null }[]>();
   for (const c of colorRows ?? []) {
     const pid = (c.dark_of ?? c.parent_id) as string;
@@ -133,7 +132,6 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
       error: stale ? "Zaman aşımı" : r.error,
       saved: r.saved,
       queuedAt: (r.queued_at as string | null) ?? null,
-      rakip: !!r.ref_id && refRakip.has(r.ref_id as string),
       etsy: (r.etsy ?? null) as DesignItem["etsy"],
       inStudio: !!r.ref_id || !!r.studio || !!r.saved,
       showStudioBtn: !refOnly && !onlyQueued,

@@ -20,12 +20,6 @@ const KIND_TR: Record<string, string> = { katli: "Katlı", model: "Mankenli", du
 
 /** Etsy linkinden gelen rakip bilgisi: kapak tipi, renk, kanca fiyatı ve kütüphane uyarısı */
 function RakipStrip({ m }: { m: NonNullable<RefItem["market"]> }) {
-  const h = m.hook;
-  const hookTxt = h
-    ? h.shirt && h.size
-      ? `${h.size}${h.color ? " " + h.color : ""} ${h.price.toFixed(2)} $ → bizim ${(h.price - 0.2).toFixed(2)} $`
-      : `rakip kanca tişört değil (${h.label}) → bizim S${m.cover?.worst ? " " + m.cover.worst : ""} ${(h.price - 0.2).toFixed(2)} $`
-    : null;
   return (
     <div className="flex flex-col gap-1 rounded-lg bg-[#f4f6fb] px-2.5 py-2 text-xs">
       <div className="flex flex-wrap gap-1.5">
@@ -33,7 +27,6 @@ function RakipStrip({ m }: { m: NonNullable<RefItem["market"]> }) {
         {m.cover && <span className="rounded-full bg-white px-2 py-0.5 font-semibold">Kapak: {KIND_TR[m.cover.kind] ?? m.cover.kind}</span>}
         {m.cover?.color && <span className="rounded-full bg-white px-2 py-0.5 font-semibold">Renk: {m.cover.color}</span>}
       </div>
-      {hookTxt && <p className="text-muted">Kanca: {hookTxt}</p>}
       {m.match?.where === "kutuphane" && <p className="font-semibold text-[#8a5a00]">Renk mockup listemizde yok; liste dışı şablondan eklenecek: {m.match.template}</p>}
       {m.match?.where === "yok" && <p className="font-semibold text-warn">⚠ {m.match.color ?? "Bu renk"} kütüphanemizde hiç yok — kapak rakibinkiyle aynı renkte olamaz.</p>}
       {m.note && <p className="text-muted">{m.note}</p>}

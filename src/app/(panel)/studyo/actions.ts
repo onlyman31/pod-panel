@@ -61,10 +61,10 @@ export async function addRefFromUrl(input: { url: string; product: string; shopI
         const fresh = ok.filter((t) => !have.has(t));
         if (fresh.length) await sb.from("keyword_seeds").upsert(fresh.map((seed) => ({ seed, note: `referans ilan ${lid}` })), { onConflict: "owner_id,seed", ignoreDuplicates: true });
       }
-      // rakip kuralları: fiyat/kanca yapısı, kapak tipi + renk, bizim kütüphanede o renk var mı
+      // rakip kuralları: kapak tipi + renk, bizim kütüphanede o renk var mı (fiyat kuralı kaldırıldı, Ercan 26 Ara 2026)
       try {
         const rm = await import("@/lib/rakip-market");
-        market = await rm.readMarket(lid, l.price);
+        market = { listing_id: Number(lid), at: new Date().toISOString(), price: null, variants: [], hook: null, bySize: {} };
         const small = l.images?.[0]?.url_570xN ?? img;
         market.cover = await rm.readCover(small).catch(() => undefined);
         if (market.cover) {

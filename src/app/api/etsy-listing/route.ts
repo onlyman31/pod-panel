@@ -12,8 +12,7 @@ export async function GET(req: NextRequest) {
   try {
     const { etsyFetch } = await import("@/lib/etsy");
     const l = await etsyFetch<{ title?: string; tags?: string[]; state?: string; shop_id?: number; price?: { amount: number; divisor: number }; images?: { url_570xN?: string }[] }>(`/listings/${id}?includes=Images`);
-    const market = req.nextUrl.searchParams.get("fiyat") ? await (await import("@/lib/rakip-market")).readMarket(id, l.price) : undefined;
-    return NextResponse.json({ ok: true, market, id, title: l.title ?? null, state: l.state ?? null, tags: l.tags ?? [], image: l.images?.[0]?.url_570xN ?? null });
+    return NextResponse.json({ ok: true, id, title: l.title ?? null, state: l.state ?? null, tags: l.tags ?? [], image: l.images?.[0]?.url_570xN ?? null });
   } catch (e) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : "Okunamadı." });
   }
