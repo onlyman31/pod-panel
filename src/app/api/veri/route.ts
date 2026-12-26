@@ -14,7 +14,7 @@ export const maxDuration = 300;
 type Kind = "istatistik" | "reklam" | "kelime" | "arama" | "trend";
 type N = number | null;
 type StatRead = { period_seen: string; date_text: string; totals: { visits: N; orders: N; revenue: N; conversion: N; favorites: N; carts: N }; listings: { title: string; visits: N; favorites: N; orders: N; revenue: N }[] };
-type AdRead = { period_seen: string; rows: { title: string; views: N; clicks: N; orders: N; revenue: N; spend: N }[] };
+type AdRead = { period_seen: string; rows: { title: string; status: string; views: N; clicks: N; orders: N; revenue: N; spend: N }[] };
 type KwRead = { period_seen: string; listing_title: string; rows: { keyword: string; views: N; clicks: N; orders: N; revenue: N; spend: N }[] };
 type BuzzRead = { category_seen: string; timeframe_seen: string; rows: { keyword: string; searches: N; clicks: N; ctr: N; competition: N; is_name: boolean }[] };
 type TermRead = { period_seen: string; rows: { term: string; visits: N }[] };
@@ -28,7 +28,7 @@ const SCHEMA: Record<Kind, object> = {
     totals: obj({ visits: num, orders: num, revenue: num, conversion: num, favorites: num, carts: num }),
     listings: { type: "array", items: obj({ title: { type: "string" }, visits: num, favorites: num, orders: num, revenue: num }) },
   }),
-  reklam: obj({ period_seen: { type: "string" }, rows: { type: "array", items: obj({ title: { type: "string" }, views: num, clicks: num, orders: num, revenue: num, spend: num }) } }),
+  reklam: obj({ period_seen: { type: "string" }, rows: { type: "array", items: obj({ title: { type: "string" }, status: { type: "string" }, views: num, clicks: num, orders: num, revenue: num, spend: num }) } }),
   kelime: obj({ period_seen: { type: "string" }, listing_title: { type: "string" }, rows: { type: "array", items: obj({ keyword: { type: "string" }, views: num, clicks: num, orders: num, revenue: num, spend: num }) } }),
   arama: obj({ period_seen: { type: "string" }, rows: { type: "array", items: obj({ term: { type: "string" }, visits: num }) } }),
   trend: obj({ category_seen: { type: "string" }, timeframe_seen: { type: "string" }, rows: { type: "array", items: obj({ keyword: { type: "string" }, searches: num, clicks: num, ctr: num, competition: num, is_name: { type: "boolean" } }) } }),
@@ -37,7 +37,7 @@ const PROMPT: Record<Kind, string> = {
   istatistik:
     "This is a screenshot of the Etsy seller Stats page. Read EXACTLY what is shown, never guess or estimate. period_seen: the selected date range label exactly as shown (e.g. Today, Yesterday, Last 7 days, Last 30 days, All time). date_text: any calendar date or date range printed on the page (e.g. 'Dec 24, 2026'), empty string if none. totals: the shop summary numbers if visible (Visits, Orders, Revenue in USD as a number, Conversion rate %, total Favorites and items added to cart / abandoned carts from the shopper stats area) — null for anything not visible. listings: every row of the listings table that is visible: the listing title text exactly as shown (keep the visible part, drop a trailing ellipsis) and its Visits, Favorites, Orders, Revenue (USD number) — null where a column is not shown.",
   reklam:
-    "This is a screenshot of the Etsy Ads page listing table. Read EXACTLY what is shown, never guess. period_seen: the selected date range. rows: each listing row: title text as shown (drop trailing ellipsis), Views, Clicks, Orders, Revenue (USD number), Spend (USD number); null where not shown.",
+    "This is a screenshot of the Etsy Ads page listing table. Read EXACTLY what is shown, never guess. period_seen: the selected date range. rows: each listing row: title text as shown (drop trailing ellipsis), status: the listing/ad status label shown on that row (e.g. Active, Gone, Paused, Sold out; empty string if none), Views, Clicks, Orders, Revenue (USD number), Spend (USD number); null where not shown.",
   kelime:
     "This is a screenshot of one listing's search-query/keyword table in Etsy Ads. Read EXACTLY what is shown, never guess. period_seen: selected date range. listing_title: the listing title shown on the page (empty string if not visible). rows: every keyword row: the search query text, Views, Clicks, Orders, Revenue (USD), Spend (USD); null where not shown.",
   trend:
@@ -90,13 +90,13 @@ export async function POST(req: NextRequest) {
 
     // ilan eşleştirme (başlıktan)
     // Tüm ilanlar sayfa sayfa (Supabase tek sorguda en fazla 1000 satır verir; mağazada 2000+ ilan var)
-    const ls: { listing_id: number; title: string }[] = [];
+    const ls: { listing_id: number; title: string; state?: string }[] = [];
     for (let off = 0; ; off += 1000) {
-      const { data } = await supabase.from("shop_listings").select("listing_id, title").order("listing_id").range(off, off + 999);
-      ls.push(...((data ?? []) as { listing_id: number; title: string }[]));
+      const { data } = await supabase.from("shop_listings").select("listing_id, title, state").order("listing_id").range(off, off + 999);
+      ls.push(...((data ?? []) as { listing_id: number; title: string; state?: string }[]));
       if (!data || data.length < 1000) break;
     }
-    const listings = ls.map((l) => ({ id: l.listing_id, n: norm(l.title) }));
+    const listings = ls.map((l) => ({ id: l.listing_id, n: norm(l.title), active: (l.state ?? "active") === "active" }));
     const candidates = (title: string) => {
       const t = norm(title);
       if (t.length < 8) return [];
@@ -232,8 +232,13 @@ export async function POST(req: NextRequest) {
     } else if (kind === "reklam") {
       // Başı aynı olan birden fazla ilan varsa tahmin edilmez: satır eşleşmemiş kaydedilir, Veri yükleme
       // sayfasında "hangisi?" diye sorulur.
-      const adMatch = (title: string) => {
-        const c = candidates(title);
+      // Etsy Ads satırındaki durum (Active / Gone) eşleştirmede kullanılır:
+      // "Gone" (silinmiş) satırın harcaması aktif bir ilana yazılmaz; "Active" satır sadece aktif ilanlar arasından seçilir.
+      const adMatch = (title: string, status: string) => {
+        let c = candidates(title);
+        const st = status.trim().toLowerCase();
+        if (st === "gone" || st === "deleted" || st === "removed") c = c.filter((x) => !x.active);
+        else if (st === "active" && c.some((x) => x.active)) c = c.filter((x) => x.active);
         if (c.length > 1) report.ambiguous.push(title.slice(0, 80));
         return c.length === 1 ? c[0].id : null;
       };
@@ -243,7 +248,7 @@ export async function POST(req: NextRequest) {
         report.period = report.period || A.period_seen;
         const g = agree(A.rows, (b as AdRead).rows, (r) => norm(r.title), ["views", "clicks", "orders", "revenue", "spend"]);
         report.unsure.push(...g.bad);
-        for (const r of g.ok) out.push({ title: r.title, listing_id: adMatch(r.title), views: r.views ?? 0, clicks: r.clicks ?? 0, orders: r.orders ?? 0, revenue: r.revenue ?? 0, spend: r.spend ?? 0, period: range });
+        for (const r of g.ok) out.push({ title: r.title, listing_id: adMatch(r.title, r.status ?? ""), views: r.views ?? 0, clicks: r.clicks ?? 0, orders: r.orders ?? 0, revenue: r.revenue ?? 0, spend: r.spend ?? 0, period: range });
       }
       // Aynı satır iki görüntüde (sayfalar üst üste binerse) bir kez sayılır: başlık + rakamların hepsi aynıysa tekrardır.
       // (Başlığı aynı, rakamları farklı satırlar ayrı ilandır; ikisi de kalır.)
