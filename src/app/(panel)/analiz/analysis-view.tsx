@@ -25,7 +25,7 @@ type Props = {
   sources?: Record<number, "trend" | "referans" | "aile">;
   ads?: AdRow[];
   adKeywords?: AdKw[];
-  totals: { visits: number; orders: number; revenue: number; conversion: number | null; favorites: number | null } | null;
+  totals: { visits: number | null; orders: number; revenue: number; conversion: number | null; favorites: number | null } | null;
 };
 
 const QUICK: { id: string; emoji: string; label: string; test: (r: Row) => boolean; soon?: boolean }[] = [
@@ -134,7 +134,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
   const sumFavs = totals?.favorites ?? active.reduce((s, r) => s + (r.st ? r.st.favorites : (r.pFavs ?? r.favorites)), 0);
   // ilan başı ziyaret yalnız ekran görüntüsünden gelir; o dönem için yüklenmemişse 0 değil "bilinmiyor" gösterilir
   const hasVisits = rows.some((r) => (r.st?.visits ?? 0) > 0);
-  const sumVisits = totals ? totals.visits : stats ? rows.reduce((s, r) => s + (r.st?.visits ?? 0), 0) : null;
+  const sumVisits = totals && totals.visits != null ? totals.visits : hasVisits && stats ? rows.reduce((s, r) => s + (r.st?.visits ?? 0), 0) : null;
   const sumOrders = totals ? totals.orders : stats ? rows.reduce((s, r) => s + (r.st?.orders ?? 0), 0) : null;
   const sumRevenue = totals ? totals.revenue : stats ? rows.reduce((s, r) => s + (r.st?.revenue ?? 0), 0) : null;
   const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
@@ -316,7 +316,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
             <Kpi icon="🛍" color="#2f6fdb" label="Aktif ilan" value={nf.format(active.length)} sub={`+ ${drafts} taslak`} />
             <Kpi icon="👁" color="#7c4ddb" label={`Görüntülenme · ${base ? periodLabel : "tüm zamanlar"}`} value={nf.format(sumViews)} sub={`Etsy API · ilan başı ${active.length ? (sumViews / active.length).toFixed(1) : 0}`} />
             {sumVisits != null ? (
-              <Kpi icon="🚶" color="#2f6fdb" label={`Ziyaret · ${periodLabel}`} value={nf.format(sumVisits)} sub={totals ? "Etsy'deki mağaza toplamı" : `ilan başı ${rows.length ? (sumVisits / rows.length).toFixed(1) : 0}`} />
+              <Kpi icon="🚶" color="#2f6fdb" label={`Ziyaret · ${periodLabel}`} value={nf.format(sumVisits)} sub={totals?.visits != null ? "Etsy'deki mağaza toplamı" : `ilan başı ${rows.length ? (sumVisits / rows.length).toFixed(1) : 0}`} />
             ) : (
               <Kpi icon="🚶" color="#2f6fdb" label={`Ziyaret · ${periodLabel}`} value="—" sub="İstatistik yükleyince gelir" pending />
             )}

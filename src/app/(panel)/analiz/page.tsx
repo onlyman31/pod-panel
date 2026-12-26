@@ -176,7 +176,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const txs = await fetchAll<{ listing_id: number | null; quantity: number; price: number; created_at: string }>((a, b) =>
     supabase.from("etsy_tx").select("listing_id, quantity, price, created_at").order("transaction_id").range(a, b),
   );
-  if (!tot) tot = { visits: 0, orders: 0, revenue: 0, conversion: null, favorites: null, fetched_at: null } as unknown as typeof tot;
+  if (!tot) tot = { visits: null, orders: 0, revenue: 0, conversion: null, favorites: null, fetched_at: null } as unknown as typeof tot;
   if (txs.length) {
     const zero = (): Stat => ({ visits: 0, favorites: 0, orders: 0, revenue: 0 });
     const allTx: Record<number, { o: number; r: number }> = {};
@@ -311,7 +311,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
       sources={sources}
       ads={(adl ?? []) as AdRow[]}
       adKeywords={(adk ?? []) as AdKw[]}
-      totals={tot ? { visits: tot.visits as number, orders: tot.orders as number, revenue: Number(tot.revenue), conversion: tot.conversion == null ? null : Number(tot.conversion), favorites: (tot.favorites as number | null) ?? null } : null}
+      totals={tot ? { visits: (tot.visits as number | null) ?? null, orders: tot.orders as number, revenue: Number(tot.revenue), conversion: tot.conversion == null ? null : Number(tot.conversion), favorites: (tot.favorites as number | null) ?? null } : null}
     />
   );
 }
