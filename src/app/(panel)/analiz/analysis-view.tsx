@@ -1218,28 +1218,56 @@ function SourcesView({ rows, sources }: { rows: Row[]; sources: Record<number, "
 /** Panelde düzeltilen ilanlar: düzeltmeden sonra işe yaradı mı (7+ gün sonra öncesi/sonrası karşılaştırılır) */
 function FixedSummary({ rows }: { rows: Row[] }) {
   const fixed = rows.filter((r) => !!r.fix);
-  const n = (res: string) => fixed.filter((r) => r.fix!.res === res).length;
+  const [open, setOpen] = useState<string | null>(null);
+  const of = (res: string) => fixed.filter((r) => r.fix!.res === res);
   const cells = [
-    { label: "Yükseliyor ↑", v: n("iyi"), cls: "text-ok" },
-    { label: "Aynı →", v: n("ayni"), cls: "text-[#8a5a00]" },
-    { label: "Düşüyor ↓", v: n("kotu"), cls: "text-warn" },
-    { label: "Veri bekliyor", v: n("bekle"), cls: "text-muted" },
+    { id: "iyi", label: "Yükseliyor ↑", cls: "text-ok" },
+    { id: "ayni", label: "Aynı →", cls: "text-[#8a5a00]" },
+    { id: "kotu", label: "Düşüyor ↓", cls: "text-warn" },
+    { id: "bekle", label: "Veri bekliyor", cls: "text-muted" },
   ];
   const orders = fixed.reduce((s, r) => s + (r.all?.orders ?? 0), 0);
+  const list = open ? of(open) : [];
   return (
     <div className="rounded-2xl border border-[#ddd3fb] bg-white p-4">
       <div className="flex items-center gap-2 text-[15px] font-bold">
         <span className="text-xl">✏️</span> Panelde düzeltilenler
       </div>
-      <div className="mt-1 text-xs text-muted">{fixed.length} ilan düzeltildi · bu ilanların toplam siparişi {orders} · sonuç düzeltmeden en az 7 gün sonra görünür</div>
+      <div className="mt-1 text-xs text-muted">{fixed.length} ilan düzeltildi · bu ilanların toplam siparişi {orders} · sonuç düzeltmeden en az 7 gün sonra görünür · kutuya tıkla, ilanları gör</div>
       <div className="mt-3 grid grid-cols-2 gap-2 text-[13px] md:grid-cols-4">
-        {cells.map((c) => (
-          <div key={c.label} className="rounded-lg bg-[#f7f8fa] p-2">
-            <div className="text-[11px] text-muted">{c.label}</div>
-            <b className={c.cls}>{c.v}</b>
-          </div>
-        ))}
+        {cells.map((c) => {
+          const n = of(c.id).length;
+          return (
+            <button
+              key={c.id}
+              type="button"
+              disabled={!n}
+              onClick={() => setOpen(open === c.id ? null : c.id)}
+              className={"cursor-pointer rounded-lg p-2 text-left disabled:cursor-default " + (open === c.id ? "bg-[#efe9ff] ring-2 ring-[#c9b8f7]" : "bg-[#f7f8fa] hover:bg-[#f1f2f5]")}
+            >
+              <div className="text-[11px] text-muted">{c.label}</div>
+              <b className={c.cls}>{n}</b>
+            </button>
+          );
+        })}
       </div>
+      {list.length > 0 && (
+        <div className="mt-3 overflow-hidden rounded-xl border border-line">
+          {list.map((r) => (
+            <div key={r.listing_id} className="flex items-center gap-3 border-t border-line px-3 py-2 first:border-t-0">
+              {r.image_url ? <img src={r.image_url} alt="" className="h-10 w-10 shrink-0 rounded-md object-cover" /> : <div className="h-10 w-10 shrink-0 rounded-md bg-[#f1f2f5]" />}
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[13px] font-semibold">{r.title}</div>
+                <div className="truncate text-[11.5px] text-muted">
+                  ✏️ {new Date(r.fix!.at).toLocaleDateString("tr-TR", { day: "numeric", month: "long" })} · {r.fix!.kinds.join(", ")} · {r.fix!.info}
+                </div>
+              </div>
+              <a href={`/analiz/duzelt/${r.listing_id}`} className="shrink-0 rounded-lg border border-line-strong px-2.5 py-1 text-[12px] font-semibold hover:border-accent hover:text-accent">Düzelt</a>
+              <a href={`https://www.etsy.com/listing/${r.listing_id}`} target="_blank" rel="noreferrer" className="shrink-0 text-[12px] font-semibold text-accent hover:underline">Etsy ↗</a>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
