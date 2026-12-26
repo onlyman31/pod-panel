@@ -318,7 +318,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
             {sumVisits != null ? (
               <Kpi icon="🚶" color="#2f6fdb" label={`Ziyaret · ${periodLabel}`} value={nf.format(sumVisits)} sub={totals ? "Etsy'deki mağaza toplamı" : `ilan başı ${rows.length ? (sumVisits / rows.length).toFixed(1) : 0}`} />
             ) : (
-              <Kpi icon="🚶" color="#2f6fdb" label={`Ziyaret · ${periodLabel}`} value="—" sub="Köprü çekince gelir" pending />
+              <Kpi icon="🚶" color="#2f6fdb" label={`Ziyaret · ${periodLabel}`} value="—" sub="İstatistik yükleyince gelir" pending />
             )}
             <Kpi icon="♥" color="#d6336c" label={`Favori · ${periodLabel}`} value={nf.format(sumFavs)} sub={`ilan başı ${active.length ? (sumFavs / active.length).toFixed(2) : 0}`} />
             <Kpi icon="✦" color={avgScore >= 70 ? "#0f9d58" : "#d97706"} label="Ortalama SEO puanı" value={String(avgScore)} sub={`${counts.seo} ilan 50'nin altında`} warn={avgScore < 50} />
@@ -331,53 +331,45 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                 sub={`${soldCount ? `${nf.format(sumOrders)} sipariş · ` : ""}dönüşüm %${totals?.conversion != null ? totals.conversion.toFixed(1) : sumVisits ? ((sumOrders / sumVisits) * 100).toFixed(1) : "0"}${!soldCount && totals ? " · Etsy toplamı" : ""}`}
               />
             ) : (
-              <Kpi icon="📦" color="#0d9488" label={`Sipariş · ${periodLabel}`} value="—" sub="Köprü çekince gelir" pending />
+              <Kpi icon="📦" color="#0d9488" label={`Sipariş · ${periodLabel}`} value="—" sub="İstatistik yükleyince gelir" pending />
             )}
             {sumRevenue != null ? (
               <Kpi icon="$" color="#16a34a" label={`Gelir · ${periodLabel}`} value={usd.format(sumRevenue)} sub={sumOrders ? `sipariş başı ${usd.format(sumRevenue / sumOrders)}` : "—"} />
             ) : (
-              <Kpi icon="$" color="#16a34a" label={`Gelir · ${periodLabel}`} value="—" sub="Köprü çekince gelir" pending />
+              <Kpi icon="$" color="#16a34a" label={`Gelir · ${periodLabel}`} value="—" sub="İstatistik yükleyince gelir" pending />
             )}
           </div>
 
           {tab === "ilan" && (
             <>
-              <div className="flex flex-col gap-2">
-                <div className="text-[11px] font-bold uppercase tracking-wide text-muted">Hazır filtreler · tıkla, liste süzülsün</div>
-                <div className="grid grid-cols-2 gap-3 lg:grid-cols-3 2xl:grid-cols-6">
-                  {QUICK.map((q0) => {
-                    const f = { ...q0, soon: q0.id === "satis" && !all };
-                    const on = quick === f.id;
-                    const c = FCOL[f.id];
-                    return (
-                      <button
-                        key={f.id}
-                        type="button"
-                        disabled={f.soon}
-                        title={f.soon ? "Sipariş verisi Etsy İstatistik sayfasından köprüyle gelince çalışacak" : undefined}
-                        onClick={() => {
-                          setQuick(on ? null : f.id);
-                          setPage(0);
-                        }}
-                        style={on ? { background: c.solid, borderColor: c.solid } : { background: c.bg, borderColor: c.border }}
-                        className={"group flex cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:translate-y-0 disabled:hover:shadow-sm " + (on ? "text-white" : "text-ink")}
-                      >
-                        <span className={"flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-xl " + (on ? "bg-white/20" : "bg-white")}>{f.emoji}</span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block text-[13px] font-semibold leading-snug">{f.label}</span>
-                          <span className="mt-0.5 block text-xl font-bold">
-                            {f.soon ? "—" : nf.format(counts[f.id] ?? 0)} <span className={"text-xs font-medium " + (on ? "text-white/80" : "text-muted")}>ilan</span>
-                          </span>
-                        </span>
-                        <span className={"shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold " + (on ? "bg-white/25 text-white" : "bg-white text-muted group-hover:text-ink")}>{f.soon ? "Yakında" : on ? "✓ Seçili" : "Göster →"}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
               <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
                 <div className="overflow-hidden rounded-2xl border border-line bg-white shadow-[0_1px_3px_rgba(16,24,40,.06)]">
+                  <div className="flex flex-wrap items-center gap-1.5 border-b border-line bg-white px-4 py-2.5">
+                    <span className="mr-1 text-[11px] font-bold uppercase tracking-wide text-muted">Listeyi süz</span>
+                    {QUICK.map((q0) => {
+                      const f = { ...q0, soon: q0.id === "satis" && !all };
+                      const on = quick === f.id;
+                      const c = FCOL[f.id];
+                      return (
+                        <button
+                          key={f.id}
+                          type="button"
+                          disabled={f.soon}
+                          title={f.soon ? "Sipariş verisi gelince çalışacak" : `${f.label} · tıkla, liste süzülsün`}
+                          onClick={() => {
+                            setQuick(on ? null : f.id);
+                            setPage(0);
+                          }}
+                          style={on ? { background: c.solid, borderColor: c.solid } : { background: c.bg, borderColor: c.border }}
+                          className={"inline-flex h-8 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 text-[12.5px] font-semibold transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-60 " + (on ? "text-white" : "text-ink")}
+                        >
+                          <span className="text-sm leading-none">{f.emoji}</span>
+                          {f.label}
+                          <span className={"rounded-full px-1.5 text-[11px] font-bold tabular-nums " + (on ? "bg-white/25" : "bg-white/80 text-muted")}>{f.soon ? "—" : nf.format(counts[f.id] ?? 0)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                   <div className="flex flex-wrap items-center gap-2 border-b border-line bg-[#fcfcfd] px-4 py-3">
                     <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder="Başlık, etiket ya da SKU ara" className="h-9 w-60 rounded-lg border border-line-strong px-3 text-sm outline-none focus:border-accent" />
                     <label className="flex items-center gap-1.5 text-[13px] text-muted">
@@ -569,10 +561,11 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
 function Kpi({ label, value, sub, warn, pending, icon, color }: { label: string; value: string; sub: string; warn?: boolean; pending?: boolean; icon: string; color: string }) {
   return (
     <div
-      className={"relative overflow-hidden rounded-2xl border bg-white px-4 py-4 shadow-[0_1px_2px_rgba(16,24,40,.05)] " + (pending ? "border-dashed border-line-strong" : "border-line")}
+      className={"relative overflow-hidden rounded-2xl border-2 px-4 py-4 shadow-[0_1px_2px_rgba(16,24,40,.05)] " + (pending ? "border-dashed border-line-strong bg-white" : "")}
+      style={pending ? undefined : { background: `linear-gradient(135deg, ${color}2e 0%, ${color}14 60%, #ffffff 100%)`, borderColor: `${color}40` }}
       title={pending ? "Ziyaret, sipariş ve gelir Etsy İstatistik sayfasından köprüyle çekilecek" : undefined}
     >
-      <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full opacity-[0.09]" style={{ background: color }} />
+      <div className="pointer-events-none absolute -right-6 -top-6 h-24 w-24 rounded-full opacity-[0.14]" style={{ background: color }} />
       <div className="flex items-center gap-2.5">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-base font-bold text-white shadow-sm" style={{ background: pending ? "#cbd2dc" : `linear-gradient(135deg, ${color}, ${color}cc)` }}>
           {icon}
