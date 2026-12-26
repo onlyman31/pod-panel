@@ -1,5 +1,5 @@
 /** Veri yükleme türleri: ne, nereden, ne sıklıkla, ne işe yarar (menüde ve sayfada aynı metin) */
-export type VeriKind = "istatistik" | "reklam" | "kelime" | "arama" | "trend";
+export type VeriKind = "istatistik" | "reklam" | "kelime" | "arama" | "trend" | "rakip";
 export const KINDS: { id: VeriKind; emoji: string; label: string; often: string; where: string; why: string; steps: string[] }[] = [
   {
     id: "istatistik",
@@ -54,5 +54,14 @@ export const KINDS: { id: VeriKind; emoji: string; label: string; often: string;
       "Tablonun ekran görüntüsünü al (Win+Shift+S) ve burada Ctrl+V yap. Aşağı kaydırıp her ekranın görüntüsünü al, sayfaları da gez, hepsini yapıştır (bir seferde en fazla 12).",
       "\"Oku ve kaydet\"e bas. Panel her görüntüyü iki kez okur; iki okumada aynı çıkmayan satırları kaydetmez.",
     ],
+  },
+  {
+    id: "rakip",
+    emoji: "🏪",
+    label: "Rakip mağaza (eRank CSV)",
+    often: "Ara sıra",
+    where: "eRank → çok satan bir rakip mağazayı aç → Listings (ilanlar) → CSV olarak indir (Export / Download CSV).",
+    why: "Panel ürün üretmez; mağazanın ilanlarını hafızasına yazar. Kazanan ilanların (satışı olan ya da günde 10+ görüntülenen) etiketleri eRank'te aranma sayısıyla doğrulanıp kelime bankasına girer; başlık kalıpları saklanır. Aynı ilan ya da kelime iki kez birikmez.",
+    steps: ["eRank'te mağazanın ilan listesini CSV olarak indir.", "Dosyayı aşağıya bırak (mağaza adı dosya adından okunur, istersen değiştir).", "\"Yükle ve kaydet\"e bas."],
   },
 ];

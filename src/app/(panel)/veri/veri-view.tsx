@@ -20,6 +20,7 @@ const RANGES: Record<VeriKind, { id: string; label: string }[]> = {
   kelime: [{ id: "son30", label: "Son 30 gün" }, { id: "son7", label: "Son 7 gün" }],
   arama: [{ id: "son7", label: "Son 7 gün" }, { id: "son30", label: "Son 30 gün" }],
   trend: [{ id: "son30", label: "Son 30 gün (ilk yükleme)" }, { id: "son7", label: "Son 7 gün (haftalık)" }, { id: "dun", label: "Dün (Yesterday)" }],
+  rakip: [{ id: "tum", label: "Mağazanın tüm ilanları" }],
 };
 const istToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date());
 const shift = (d: string, n: number) => new Date(new Date(d + "T12:00:00Z").getTime() + n * 86400_000).toISOString().slice(0, 10);
@@ -28,7 +29,7 @@ const START = "2026-12-24"; // günlük yüklemelerin başladığı gün
 
 export type Ambig = { id: number; title: string; spend: number; orders: number; period: string; candidates: { id: number; title: string; image: string | null; state: string }[] };
 
-export function VeriView({ kind, uploads, days, done, ambig = [] }: { kind: VeriKind; uploads: Upload[]; days: string[]; done: string[]; ambig?: Ambig[] }) {
+export function VeriView({ kind, uploads, days, done, ambig = [], rakip = [] }: { kind: VeriKind; uploads: Upload[]; days: string[]; done: string[]; ambig?: Ambig[]; rakip?: RakipShop[] }) {
   const k = KINDS.find((x) => x.id === kind)!;
   const router = useRouter();
   const [range, setRange] = useState(RANGES[kind][0].id);
@@ -124,6 +125,10 @@ export function VeriView({ kind, uploads, days, done, ambig = [] }: { kind: Veri
             ))}
           </ol>
 
+          {kind === "rakip" ? (
+            <RakipUpload />
+          ) : (
+          <>
           <div className="flex flex-wrap items-end gap-3">
             <label className="flex flex-col gap-1 text-[12px] font-semibold text-muted">
               Etsy&apos;de seçtiğin dönem
@@ -207,8 +212,11 @@ export function VeriView({ kind, uploads, days, done, ambig = [] }: { kind: Veri
               )}
             </div>
           )}
+          </>
+          )}
         </section>
         {kind === "reklam" && ambig.length > 0 && <AmbigBox rows={ambig} />}
+        {kind === "rakip" && <RakipShops shops={rakip} />}
 
         <aside className="flex flex-col gap-4">
           {kind === "istatistik" && (
@@ -365,6 +373,92 @@ function AmbigBox({ rows }: { rows: Ambig[] }) {
           ))}
         </div>
       )}
+    </section>
+  );
+}
+
+
+export type RakipShop = { shop: string; listings: number; winners: number; uploaded_at: string; pattern: { len: number; ccStart: number; ccEnd: number; ccNone: number; firstEnd: [string, number][]; words: [string, number][] } | null };
+
+function RakipUpload() {
+  const [file, setFile] = useState<File | null>(null);
+  const [shop, setShop] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [res, setRes] = useState<{ ok: boolean; error?: string; report?: { shop: string; rows: number; fresh: number; updated: number; winners: number; tags: number; blocked: number; inBank: number; already: number; queued: number } } | null>(null);
+  const router = useRouter();
+  const pick = (f: File | null) => {
+    setFile(f);
+    setRes(null);
+    if (f) setShop(f.name.replace(/\.csv$/i, "").split(/\s*[-_]\s*shop/i)[0].trim());
+  };
+  const send = async () => {
+    if (!file) return;
+    setBusy(true);
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("shop", shop);
+    try {
+      const r = await fetch("/api/rakip", { method: "POST", body: fd });
+      setRes(await r.json());
+      router.refresh();
+    } catch {
+      setRes({ ok: false, error: "Bağlantı hatası, tekrar dene." });
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <label
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => { e.preventDefault(); pick(e.dataTransfer.files?.[0] ?? null); }}
+        className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-line-strong bg-[#fafbfc] px-4 py-6 text-center text-sm text-muted hover:border-accent"
+      >
+        <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => pick(e.target.files?.[0] ?? null)} />
+        <span className="text-2xl">🏪</span>
+        {file ? <b className="text-ink">{file.name}</b> : <span>eRank&apos;ten indirdiğin CSV dosyasını buraya bırak ya da tıklayıp seç</span>}
+      </label>
+      {file && (
+        <label className="flex items-center gap-2 text-[13px] font-semibold text-muted">
+          Mağaza adı
+          <input value={shop} onChange={(e) => setShop(e.target.value)} className="h-9 w-64 rounded-lg border border-line-strong px-3 text-sm text-ink outline-none focus:border-accent" />
+        </label>
+      )}
+      <button type="button" disabled={!file || busy || !shop.trim()} onClick={send} className="h-11 cursor-pointer rounded-xl bg-accent text-sm font-semibold text-white shadow-sm hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40">
+        {busy ? "⏳ Yükleniyor…" : "Yükle ve kaydet"}
+      </button>
+      {res && !res.ok && <div className="rounded-xl bg-warn-bg px-4 py-3 text-sm font-semibold text-warn">{res.error}</div>}
+      {res?.ok && res.report && (
+        <div className="flex flex-col gap-1 rounded-xl border border-[#bfe3cf] bg-ok-bg/60 p-4 text-[13px] text-ink">
+          <div className="font-bold text-ok">✓ {res.report.shop}: {res.report.rows} ilan kaydedildi ({res.report.fresh} yeni, {res.report.updated} güncellendi)</div>
+          <div>{res.report.winners} kazanan ilan (satışı olan ya da günde 10+ görüntülenen) · {res.report.tags} farklı etiket</div>
+          <div>{res.report.queued} yeni kelime eRank doğrulama sırasına girdi · {res.report.inBank} zaten bankada · {res.report.already} zaten sırada · {res.report.blocked} marka / telif / uygunsuz diye alınmadı</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RakipShops({ shops }: { shops: RakipShop[] }) {
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-5 shadow-[0_1px_3px_rgba(16,24,40,.06)]">
+      <h2 className="text-[15px] font-bold">🏪 Hafızadaki rakip mağazalar</h2>
+      {!shops.length && <div className="text-[13px] text-muted">Henüz yükleme yok.</div>}
+      {shops.map((s) => (
+        <div key={s.shop} className="flex flex-col gap-1.5 rounded-xl border border-line p-3 text-[12.5px]">
+          <div className="flex items-baseline justify-between gap-2">
+            <b className="text-[13.5px]">{s.shop}</b>
+            <span className="text-muted">{new Date(s.uploaded_at).toLocaleDateString("tr-TR")}</span>
+          </div>
+          <div className="text-muted">{s.listings} ilan · <b className="text-ink">{s.winners} kazanan</b></div>
+          {s.pattern && (
+            <div className="flex flex-col gap-1 rounded-lg bg-[#f6f7f9] p-2.5 text-ink">
+              <div>Başlık ort. <b>{s.pattern.len}</b> karakter · ilk parça çoğunlukla <b>&quot;… {s.pattern.firstEnd[0]?.[0]}&quot;</b> ile bitiyor</div>
+              <div>Comfort Colors: başta {s.pattern.ccStart} · sonda {s.pattern.ccEnd} · yok {s.pattern.ccNone}</div>
+              <div className="text-muted">Sık kelimeler: {s.pattern.words.map(([w]) => w).join(", ")}</div>
+            </div>
+          )}
+        </div>
+      ))}
     </section>
   );
 }

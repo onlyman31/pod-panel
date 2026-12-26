@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { KINDS, type VeriKind } from "./kinds";
-import { VeriView, type Ambig } from "./veri-view";
+import { VeriView, type Ambig, type RakipShop } from "./veri-view";
+import { isWinner, titlePattern, type RakipRow } from "@/lib/rakip";
 import { titleNorm } from "@/lib/title-match";
 
 export const dynamic = "force-dynamic";
@@ -33,8 +34,23 @@ export default async function VeriPage({ searchParams }: { searchParams: Promise
       });
     }
   }
+  let rakip: RakipShop[] = [];
+  if (kind === "rakip") {
+    const all: (RakipRow & { uploaded_at: string })[] = [];
+    for (let off = 0; ; off += 1000) {
+      const { data } = await supabase.from("rakip_listings").select("listing_id, shop, title, tags, views, favorites, est_sales, daily_views, age_days, price, uploaded_at").order("listing_id").range(off, off + 999);
+      all.push(...((data ?? []) as typeof all));
+      if (!data || data.length < 1000) break;
+    }
+    const by: Record<string, typeof all> = {};
+    for (const r of all) (by[r.shop] ??= []).push(r);
+    rakip = Object.entries(by)
+      .map(([shop, rs]) => ({ shop, listings: rs.length, winners: rs.filter(isWinner).length, uploaded_at: rs.reduce((a, r) => (r.uploaded_at > a ? r.uploaded_at : a), ""), pattern: titlePattern(rs) }))
+      .sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at));
+  }
   return (
     <VeriView
+      rakip={rakip}
       kind={kind}
       uploads={(ups ?? []) as { kind: string; period: string; summary: { okRows?: number; unsure?: number; unmatched?: number; images?: number }; created_at: string }[]}
       days={((days ?? []) as { day: string }[]).map((d) => d.day)}
