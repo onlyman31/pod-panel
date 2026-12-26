@@ -84,10 +84,14 @@ export async function loadListingForEdit(lid: number): Promise<Result<EditData>>
     const bank: EditData["bank"] = {};
     for (const r of (hit ?? []) as { keyword: string; avg_searches: number; competition: number | null }[]) bank[r.keyword] = { searches: r.avg_searches, competition: r.competition };
     const mine = new Set(keys);
+    const { GENDER, dupKey } = await import("@/lib/seo");
+    const mineKeys = new Set(keys.map((k) => dupKey(k)));
     const ideas = ((rel ?? []) as { keyword: string; avg_searches: number; competition: number | null }[])
       .filter((r) => !mine.has(norm(r.keyword)))
       // sadece tişört/hediye aramaları (ör. "heart disease", "light switch cover" gibi alakasızlar çıkar)
       .filter((r) => /\b(shirt|shirts|tee|tees|tshirt|t shirt|gift|gifts)\b/.test(norm(r.keyword)) && !/\b(sweatshirt|hoodie|svg|png|sticker|mug|decal)\b/.test(norm(r.keyword)))
+      // unisex: cinsiyet kelimesi önerilmez; mevcut bir etiketle aynı anlamdaki (hiking gift = hiking gifts) önerilmez
+      .filter((r) => !GENDER.test(r.keyword) && !mineKeys.has(dupKey(norm(r.keyword))))
       .slice(0, 24)
       .map((r) => ({ keyword: r.keyword, searches: r.avg_searches, competition: r.competition }));
 
