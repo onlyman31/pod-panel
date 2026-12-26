@@ -381,69 +381,78 @@ function AmbigBox({ rows }: { rows: Ambig[] }) {
 export type RakipShop = { shop: string; listings: number; winners: number; uploaded_at: string; sales30: number | null; active: boolean; pattern: { len: number; ccStart: number; ccEnd: number; ccNone: number; firstEnd: [string, number][]; words: [string, number][] } | null };
 
 function RakipUpload() {
-  const [file, setFile] = useState<File | null>(null);
-  const [shop, setShop] = useState("");
-  const [sales30, setSales30] = useState("");
+  type Item = { file: File; shop: string; sales30: string; state?: string; ok?: boolean; report?: { shop: string; skipped?: number; rows: number; fresh: number; updated: number; winners: number; tags: number; blocked: number; inBank: number; already: number; queued: number; pasif?: string } };
+  const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
-  const [res, setRes] = useState<{ ok: boolean; error?: string; report?: { shop: string; skipped?: number; rows: number; fresh: number; updated: number; winners: number; tags: number; blocked: number; inBank: number; already: number; queued: number; pasif?: string } } | null>(null);
   const router = useRouter();
-  const pick = (f: File | null) => {
-    setFile(f);
-    setRes(null);
-    if (f) setShop(f.name.replace(/\.csv$/i, "").split(/\s*[-_]\s*shop/i)[0].trim());
+  const shopOf = (f: File) => f.name.replace(/\.csv$/i, "").split(/\s*[-_]\s*shop/i)[0].trim();
+  // birden fazla CSV aynı anda seçilebilir / bırakılabilir; aynı dosya iki kez eklenmez
+  const add = (fl: FileList | null) => {
+    if (!fl) return;
+    const fs = [...fl].filter((f) => /\.csv$/i.test(f.name));
+    setItems((cur) => [...cur, ...fs.filter((f) => !cur.some((c) => c.file.name === f.name)).map((f) => ({ file: f, shop: shopOf(f), sales30: "" }))]);
   };
-  const send = async () => {
-    if (!file) return;
+  const set = (i: number, p: Partial<Item>) => setItems((cur) => cur.map((x, k) => (k === i ? { ...x, ...p } : x)));
+  const sendAll = async () => {
     setBusy(true);
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("shop", shop);
-    fd.append("sales30", sales30);
-    try {
-      const r = await fetch("/api/rakip", { method: "POST", body: fd });
-      setRes(await r.json());
-      router.refresh();
-    } catch {
-      setRes({ ok: false, error: "Bağlantı hatası, tekrar dene." });
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it.ok) continue;
+      set(i, { state: "Yükleniyor…" });
+      const fd = new FormData();
+      fd.append("file", it.file);
+      fd.append("shop", it.shop);
+      fd.append("sales30", it.sales30);
+      try {
+        const r = await (await fetch("/api/rakip", { method: "POST", body: fd })).json();
+        set(i, r.ok ? { ok: true, report: r.report, state: undefined } : { state: r.error ?? "Yüklenemedi." });
+      } catch {
+        set(i, { state: "Bağlantı hatası, tekrar dene." });
+      }
     }
     setBusy(false);
+    router.refresh();
   };
   return (
     <div className="flex flex-col gap-3">
       <label
         onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => { e.preventDefault(); pick(e.dataTransfer.files?.[0] ?? null); }}
+        onDrop={(e) => { e.preventDefault(); add(e.dataTransfer.files); }}
         className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-line-strong bg-[#fafbfc] px-4 py-6 text-center text-sm text-muted hover:border-accent"
       >
-        <input type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => pick(e.target.files?.[0] ?? null)} />
+        <input type="file" accept=".csv,text/csv" multiple className="hidden" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
         <span className="text-2xl">🏪</span>
-        {file ? <b className="text-ink">{file.name}</b> : <span>eRank&apos;ten indirdiğin CSV dosyasını buraya bırak ya da tıklayıp seç</span>}
+        <span>eRank&apos;ten indirdiğin CSV dosyalarını buraya bırak ya da tıklayıp seç — <b className="text-ink">birden fazla dosya aynı anda olur</b></span>
       </label>
-      {file && (
-        <label className="flex items-center gap-2 text-[13px] font-semibold text-muted">
-          Mağaza adı
-          <input value={shop} onChange={(e) => setShop(e.target.value)} className="h-9 w-64 rounded-lg border border-line-strong px-3 text-sm text-ink outline-none focus:border-accent" />
-        </label>
-      )}
-      {file && (
-        <label className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-muted">
-          Son 30 gün satış
-          <input value={sales30} onChange={(e) => setSales30(e.target.value.replace(/\D/g, ""))} placeholder="eRank Shop Info → 30 Day Sales" className="h-9 w-56 rounded-lg border border-line-strong px-3 text-sm text-ink outline-none focus:border-accent" />
-          <span className="text-xs font-normal">30&apos;un altındaysa mağaza pasif sayılır: ilanları saklanır ama kalıba ve kelime bankasına katılmaz.</span>
-        </label>
-      )}
-      <button type="button" disabled={!file || busy || !shop.trim()} onClick={send} className="h-11 cursor-pointer rounded-xl bg-accent text-sm font-semibold text-white shadow-sm hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40">
-        {busy ? "⏳ Yükleniyor…" : "Yükle ve kaydet"}
-      </button>
-      {res && !res.ok && <div className="rounded-xl bg-warn-bg px-4 py-3 text-sm font-semibold text-warn">{res.error}</div>}
-      {res?.ok && res.report && (
-        <div className="flex flex-col gap-1 rounded-xl border border-[#bfe3cf] bg-ok-bg/60 p-4 text-[13px] text-ink">
-          <div className="font-bold text-ok">✓ {res.report.shop}: {res.report.rows} tişört ilanı kaydedildi ({res.report.fresh} yeni, {res.report.updated} güncellendi){res.report.skipped ? ` · ${res.report.skipped} tişört olmayan ilan (sweatshirt, kupa, çanta…) alınmadı` : ""}</div>
-          {res.report.pasif && <div className="rounded-lg bg-[#fff6dc] px-3 py-2 font-semibold text-[#92650a]">⚠ Pasif mağaza: {res.report.pasif}. Satmayan mağaza kalıba ve kelime bankasına katılmadı.</div>}
-          <div>{res.report.winners} kazanan ilan (satışı olan ya da günde 10+ görüntülenen) · {res.report.tags} farklı etiket</div>
-          <div>{res.report.queued} yeni kelime eRank doğrulama sırasına girdi · {res.report.inBank} zaten bankada · {res.report.already} zaten sırada · {res.report.blocked} marka / telif / uygunsuz diye alınmadı</div>
+      {items.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <div className="text-[12px] text-muted">Her mağaza için eRank Shop Info&apos;daki &quot;30 Day Sales&quot; sayısını yaz (30&apos;un altıysa mağaza pasif sayılır: saklanır ama kalıba ve kelime bankasına katılmaz). Boş bırakırsan panel günlük görüntülenmeye bakar.</div>
+          {items.map((it, i) => (
+            <div key={it.file.name} className="flex flex-col gap-1.5 rounded-xl border border-line p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <input value={it.shop} disabled={busy || it.ok} onChange={(e) => set(i, { shop: e.target.value })} title="Mağaza adı" className="h-9 w-52 rounded-lg border border-line-strong px-3 text-sm font-semibold text-ink outline-none focus:border-accent" />
+                <input value={it.sales30} disabled={busy || it.ok} onChange={(e) => set(i, { sales30: e.target.value.replace(/\D/g, "") })} placeholder="30 Day Sales" className="h-9 w-32 rounded-lg border border-line-strong px-3 text-sm text-ink outline-none focus:border-accent" />
+                <span className="truncate text-[12px] text-muted">{it.file.name}</span>
+                {!busy && !it.ok && <button type="button" onClick={() => setItems((c) => c.filter((_, k) => k !== i))} className="ml-auto h-7 w-7 cursor-pointer rounded-md text-sm font-bold text-warn hover:bg-warn-bg">✕</button>}
+              </div>
+              {it.state && <div className="text-[12.5px] font-semibold text-muted">{it.state}</div>}
+              {it.ok && it.report && (
+                <div className="flex flex-col gap-0.5 text-[12.5px] text-ink">
+                  <div className="font-bold text-ok">✓ {it.report.rows} tişört ilanı kaydedildi ({it.report.fresh} yeni, {it.report.updated} güncellendi){it.report.skipped ? ` · ${it.report.skipped} tişört olmayan ilan alınmadı` : ""}</div>
+                  {it.report.pasif ? (
+                    <div className="font-semibold text-[#92650a]">⚠ Pasif mağaza: {it.report.pasif}. Kalıba ve kelime bankasına katılmadı.</div>
+                  ) : (
+                    <div>{it.report.winners} kazanan ilan · {it.report.queued} yeni kelime eRank sırasına girdi · {it.report.inBank} zaten bankada · {it.report.already} zaten sırada · {it.report.blocked} marka / telif diye alınmadı</div>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
         </div>
       )}
+      <button type="button" disabled={!items.some((x) => !x.ok) || busy || items.some((x) => !x.ok && !x.shop.trim())} onClick={sendAll} className="h-11 cursor-pointer rounded-xl bg-accent text-sm font-semibold text-white shadow-sm hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40">
+        {busy ? "⏳ Yükleniyor…" : `Hepsini yükle ve kaydet${items.filter((x) => !x.ok).length ? ` · ${items.filter((x) => !x.ok).length} mağaza` : ""}`}
+      </button>
     </div>
   );
 }

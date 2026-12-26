@@ -62,6 +62,6 @@ export const KINDS: { id: VeriKind; emoji: string; label: string; often: string;
     often: "Ara sıra",
     where: "eRank → çok satan bir rakip mağazayı aç → Listings (ilanlar) → CSV olarak indir (Export / Download CSV).",
     why: "Panel ürün üretmez; mağazanın sadece tişört ilanlarını hafızasına yazar (sweatshirt, kupa, çanta vb. alınmaz). Kazanan ilanların (satışı olan ya da günde 10+ görüntülenen) etiketleri eRank'te aranma sayısıyla doğrulanıp kelime bankasına girer; başlık kalıpları saklanır. Aynı ilan ya da kelime iki kez birikmez.",
-    steps: ["eRank'te mağazanın ilan listesini CSV olarak indir.", "Dosyayı aşağıya bırak (mağaza adı dosya adından okunur, istersen değiştir).", "\"Yükle ve kaydet\"e bas."],
+    steps: ["eRank'te mağazaların ilan listesini CSV olarak indir.", "Dosyaların hepsini birden aşağıya bırak (mağaza adı dosya adından okunur, istersen değiştir) ve her birine 30 Day Sales sayısını yaz.", "\"Hepsini yükle ve kaydet\"e bas."],
   },
 ];
