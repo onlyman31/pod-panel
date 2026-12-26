@@ -167,3 +167,42 @@ export async function syncSalesTx(): Promise<{ ok: boolean; n: number; error?: s
     return { ok: false, n: 0, error: e instanceof Error ? e.message : "Bilinmeyen hata" };
   }
 }
+
+export type CoverCheck = { listing_id: number; verdict: "iyi" | "sorun"; notes: string[]; checked_at: string };
+
+/** Kapak kontrolü: ilanların kapak görselini yapay zekâya kontrol ettirir. Etsy'de hiçbir şey değiştirmez, sadece not yazar. */
+export async function checkCovers(ids: number[]): Promise<{ ok: boolean; results: CoverCheck[]; error?: string }> {
+  try {
+    const supabase = await createClient();
+    const { data: ls } = await supabase.from("shop_listings").select("listing_id, title, image_url").in("listing_id", ids.slice(0, 6));
+    const { askJson } = await import("@/lib/openai");
+    const big = (u: string) => u.replace(/il_\d+x\w+\./, "il_570xN.");
+    const out: CoverCheck[] = [];
+    await Promise.all(
+      ((ls ?? []) as { listing_id: number; title: string; image_url: string | null }[]).map(async (l) => {
+        if (!l.image_url) return;
+        const img = big(l.image_url);
+        const r = await askJson<{ verdict: "iyi" | "sorun"; notes: string[] }>({
+          system:
+            "Sen bir Etsy tişört (print-on-demand) mağazasının kapak görseli denetçisisin. Görsel, ilanın arama sonuçlarında görünen ilk fotoğrafı. İlan görüntülenmiş ama hiç favori almamış; sebebi kapakta mı, ona bak. Sadece görselde gerçekten gördüğünü yaz, tahmin etme. Kontrol et: (1) arama sonucundaki küçük boyutta (telefonda) tasarım ve yazı okunuyor mu, (2) tasarım tişört rengiyle kontrast yapıyor mu, kayboluyor mu, (3) tasarım kesik, bulanık, pikselli ya da yamuk mu, (4) mockup gerçekçi mi (tasarım kumaşa oturmuş mu, saç/kolye tasarımın üstünde mi), (5) görsel kalabalık ya da amatör mü, (6) kapak katlı Ivory ya da manken mockup'ı mı (mağazanın en çok satan kapak tipi). Ciddi bir sorun yoksa verdict 'iyi' ve notes içine tek not: 'Kapak iyi → sorun büyük ihtimalle fiyat, etiket ya da talep'. Sorun varsa verdict 'sorun' ve en önemli 1-3 sorunu yaz. Notlar Türkçe, her biri en fazla 8 kelime, sade.",
+          user: `İlan başlığı: ${l.title}`,
+          schemaName: "kapak",
+          schema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["verdict", "notes"],
+            properties: { verdict: { type: "string", enum: ["iyi", "sorun"] }, notes: { type: "array", items: { type: "string" }, maxItems: 3 } },
+          },
+          images: [img],
+          timeoutMs: 60000,
+        });
+        const row = { listing_id: l.listing_id, verdict: r.verdict, notes: (r.notes ?? []).slice(0, 3).map((n) => n.slice(0, 120)), image_url: img, checked_at: new Date().toISOString() };
+        await supabase.from("listing_cover_checks").upsert(row, { onConflict: "owner_id,listing_id" });
+        out.push({ listing_id: row.listing_id, verdict: row.verdict, notes: row.notes, checked_at: row.checked_at });
+      }),
+    );
+    return { ok: true, results: out };
+  } catch (e) {
+    return { ok: false, results: [], error: e instanceof Error ? e.message : "Bilinmeyen hata" };
+  }
+}

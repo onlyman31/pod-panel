@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import type { ListingRow, Stat } from "@/lib/shop-analysis";
 import { AnalysisView, type AdKw, type AdRow } from "./analysis-view";
+import type { CoverCheck } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -66,6 +67,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const pAdl = supabase.from("ad_listings").select("period, listing_id, title, views, clicks, orders, revenue, spend, uploaded_at").order("spend", { ascending: false }).limit(200);
   const pAdk = supabase.from("ad_keywords").select("id, period, listing_id, listing_title, keyword, views, clicks, orders, revenue, spend, closed, uploaded_at").order("spend", { ascending: false }).limit(500);
   const pBdg = supabase.from("listing_badges").select("listing_id, badges");
+  const pCov = supabase.from("listing_cover_checks").select("listing_id, verdict, notes, checked_at");
   const pLastRun = supabase.from("kopru_runs").select("created_at").order("created_at", { ascending: false }).limit(1).maybeSingle();
   const pSold: Promise<number | null> = period !== "tum" ? Promise.resolve(null) : getSoldCount();
   type SRow0 = { listing_id: number; range: string; visits: number; favorites: number; orders: number; revenue: number };
@@ -298,6 +300,9 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   // Etsy'nin mağaza sayfasında yazan toplam satış ("255 sales") — sadece tüm zamanlarda gösterilir
   const soldCount = await pSold;
 
+  // tablo henüz kurulmadıysa (SQL çalıştırılmadıysa) hata vermez, boş gelir
+  const covers = Object.fromEntries((((await pCov).data ?? []) as CoverCheck[]).map((c) => [c.listing_id, c]));
+
   return (
     <AnalysisView
       rows={rows}
@@ -316,6 +321,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
       sources={sources}
       ads={(adl ?? []) as AdRow[]}
       adKeywords={(adk ?? []) as AdKw[]}
+      covers={covers}
       totals={tot ? { visits: (tot.visits as number | null) ?? null, orders: tot.orders as number, revenue: Number(tot.revenue), conversion: tot.conversion == null ? null : Number(tot.conversion), favorites: (tot.favorites as number | null) ?? null } : null}
     />
   );

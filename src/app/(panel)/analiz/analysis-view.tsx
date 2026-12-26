@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { unEntity, ageDays, diagnose, isDead, statusHelp, scoreListing, statusOf, swapSuggestions, tagPool, toCsv, type ListingRow, type Row, type Stat, type TagStat } from "@/lib/shop-analysis";
-import { familyOf, finishSync, setBadges, syncListingsPage, syncSalesTx, type FamilyMember } from "./actions";
+import { checkCovers, familyOf, finishSync, setBadges, syncListingsPage, syncSalesTx, type CoverCheck, type FamilyMember } from "./actions";
 import { applySwap, checkSwap, type SwapCheck } from "./swap-actions";
 
 type Cart = { period: string; carts: number; listings: number; revenue: number };
@@ -25,6 +25,7 @@ type Props = {
   sources?: Record<number, "trend" | "referans" | "aile">;
   ads?: AdRow[];
   adKeywords?: AdKw[];
+  covers?: Record<number, CoverCheck>;
   totals: { visits: number | null; orders: number; revenue: number; conversion: number | null; favorites: number | null } | null;
 };
 
@@ -84,11 +85,15 @@ function downloadCsv(name: string, csv: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap, stats, all, statDay, carts, totals, soldCount, badges: badges0 = {}, sources = {}, ads = [], adKeywords = [] }: Props) {
+export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap, stats, all, statDay, carts, totals, soldCount, badges: badges0 = {}, sources = {}, ads = [], adKeywords = [], covers: covers0 = {} }: Props) {
   const [badges, setBdg] = useState<Record<number, string[]>>(badges0);
   const router = useRouter();
   const [tab, setTab] = useState<"ilan" | "kelime" | "reklam" | "kaynak">("ilan");
   const [quick, setQuick] = useState<string | null>("tum");
+  // kapak kontrolü: sadece sen basınca çalışır, Etsy'de bir şey değiştirmez
+  const [covers, setCovers] = useState<Record<number, CoverCheck>>(covers0);
+  const [coverRun, setCoverRun] = useState<{ done: number; total: number; err?: string } | null>(null);
+  const coverStop = useRef(false);
   const [q, setQ] = useState("");
   const [minAge, setMinAge] = useState("");
   const [maxViews, setMaxViews] = useState("");
@@ -370,6 +375,53 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                       );
                     })}
                   </div>
+                  {quick === "fav" && (() => {
+                    const todo = filtered.filter((r) => !covers[r.listing_id]);
+                    const bad = filtered.filter((r) => covers[r.listing_id]?.verdict === "sorun").length;
+                    const running = !!coverRun && coverRun.done < coverRun.total && !coverRun.err;
+                    const run = async (list: Row[]) => {
+                      coverStop.current = false;
+                      const ids = list.map((r) => r.listing_id);
+                      setCoverRun({ done: 0, total: ids.length });
+                      for (let i = 0; i < ids.length; i += 6) {
+                        if (coverStop.current) break;
+                        const res = await checkCovers(ids.slice(i, i + 6));
+                        if (!res.ok) {
+                          setCoverRun({ done: i, total: ids.length, err: res.error });
+                          return;
+                        }
+                        setCovers((c) => ({ ...c, ...Object.fromEntries(res.results.map((x) => [x.listing_id, x])) }));
+                        setCoverRun({ done: Math.min(i + 6, ids.length), total: ids.length });
+                      }
+                      setCoverRun((c) => (c ? { ...c, done: c.total } : c));
+                    };
+                    return (
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[#f4c4d4] px-4 py-3" style={{ background: "linear-gradient(90deg,#fdeef3,#ffffff)" }}>
+                        <span className="text-[13px] font-semibold text-[#c2416e]">💔 {nf.format(filtered.length)} ilan görülmüş ama favori almamış</span>
+                        <span className="text-[12px] text-muted">
+                          → büyük ihtimalle kapak / tasarım sorunu
+                          {filtered.length - todo.length > 0 && ` · ${nf.format(filtered.length - todo.length)} kontrol edildi, ${nf.format(bad)} kapakta sorun var`}
+                        </span>
+                        <span className="ml-auto flex items-center gap-2">
+                          {running ? (
+                            <>
+                              <span className="text-[12.5px] font-semibold tabular-nums text-[#c2416e]">Kontrol ediliyor… {nf.format(coverRun!.done)} / {nf.format(coverRun!.total)}</span>
+                              <button type="button" onClick={() => { coverStop.current = true; setCoverRun((c) => (c ? { ...c, total: c.done } : c)); }} className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-[#f4c4d4] bg-white px-3 text-[13px] font-semibold text-[#c2416e] hover:brightness-95">Durdur</button>
+                            </>
+                          ) : (
+                            <>
+                              {coverRun?.err && <span className="text-[12.5px] font-semibold text-warn">Hata: {coverRun.err}</span>}
+                              {todo.length > 0 ? (
+                                <button type="button" onClick={() => run(todo)} className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-[#c2416e] px-4 text-[13px] font-bold text-white shadow-sm hover:brightness-110">🔍 Kapakları kontrol et ({nf.format(todo.length)} ilan)</button>
+                              ) : (
+                                <button type="button" onClick={() => run(filtered)} className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-[#f4c4d4] bg-white px-4 text-[13px] font-semibold text-[#c2416e] hover:brightness-95">↻ Hepsini yeniden kontrol et</button>
+                              )}
+                            </>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })()}
                   <div className="flex flex-wrap items-center gap-2 border-b border-line bg-[#fcfcfd] px-4 py-3">
                     <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder="Başlık, etiket ya da SKU ara" className="h-9 w-60 rounded-lg border border-line-strong px-3 text-sm outline-none focus:border-accent" />
                     <label className="flex items-center gap-1.5 text-[13px] text-muted">
@@ -439,6 +491,12 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                                     <div className="max-w-[340px] truncate font-semibold text-ink group-hover:text-accent">{r.title}</div>
                                     <div className="mt-1 flex flex-wrap items-center gap-1">
                                       <span className="rounded bg-[#f1ecfd] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-[#6d4ad8]">{r.sku ?? `#${r.listing_id}`}</span>
+                                      {covers[r.listing_id] && (
+                                        <span title={`Kapak kontrolü (${new Date(covers[r.listing_id].checked_at).toLocaleDateString("tr-TR")}): ${covers[r.listing_id].notes.join(" · ")}`} className={"max-w-[300px] truncate rounded px-1.5 py-0.5 text-[10.5px] font-semibold " + (covers[r.listing_id].verdict === "sorun" ? "bg-[#fff6dc] text-[#92650a]" : "bg-ok-bg text-ok")}>
+                                          {covers[r.listing_id].verdict === "sorun" ? "⚠ " : "✓ "}
+                                          {covers[r.listing_id].notes.join(" · ")}
+                                        </span>
+                                      )}
                                       {interestAlert(r) && <span title={interestAlert(r)!.reason} className="rounded bg-[#eef6ff] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#1f6fb2]">{interestAlert(r)!.kind === "nosale" ? "🛒 İlgi var, satış yok" : "🛒 Dönüşüm düşük"}</span>}
                                     </div>
                                   </div>
