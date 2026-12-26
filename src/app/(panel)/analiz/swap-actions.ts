@@ -1,4 +1,5 @@
 "use server";
+import { clearAnalysisCache } from "@/lib/analysis-cache";
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -90,6 +91,7 @@ export async function applySwap(weak: string, strong: string, ids: number[], con
       done++;
       await new Promise((r) => setTimeout(r, 1200));
     }
+    clearAnalysisCache();
     revalidatePath("/analiz");
     return { ok: true, data: { done, skipped } };
   } catch (e) {

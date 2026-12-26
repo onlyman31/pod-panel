@@ -1,4 +1,5 @@
 "use server";
+import { clearAnalysisCache } from "@/lib/analysis-cache";
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -143,6 +144,7 @@ export async function applyTextEdit(lid: number, title: string, tags: string[], 
     await supabase.from("listing_edits").insert({ listing_id: lid, kind: "metin", before: { title: before.title, tags: before.tags ?? [] }, after: { title: t, tags: tg } });
     await etsyFetch(`/shops/${shop}/listings/${lid}`, { method: "PATCH", form: { title: t, tags: tg.join(",") } });
     await supabase.from("shop_listings").update({ title: t, tags: tg }).eq("listing_id", lid);
+    clearAnalysisCache();
     revalidatePath("/analiz");
     return { ok: true, data: null };
   } catch (e) {
@@ -168,6 +170,7 @@ export async function applyImageOrder(lid: number, ids: number[], confirmed: boo
     }
     const now = await liveImages(lid);
     if (now[0]) await supabase.from("shop_listings").update({ image_url: now[0].url }).eq("listing_id", lid);
+    clearAnalysisCache();
     revalidatePath("/analiz");
     return { ok: true, data: now };
   } catch (e) {
@@ -194,6 +197,7 @@ export async function applyImageUpload(lid: number, form: FormData, confirmed: b
     await supabase.from("listing_edits").insert({ listing_id: lid, kind: "gorsel_ekle", before: cur.map((i) => i.id), after: { added: r.listing_image_id, rank } });
     const now = await liveImages(lid);
     if (now[0]) await supabase.from("shop_listings").update({ image_url: now[0].url }).eq("listing_id", lid);
+    clearAnalysisCache();
     revalidatePath("/analiz");
     return { ok: true, data: now };
   } catch (e) {
@@ -215,6 +219,7 @@ export async function applyImageDelete(lid: number, imageId: number, confirmed: 
     await etsyFetch(`/shops/${shop}/listings/${lid}/images/${imageId}`, { method: "DELETE" });
     const now = await liveImages(lid);
     if (now[0]) await supabase.from("shop_listings").update({ image_url: now[0].url }).eq("listing_id", lid);
+    clearAnalysisCache();
     revalidatePath("/analiz");
     return { ok: true, data: now };
   } catch (e) {

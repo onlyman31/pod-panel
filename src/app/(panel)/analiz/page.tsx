@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import type { ListingRow, Stat } from "@/lib/shop-analysis";
-import { AnalysisView, type AdKw, type AdRow } from "./analysis-view";
+import { getAnalysisCache, setAnalysisCache } from "@/lib/analysis-cache";
+import { AnalysisView, type AdKw, type AdRow, type Props as AnalysisProps } from "./analysis-view";
 import { cleanCover, type CoverCheck } from "@/lib/cover-check";
 import { trackFix, type FixTrack } from "@/lib/fix-track";
 
@@ -56,6 +57,23 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const sp = await searchParams;
   const period = sp.donem && (PERIODS[sp.donem] || sp.donem === "dun" || sp.donem === "bugun") ? sp.donem : "tum";
   const supabase = await createClient();
+
+  // 5 dk hafıza: veri değişmediyse hesaplanmış sayfa doğrudan gelir (sürüm = son çekim / sipariş / düzeltme / yükleme / kapak / rozet)
+  const { data: who } = await supabase.auth.getUser();
+  const one = (t: string, c: string) => supabase.from(t).select(c).order(c, { ascending: false }).limit(1).maybeSingle();
+  const vers = await Promise.all([
+    one("shop_listings", "synced_at"),
+    one("etsy_tx", "created_at"),
+    one("listing_edits", "created_at"),
+    one("data_uploads", "created_at"),
+    one("listing_cover_checks", "checked_at"),
+    one("listing_badges", "fetched_at"),
+    one("listing_snapshots", "day"),
+  ]);
+  const version = vers.map((v) => JSON.stringify(v.data ?? null)).join("|");
+  const cacheKey = `${who.user?.id ?? "?"}|${period}`;
+  const hit = getAnalysisCache<AnalysisProps>(cacheKey, version);
+  if (hit) return <AnalysisView {...hit} />;
 
   // Birbirine bağlı olmayan sorgular aynı anda başlar (sayfa daha hızlı açılır)
   const pFirstSnap = supabase.from("listing_snapshots").select("day").order("day", { ascending: true }).limit(1).maybeSingle();
@@ -337,27 +355,27 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   }
   const covers = Object.fromEntries((((await pCov).data ?? []) as CoverCheck[]).map((c) => [c.listing_id, cleanCover(c)]));
 
-  return (
-    <AnalysisView
-      rows={rows}
-      lastSync={lastSync}
-      period={period}
-      base={base}
-      baseDay={baseDay}
-      firstSnap={(firstSnap?.day as string) ?? null}
-      stats={hasStats || txs.length || period === "dun" ? stats : null}
-      all={hasStats || txs.length ? all : null}
-      statDay={statDay}
-      carts={(carts ?? []) as { period: string; carts: number; listings: number; revenue: number }[]}
-      lastKopru={(lastRun?.created_at as string) ?? null}
-      soldCount={soldCount}
-      badges={badges}
-      sources={sources}
-      ads={(adl ?? []) as AdRow[]}
-      adKeywords={(adk ?? []) as AdKw[]}
-      covers={covers}
-      kw={{ bank: kwBank ?? 0, done: kwDone ?? 0, wait: kwWait ?? 0 }}
-      totals={tot ? { visits: (tot.visits as number | null) ?? null, orders: tot.orders as number, revenue: Number(tot.revenue), conversion: tot.conversion == null ? null : Number(tot.conversion), favorites: (tot.favorites as number | null) ?? null } : null}
-    />
-  );
+  const props: AnalysisProps = {
+    rows: rows,
+    lastSync: lastSync,
+    period: period,
+    base: base,
+    baseDay: baseDay,
+    firstSnap: (firstSnap?.day as string) ?? null,
+    stats: hasStats || txs.length || period === "dun" ? stats : null,
+    all: hasStats || txs.length ? all : null,
+    statDay: statDay,
+    carts: (carts ?? []) as { period: string; carts: number; listings: number; revenue: number }[],
+    lastKopru: (lastRun?.created_at as string) ?? null,
+    soldCount: soldCount,
+    badges: badges,
+    sources: sources,
+    ads: (adl ?? []) as AdRow[],
+    adKeywords: (adk ?? []) as AdKw[],
+    covers: covers,
+    kw: { bank: kwBank ?? 0, done: kwDone ?? 0, wait: kwWait ?? 0 },
+    totals: tot ? { visits: (tot.visits as number | null) ?? null, orders: tot.orders as number, revenue: Number(tot.revenue), conversion: tot.conversion == null ? null : Number(tot.conversion), favorites: (tot.favorites as number | null) ?? null } : null,
+  };
+  setAnalysisCache(cacheKey, version, props);
+  return <AnalysisView {...props} />;
 }

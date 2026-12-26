@@ -1,4 +1,5 @@
 "use server";
+import { clearAnalysisCache } from "@/lib/analysis-cache";
 
 import { unEntity } from "@/lib/shop-analysis";
 
@@ -71,6 +72,7 @@ export async function syncListingsPage(state: "active" | "draft", offset: number
 export async function finishSync(startedAt: string) {
   const supabase = await createClient();
   await supabase.from("shop_listings").update({ state: "gone" }).lt("synced_at", startedAt).in("state", ["active", "draft"]);
+  clearAnalysisCache();
   revalidatePath("/analiz");
   return { ok: true };
 }
@@ -96,6 +98,7 @@ export async function getKopruPairing(): Promise<{ ok: true; token: string; kwTo
 
 /** Etsy'de gördüğün rozeti (Bestseller / Popular now) ilana elle işaretler */
 export async function setBadges(listingId: number, badges: string[]): Promise<{ ok: boolean }> {
+  clearAnalysisCache();
   const supabase = await createClient();
   const clean = badges.filter((b) => b === "Bestseller" || b === "Popular now");
   const { error } = clean.length
@@ -134,6 +137,7 @@ export async function familyOf(listingId: number): Promise<FamilyMember[]> {
 
 /** Satış kalemlerini (sipariş + gelir) Etsy API'sinden tazeler — Finans'la aynı kayıt. SADECE OKUR. */
 export async function syncSalesTx(): Promise<{ ok: boolean; n: number; error?: string }> {
+  clearAnalysisCache();
   try {
     const { etsyCreds, etsyFetch } = await import("@/lib/etsy");
     const c = await etsyCreds();
@@ -174,6 +178,7 @@ export type { CoverCheck };
 
 /** Kapak kontrolü: ilanların kapak görselini yapay zekâya kontrol ettirir. Etsy'de hiçbir şey değiştirmez, sadece not yazar. */
 export async function checkCovers(ids: number[]): Promise<{ ok: boolean; results: CoverCheck[]; error?: string }> {
+  clearAnalysisCache();
   try {
     const supabase = await createClient();
     const { data: ls } = await supabase.from("shop_listings").select("listing_id, title, image_url").in("listing_id", ids.slice(0, 6));

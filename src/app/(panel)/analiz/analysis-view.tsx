@@ -9,7 +9,7 @@ import { checkCovers, familyOf, finishSync, setBadges, syncListingsPage, syncSal
 import { applySwap, checkSwap, type SwapCheck } from "./swap-actions";
 
 type Cart = { period: string; carts: number; listings: number; revenue: number };
-type Props = {
+export type Props = {
   rows: ListingRow[];
   lastSync: string;
   period: string;
