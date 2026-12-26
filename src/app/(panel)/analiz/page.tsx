@@ -173,15 +173,15 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const yday = new Date(dayStart(today) - 12 * 3600_000).toISOString().slice(0, 10);
   const win: [number, number] | null =
     period === "tum" ? null : period === "dun" ? [dayStart(yday), dayStart(today)] : period === "bugun" ? [dayStart(today), nowMs() + 1] : [nowMs() - PERIODS[period] * 86_400_000, nowMs() + 1];
-  const txs = await fetchAll<{ listing_id: number | null; quantity: number; price: number; created_at: string }>((a, b) =>
-    supabase.from("etsy_tx").select("listing_id, quantity, price, created_at").order("transaction_id").range(a, b),
+  const txs = await fetchAll<{ listing_id: number | null; receipt_id: number; quantity: number; price: number; created_at: string }>((a, b) =>
+    supabase.from("etsy_tx").select("listing_id, receipt_id, quantity, price, created_at").order("transaction_id").range(a, b),
   );
   if (!tot) tot = { visits: null, orders: 0, revenue: 0, conversion: null, favorites: null, fetched_at: null } as unknown as typeof tot;
   if (txs.length) {
     const zero = (): Stat => ({ visits: 0, favorites: 0, orders: 0, revenue: 0 });
     const allTx: Record<number, { o: number; r: number }> = {};
     const perTx: Record<number, { o: number; r: number }> = {};
-    let tO = 0;
+    const rcpt = new Set<number>();
     let tR = 0;
     for (const t of txs) {
       if (!t.listing_id) continue;
@@ -195,7 +195,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
         const p = (perTx[t.listing_id] ??= { o: 0, r: 0 });
         p.o += q;
         p.r += rv;
-        tO += q;
+        rcpt.add(t.receipt_id);
         tR += rv;
       }
     }
@@ -204,7 +204,8 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
       all[id] = { ...(all[id] ?? zero()), orders: allTx[id]?.o ?? 0, revenue: Math.round((allTx[id]?.r ?? 0) * 100) / 100 };
       stats[id] = { ...(stats[id] ?? zero()), orders: perTx[id]?.o ?? 0, revenue: Math.round((perTx[id]?.r ?? 0) * 100) / 100 };
     }
-    if (tot) tot = { ...tot, orders: tO, revenue: Math.round(tR * 100) / 100 };
+    // sipariş = Etsy'deki gibi sipariş (fiş) sayısı; ilan satırlarında adet
+    if (tot) tot = { ...tot, orders: rcpt.size, revenue: Math.round(tR * 100) / 100 };
   }
   // görüntülenme + favori: dönem başındaki API kaydı ile bugünkü sayı arasındaki fark
   let snapBase = base;
@@ -231,7 +232,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
         tv += v;
         tf += f;
       }
-      if (tot) tot = { ...tot, favorites: tf };
+      if (tot) tot = { ...tot, favorites: (tot.favorites as number | null) ?? tf };
       void tv;
       base = dunBase;
     }
@@ -248,7 +249,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
       tv += v;
       tf += f;
     }
-    if (tot) tot = { ...tot, favorites: tf };
+    if (tot) tot = { ...tot, favorites: (tot.favorites as number | null) ?? tf };
     void tv;
   }
   if (period === "tum") {
@@ -264,7 +265,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
       tv += v;
       tf += f;
     }
-    if (tot) tot = { ...tot, favorites: tf };
+    if (tot) tot = { ...tot, favorites: (tot.favorites as number | null) ?? tf };
     void tv;
   }
   const { data: carts } = await pCarts;
