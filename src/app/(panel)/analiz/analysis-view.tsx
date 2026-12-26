@@ -411,6 +411,9 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                           ) : (
                             <>
                               {coverRun?.err && <span className="text-[12.5px] font-semibold text-warn">Hata: {coverRun.err}</span>}
+                              {todo.length > 0 && filtered.length - todo.length > 0 && (
+                                <button type="button" onClick={() => run(filtered.filter((r) => covers[r.listing_id]))} className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-[#f4c4d4] bg-white px-3 text-[13px] font-semibold text-[#c2416e] hover:brightness-95">↻ Kontrol edilen {nf.format(filtered.length - todo.length)} ilanı yeniden</button>
+                              )}
                               {todo.length > 0 ? (
                                 <button type="button" onClick={() => run(todo)} className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-[#c2416e] px-4 text-[13px] font-bold text-white shadow-sm hover:brightness-110">🔍 Kapakları kontrol et ({nf.format(todo.length)} ilan)</button>
                               ) : (
