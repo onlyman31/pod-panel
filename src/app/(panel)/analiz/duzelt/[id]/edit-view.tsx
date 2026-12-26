@@ -170,10 +170,18 @@ export function EditView({ initial }: { initial: EditData }) {
       // "shirt/tee/t-shirt" ve çoğul eki anlamı değiştirmez; "gift" değiştirir (hediye arayan ≠ tişört arayan)
       const core = (t: string) => norm(t).split(" ").filter((w) => !/^(shirts?|tees?|tshirts?|t)$/.test(w)).map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w)).join(" ");
       const sOf = (t: string) => d.bank[norm(t)]?.searches ?? s2.tags.find((x) => norm(x.k) === norm(t))?.searches ?? null;
+      // kelime kuralı (Ercan, 26 Ara): 100+ arama; ya da 30–100 ve rakip < 5.000; ya da 5–30 ve rakip < 1.000
+      const eligible = (n: number | null | undefined, c: number | null | undefined) => n != null && (n >= 100 || (n >= 30 && c != null && c < 5000) || (n >= 5 && c != null && c < 1000));
+      const cOf = (t: string) => d.bank[norm(t)]?.competition ?? s2.tags.find((x) => norm(x.k) === norm(t))?.competition ?? null;
       const isWeak = (t: string) => {
         const n = sOf(t);
-        return d.bank[norm(t)] != null && n != null && n < 100;
+        return d.bank[norm(t)] != null && n != null && !eligible(n, cOf(t));
       };
+      // ana konu kelimeleri (başlıktaki bear, mothman gibi): bu kelimeyi taşıyan son etiket asla çıkmaz
+      const GENERIC = new Set(["comfort", "colors", "color", "shirt", "shirts", "tee", "tees", "tshirt", "gift", "gifts", "vintage", "retro", "funny", "cute", "unisex", "oversized", "graphic", "for", "and", "the", "with"]);
+      const topic = new Set(norm(title || d.title).split(/[^a-z0-9]+/).filter((w) => w.length >= 3 && !GENERIC.has(w)).map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w)));
+      const wordsOf = (t: string) => core(t).split(" ").filter((w) => topic.has(w));
+      const lastCarrier = (list: string[], t: string) => wordsOf(t).some((w) => !list.some((m) => m !== t && core(m).split(" ").includes(w)));
       const untouched = tags.filter((t) => !d.bank[norm(t)]).length;
       const merged: string[] = [];
       const put = (t: string) => {
@@ -184,19 +192,21 @@ export function EditView({ initial }: { initial: EditData }) {
       };
       tags.filter((t) => !isWeak(t)).forEach(put);
       // yeni eklenen etiket de ayda en az 100 aranmalı; zayıf yeni etiket eski zayıf etiketin yerine geçmez
-      s2.tags.filter((x) => (x.searches ?? 0) >= 100).map((x) => x.k).forEach(put);
+      s2.tags.filter((x) => eligible(x.searches, x.competition)).map((x) => x.k).forEach(put);
       // fazlaysa en az arananı çıkar (ürün etiketi "comfort colors…" hariç); eksikse en iyi zayıf eskilerle tamamla
       while (merged.length > 13) {
-        const idx = merged.reduce((lo, t, k) => (/comfort colors/.test(t) ? lo : lo < 0 || (sOf(t) ?? 0) < (sOf(merged[lo]) ?? 0) ? k : lo), -1);
+        const idx = merged.reduce((lo, t, k) => (/comfort colors/.test(t) || lastCarrier(merged, t) ? lo : lo < 0 || (sOf(t) ?? 0) < (sOf(merged[lo]) ?? 0) ? k : lo), -1);
+        if (idx < 0) break;
         merged.splice(idx, 1);
       }
+      while (merged.length > 13) merged.splice(merged.reduce((lo, t, k) => (lo < 0 || (sOf(t) ?? 0) < (sOf(merged[lo]) ?? 0) ? k : lo), -1), 1);
       for (const t of tags.filter(isWeak).sort((a, b) => (sOf(b) ?? 0) - (sOf(a) ?? 0))) if (merged.length < 13 && !merged.some((m) => core(m) === core(t))) merged.push(t);
       const next = merged;
       const added = next.filter((t) => !tags.some((x) => norm(x) === norm(t)));
       setTags(next);
       setFresh(added.map(norm));
       const weakLeft = next.filter(isWeak).length;
-      const note = (weakLeft ? ` ${weakLeft} etiket için ayda 100+ aranan uygun kelime bulunamadı, eskisi kaldı.` : "") + (untouched ? ` eRank verisi henüz gelmemiş ${untouched} etikete dokunulmadı; "eRank'te şimdi ara" ile arat, sonra tekrar bas.` : "");
+      const note = (weakLeft ? ` ${weakLeft} etiket için kurala uyan (arama/rakip) uygun kelime bulunamadı, eskisi kaldı.` : "") + (untouched ? ` eRank verisi henüz gelmemiş ${untouched} etikete dokunulmadı; "eRank'te şimdi ara" ile arat, sonra tekrar bas.` : "");
       setMsg({ ok: true, text: (added.length ? `${added.length} zayıf etiket eRank'te aranan etiketlerle değişti (mor olanlar). Beğenirsen sağdan onayla.` : "Değiştirilecek zayıf etiket yok.") + note });
     });
 
