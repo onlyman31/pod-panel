@@ -259,9 +259,13 @@ export async function lightShirtVersion(input: Buffer): Promise<{ png: Buffer; r
 }
 
 async function recolorForShirt(input: Buffer, mode: "dark" | "light"): Promise<{ png: Buffer; recolored: number }> {
-  const TO = mode === "dark" ? CREAM : CHARCOAL;
-  const isTarget = (r: number, g: number, b: number) =>
+  // Hedef: koyu tişörtte kaybolan koyu yazı/çizgi (ya da açık tişörtte beyaz yazı). Karar HARF HARF değil SATIR SATIR verilir:
+  // aynı yazı satırındaki harfler ya hep birlikte değişir ya hiç değişmez (yarısı krem, yarısı kırmızı "PETALS" hatası olmasın).
+  // Renkli koyu yazı (koyu kırmızı gibi) kreme değil, aynı tonun açık hâline çevrilir (renk uyumu).
+  const STRICT = (r: number, g: number, b: number) =>
     mode === "dark" ? luminance100(r, g, b) < 32 : luminance100(r, g, b) > 86 && Math.max(r, g, b) - Math.min(r, g, b) < 40;
+  const LOOSE = (r: number, g: number, b: number) =>
+    mode === "dark" ? luminance100(r, g, b) < 46 : luminance100(r, g, b) > 80 && Math.max(r, g, b) - Math.min(r, g, b) < 55;
   const meta = await sharp(input).metadata();
   const W = meta.width ?? 1;
   const H = meta.height ?? 1;
@@ -275,26 +279,30 @@ async function recolorForShirt(input: Buffer, mode: "dark" | "light"): Promise<{
   for (let i = 0; i < n; i++) {
     const p = i * 4;
     if (data[p + 3] <= 128) continue;
-    if (isTarget(data[p], data[p + 1], data[p + 2])) dark[i] = 1;
+    if (LOOSE(data[p], data[p + 1], data[p + 2])) dark[i] = 1;
     else light[i] = 1;
   }
+  type Comp = { px: number[]; x0: number; y0: number; x1: number; y1: number; strict: number; r: number; g: number; b: number };
+  const comps: Comp[] = [];
   const lab = new Int32Array(n);
-  const rec = new Uint8Array(n);
-  let recolored = 0;
   const stack: number[] = [];
   let id = 0;
   for (let i = 0; i < n; i++) {
     if (!dark[i] || lab[i]) continue;
     id++;
-    const px: number[] = [];
-    let x0 = w, y0 = h, x1 = 0, y1 = 0;
+    const c: Comp = { px: [], x0: w, y0: h, x1: 0, y1: 0, strict: 0, r: 0, g: 0, b: 0 };
     stack.push(i);
     lab[i] = id;
     while (stack.length) {
       const q = stack.pop()!;
-      px.push(q);
+      c.px.push(q);
+      const p = q * 4;
+      c.r += data[p];
+      c.g += data[p + 1];
+      c.b += data[p + 2];
+      if (STRICT(data[p], data[p + 1], data[p + 2])) c.strict++;
       const x = q % w, y = (q - x) / w;
-      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (x < c.x0) c.x0 = x; if (x > c.x1) c.x1 = x; if (y < c.y0) c.y0 = y; if (y > c.y1) c.y1 = y;
       for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
         if (!dx && !dy) continue;
         const nx = x + dx, ny = y + dy;
@@ -303,12 +311,12 @@ async function recolorForShirt(input: Buffer, mode: "dark" | "light"): Promise<{
         if (dark[nq] && !lab[nq]) { lab[nq] = id; stack.push(nq); }
       }
     }
-    if (px.length < 15) continue;
-    // bileşenin çevresindeki 2 piksellik bant: ne kadarı açık renkli dolguya değiyor?
-    const bx0 = Math.max(0, x0 - 3), by0 = Math.max(0, y0 - 3), bx1 = Math.min(w - 1, x1 + 3), by1 = Math.min(h - 1, y1 + 3);
+    if (c.px.length < 15) continue;
+    // bileşenin çevresindeki 2 piksellik bant: açık renkli dolguya değiyorsa (resmin içindeki gölge/çizgi) dokunulmaz
+    const bx0 = Math.max(0, c.x0 - 3), by0 = Math.max(0, c.y0 - 3), bx1 = Math.min(w - 1, c.x1 + 3), by1 = Math.min(h - 1, c.y1 + 3);
     const bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
     const cm = new Uint8Array(bw * bh);
-    for (const q of px) { const x = q % w, y = (q - x) / w; cm[(y - by0) * bw + (x - bx0)] = 1; }
+    for (const q of c.px) { const x = q % w, y = (q - x) / w; cm[(y - by0) * bw + (x - bx0)] = 1; }
     const dl = dilate1(cm, bw, bh, 2);
     let ring = 0, touch = 0;
     for (let yy = 0; yy < bh; yy++) for (let xx = 0; xx < bw; xx++) {
@@ -318,28 +326,65 @@ async function recolorForShirt(input: Buffer, mode: "dark" | "light"): Promise<{
       if (light[(yy + by0) * w + (xx + bx0)]) touch++;
     }
     if (!ring || touch / ring >= 0.25) continue;
-    for (const q of px) rec[q] = 255;
-    recolored++;
+    comps.push(c);
+  }
+  // satırlara grupla: dikeyde örtüşen, yatayda yakın bileşenler aynı yazı satırı
+  const groups: Comp[][] = [];
+  const sorted = [...comps].sort((a, b) => a.y0 - b.y0 || a.x0 - b.x0);
+  for (const c of sorted) {
+    const ch = c.y1 - c.y0 + 1;
+    const g = groups.find((gr) => gr.some((o) => {
+      const ov = Math.min(o.y1, c.y1) - Math.max(o.y0, c.y0);
+      const oh = o.y1 - o.y0 + 1;
+      const gapX = Math.max(0, Math.max(o.x0, c.x0) - Math.min(o.x1, c.x1));
+      return ov > 0.5 * Math.min(ch, oh) && gapX < 3 * Math.max(ch, oh);
+    }));
+    if (g) g.push(c);
+    else groups.push([c]);
+  }
+  const plans: { color: [number, number, number]; px: number[] }[] = [];
+  let recolored = 0;
+  for (const g of groups) {
+    const total = g.reduce((t, c) => t + c.px.length, 0);
+    const strict = g.reduce((t, c) => t + c.strict, 0);
+    // satırın en az %20'si gerçekten kayboluyorsa bütün satır değişir; değilse hiçbiri değişmez
+    if (strict / total < (g.length >= 3 ? 0.2 : 0.5)) continue; // tek başına küçük şekil (kalp vb.) için eski kadar sıkı
+    const mr = g.reduce((t, c) => t + c.r, 0) / total, mg = g.reduce((t, c) => t + c.g, 0) / total, mb = g.reduce((t, c) => t + c.b, 0) / total;
+    const sat = (Math.max(mr, mg, mb) - Math.min(mr, mg, mb)) / 255;
+    let color: [number, number, number] = mode === "dark" ? CREAM : CHARCOAL;
+    if (mode === "dark" && sat > 0.18) {
+      // renkli koyu yazı → aynı tonun açık hâli (koyu kırmızı → açık gül, lacivert → açık mavi)
+      const mx = Math.max(mr, mg, mb, 1);
+      const t = 0.62;
+      color = [mr, mg, mb].map((v) => Math.round((v / mx) * 255 * (1 - t) + 245 * t)) as [number, number, number];
+    }
+    plans.push({ color, px: g.flatMap((c) => c.px) });
+    recolored += g.length;
   }
   if (!recolored) return { png: input, recolored: 0 };
-  const mask = await sharp(Buffer.from(rec), { raw: { width: w, height: h, channels: 1 } })
-    .resize(W, H, { kernel: "cubic" })
-    .blur(1)
-    .extractChannel(0)
-    .raw()
-    .toBuffer({ resolveWithObject: true })
-    .then((r) => {
-      if (r.info.channels !== 1 || r.info.width !== W || r.info.height !== H) throw new Error("maske boyutu tutmadı");
-      return r.data;
-    });
   const full = await sharp(input).ensureAlpha().raw().toBuffer();
-  for (let i = 0, N = W * H; i < N; i++) {
-    const m = mask[i] / 255;
-    if (!m) continue;
-    const p = i * 4;
-    full[p] = Math.round(full[p] * (1 - m) + TO[0] * m);
-    full[p + 1] = Math.round(full[p + 1] * (1 - m) + TO[1] * m);
-    full[p + 2] = Math.round(full[p + 2] * (1 - m) + TO[2] * m);
+  for (const plan of plans) {
+    const rec = new Uint8Array(n);
+    for (const q of plan.px) rec[q] = 255;
+    const mask = await sharp(Buffer.from(rec), { raw: { width: w, height: h, channels: 1 } })
+      .resize(W, H, { kernel: "cubic" })
+      .blur(1)
+      .extractChannel(0)
+      .raw()
+      .toBuffer({ resolveWithObject: true })
+      .then((r) => {
+        if (r.info.channels !== 1 || r.info.width !== W || r.info.height !== H) throw new Error("maske boyutu tutmadı");
+        return r.data;
+      });
+    const TO = plan.color;
+    for (let i = 0, N = W * H; i < N; i++) {
+      const m = mask[i] / 255;
+      if (!m) continue;
+      const p = i * 4;
+      full[p] = Math.round(full[p] * (1 - m) + TO[0] * m);
+      full[p + 1] = Math.round(full[p + 1] * (1 - m) + TO[1] * m);
+      full[p + 2] = Math.round(full[p + 2] * (1 - m) + TO[2] * m);
+    }
   }
   const png = await sharp(full, { raw: { width: W, height: H, channels: 4 } }).withMetadata({ density: PRINT_DPI }).png({ compressionLevel: 6 }).toBuffer();
   return { png, recolored };
