@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { unEntity, ageDays, diagnose, isDead, statusHelp, scoreListing, statusOf, swapSuggestions, tagPool, toCsv, type ListingRow, type Row, type Stat, type TagStat } from "@/lib/shop-analysis";
+import { coverCat, COVER_CATS, type CoverCat } from "@/lib/cover-check";
 import { checkCovers, familyOf, finishSync, setBadges, syncListingsPage, syncSalesTx, type CoverCheck, type FamilyMember } from "./actions";
 import { applySwap, checkSwap, type SwapCheck } from "./swap-actions";
 
@@ -94,6 +95,9 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
   const [covers, setCovers] = useState<Record<number, CoverCheck>>(covers0);
   const [coverRun, setCoverRun] = useState<{ done: number; total: number; err?: string } | null>(null);
   const coverStop = useRef(false);
+  const [coverPick, setCoverPick] = useState<CoverCat | null>(null);
+  // durum filtresi (Satış yapıyor, Satışı durdu, Ölü ilan…)
+  const [statusPick, setStatusPick] = useState<string>("");
   const [q, setQ] = useState("");
   const [minAge, setMinAge] = useState("");
   const [maxViews, setMaxViews] = useState("");
@@ -146,7 +150,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
   const avgScore = active.length ? Math.round(active.reduce((s, r) => s + r.score, 0) / active.length) : 0;
   const periodLabel = period === "bugun" ? "bugün" : period === "dun" ? "dün" : period === "tum" ? "tüm zamanlar" : base || stats ? `son ${period} gün` : "tüm zamanlar";
 
-  const filtered = useMemo(() => {
+  const filtered0 = useMemo(() => {
     const f = QUICK.find((x) => x.id === quick);
     const needle = q.trim().toLowerCase();
     const ma = Number(minAge) || 0;
@@ -155,13 +159,16 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
       (r) =>
         (!only || only.ids.has(r.listing_id)) &&
         (!f || f.test(r)) &&
+        (!statusPick || statusOf(r).label === statusPick) &&
         r.age >= ma &&
         (mv == null || (r.pViews ?? r.views) <= mv) &&
         (!needle || r.title.toLowerCase().includes(needle) || (r.sku ?? "").toLowerCase().includes(needle) || r.tags.some((t) => t.toLowerCase().includes(needle))),
     );
     const val = (r: Row) => (sort.k === "views" ? (r.pViews ?? r.views) : sort.k === "favorites" ? (r.pFavs ?? r.favorites) : sort.k === "score" ? r.score : sort.k === "conv" ? conv(r) : sort.k === "visits" ? (r.st?.visits ?? -1) : sort.k === "orders" ? (r.st?.orders ?? -1) : sort.k === "revenue" ? (r.st?.revenue ?? -1) : r.age);
     return out.sort((a, b) => (val(a) - val(b)) * sort.dir);
-  }, [rows, quick, q, minAge, maxViews, sort, only]);
+  }, [rows, quick, q, minAge, maxViews, sort, only, statusPick]);
+  // kapak kontrolü alt filtresi (sadece "hiç favori yok" filtresinde)
+  const filtered = useMemo(() => (quick === "fav" && coverPick ? filtered0.filter((r) => coverCat(covers[r.listing_id]) === coverPick) : filtered0), [filtered0, quick, coverPick, covers]);
 
   /** Düzelt sayfasındaki "Sonraki ilan" için: şu anki filtre ve sıralamadaki ilanlar */
   const saveQueue = () => {
@@ -169,6 +176,12 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
       sessionStorage.setItem("podDuzeltSira", JSON.stringify({ label: only?.label ?? QUICK.find((x) => x.id === quick)?.label ?? "Tüm ilanlar", ids: filtered.map((r) => r.listing_id) }));
     } catch {}
   };
+
+  const statusCounts = useMemo(() => {
+    const m: Record<string, number> = {};
+    for (const r of rows) m[statusOf(r).label] = (m[statusOf(r).label] ?? 0) + 1;
+    return m;
+  }, [rows]);
 
   const PAGE = 50;
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE));
@@ -376,8 +389,8 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                     })}
                   </div>
                   {quick === "fav" && (() => {
-                    const todo = filtered.filter((r) => !covers[r.listing_id]);
-                    const bad = filtered.filter((r) => covers[r.listing_id]?.verdict === "sorun").length;
+                    const todo = filtered0.filter((r) => !covers[r.listing_id]);
+                    const bad = filtered0.filter((r) => covers[r.listing_id]?.verdict === "sorun").length;
                     const running = !!coverRun && coverRun.done < coverRun.total && !coverRun.err;
                     const run = async (list: Row[]) => {
                       coverStop.current = false;
@@ -402,10 +415,10 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                     };
                     return (
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[#f4c4d4] px-4 py-3" style={{ background: "linear-gradient(90deg,#fdeef3,#ffffff)" }}>
-                        <span className="text-[13px] font-semibold text-[#c2416e]">💔 {nf.format(filtered.length)} ilan görülmüş ama favori almamış</span>
+                        <span className="text-[13px] font-semibold text-[#c2416e]">💔 {nf.format(filtered0.length)} ilan görülmüş ama favori almamış</span>
                         <span className="text-[12px] text-muted">
                           → büyük ihtimalle kapak / tasarım sorunu
-                          {filtered.length - todo.length > 0 && ` · ${nf.format(filtered.length - todo.length)} kontrol edildi, ${nf.format(bad)} kapakta sorun var`}
+                          {filtered0.length - todo.length > 0 && ` · ${nf.format(filtered0.length - todo.length)} kontrol edildi, ${nf.format(bad)} kapakta sorun var`}
                         </span>
                         <span className="ml-auto flex items-center gap-2">
                           {running ? (
@@ -416,22 +429,45 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                           ) : (
                             <>
                               {coverRun?.err && <span className="text-[12.5px] font-semibold text-warn">Hata: {coverRun.err}</span>}
-                              {todo.length > 0 && filtered.length - todo.length > 0 && (
-                                <button type="button" onClick={() => run(filtered.filter((r) => covers[r.listing_id]))} className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-[#f4c4d4] bg-white px-3 text-[13px] font-semibold text-[#c2416e] hover:brightness-95">↻ Kontrol edilen {nf.format(filtered.length - todo.length)} ilanı yeniden</button>
+                              {todo.length > 0 && filtered0.length - todo.length > 0 && (
+                                <button type="button" onClick={() => run(filtered0.filter((r) => covers[r.listing_id]))} className="inline-flex h-9 cursor-pointer items-center rounded-lg border border-[#f4c4d4] bg-white px-3 text-[13px] font-semibold text-[#c2416e] hover:brightness-95">↻ Kontrol edilen {nf.format(filtered0.length - todo.length)} ilanı yeniden</button>
                               )}
                               {todo.length > 0 ? (
                                 <button type="button" onClick={() => run(todo)} className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-[#c2416e] px-4 text-[13px] font-bold text-white shadow-sm hover:brightness-110">🔍 Kapakları kontrol et ({nf.format(todo.length)} ilan)</button>
                               ) : (
-                                <button type="button" onClick={() => run(filtered)} className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-[#f4c4d4] bg-white px-4 text-[13px] font-semibold text-[#c2416e] hover:brightness-95">↻ Hepsini yeniden kontrol et</button>
+                                <button type="button" onClick={() => run(filtered0)} className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-[#f4c4d4] bg-white px-4 text-[13px] font-semibold text-[#c2416e] hover:brightness-95">↻ Hepsini yeniden kontrol et</button>
                               )}
                             </>
                           )}
                         </span>
+                        {filtered0.length - todo.length > 0 && (
+                          <div className="flex w-full flex-wrap items-center gap-1.5 pt-1">
+                            <span className="mr-1 text-[11px] font-bold uppercase tracking-wide text-muted">Kapak sonucu</span>
+                            {[{ id: null as CoverCat | null, label: "Hepsi" }, ...COVER_CATS].map((c) => {
+                              const n = c.id ? filtered0.filter((r) => coverCat(covers[r.listing_id]) === c.id).length : filtered0.length;
+                              const on = coverPick === c.id;
+                              return (
+                                <button key={c.id ?? "hepsi"} type="button" onClick={() => { setCoverPick(c.id); setPage(0); }} className={"inline-flex h-7 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[12px] font-semibold transition hover:brightness-95 " + (on ? "border-[#c2416e] bg-[#c2416e] text-white" : "border-[#f4c4d4] bg-white text-ink")}>
+                                  {c.label}
+                                  <span className={"rounded-full px-1.5 text-[10.5px] font-bold tabular-nums " + (on ? "bg-white/25" : "bg-[#fdeef3] text-muted")}>{nf.format(n)}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     );
                   })()}
                   <div className="flex flex-wrap items-center gap-2 border-b border-line bg-[#fcfcfd] px-4 py-3">
                     <input value={q} onChange={(e) => { setQ(e.target.value); setPage(0); }} placeholder="Başlık, etiket ya da SKU ara" className="h-9 w-60 rounded-lg border border-line-strong px-3 text-sm outline-none focus:border-accent" />
+                    <select value={statusPick} onChange={(e) => { setStatusPick(e.target.value); setPage(0); }} title="İlanları duruma göre süz" className={"h-9 cursor-pointer rounded-lg border px-2 text-sm outline-none focus:border-accent " + (statusPick ? "border-accent bg-[#edf3fe] font-semibold text-accent" : "border-line-strong text-ink")}>
+                      <option value="">Durum: hepsi</option>
+                      {["Satış yapıyor", "Satışı durdu", "Görünüyor, ilgi yok", "Ölü ilan", "Zayıf SEO", "Normal", "Yeni", "Taslak"].map((l) => (
+                        <option key={l} value={l}>
+                          {l} ({nf.format(statusCounts[l] ?? 0)})
+                        </option>
+                      ))}
+                    </select>
                     <label className="flex items-center gap-1.5 text-[13px] text-muted">
                       Yaş ≥ <input value={minAge} onChange={(e) => { setMinAge(e.target.value.replace(/\D/g, "")); setPage(0); }} className="h-9 w-16 rounded-lg border border-line-strong px-2 text-sm text-ink outline-none focus:border-accent" placeholder="0" /> gün
                     </label>
@@ -467,7 +503,6 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                           {sortTh("favorites", "Favori")}
                           {sortTh("orders", "Sipariş")}
                           {sortTh("revenue", "Gelir")}
-                          {sortTh("conv", "Dönüşüm")}
                           {sortTh("score", "SEO")}
                           <th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted">Durum</th>
                           <th className="w-24 px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wide text-muted">İşlem</th>
@@ -516,19 +551,9 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                                 <>
                                   <td className="border-b border-line px-3 text-right tabular-nums">{r.st.orders ? <span className="inline-flex h-6 min-w-7 items-center justify-center rounded-md bg-ok-bg px-1.5 text-xs font-bold text-ok">{r.st.orders}</span> : <span className="text-muted">0</span>}</td>
                                   <td className="border-b border-line px-3 text-right tabular-nums font-semibold">{r.st.revenue ? usd.format(r.st.revenue) : <span className="font-normal text-muted">—</span>}</td>
-                                  <td className="border-b border-line px-3 text-right tabular-nums" title={r.st.visits < 20 ? "20 ziyaretten az: henüz karar vermek için erken" : `${r.st.visits} ziyaretten ${r.st.orders} sipariş`}>
-                                    {r.st.visits === 0 ? (
-                                      <span className="text-muted">—</span>
-                                    ) : (
-                                      <span className={"inline-block rounded-md px-1.5 py-0.5 text-xs font-bold " + (r.st.visits < 20 ? "bg-[#eef1f6] text-[#6b7280]" : conv(r) >= 2 ? "bg-ok-bg text-ok" : conv(r) > 0 ? "bg-[#fff6dc] text-[#92650a]" : "bg-warn-bg text-warn")}>
-                                        %{conv(r).toFixed(1)}
-                                      </span>
-                                    )}
-                                  </td>
                                 </>
                               ) : (
                                 <>
-                                  <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="Köprü çekince gelir">—</td>
                                   <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="Köprü çekince gelir">—</td>
                                   <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="Köprü çekince gelir">—</td>
                                 </>
@@ -557,7 +582,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                         })}
                         {!shown.length && (
                           <tr>
-                            <td colSpan={10} className="px-4 py-10 text-center text-sm text-muted">Bu filtreye uyan ilan yok.</td>
+                            <td colSpan={9} className="px-4 py-10 text-center text-sm text-muted">Bu filtreye uyan ilan yok.</td>
                           </tr>
                         )}
                       </tbody>
