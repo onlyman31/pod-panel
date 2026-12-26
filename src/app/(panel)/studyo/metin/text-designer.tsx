@@ -44,10 +44,20 @@ export function TextDesigner({ shops, colors }: { shops: { id: string; name: str
     let dead = false;
     loadTemplates("tshirt").then((r) => {
       if (dead || !r?.ok) return;
-      type T = { name: string; color: string; kind: string; url: string | null; size: number[] | null; area: { corners: number[][] | null }; areas?: { corners: number[][] | null }[] };
+      type T = { name: string; color: string; kind: string; url: string | null; size: number[] | null; area: { corners: number[][] | null }; areas?: { corners: number[][] | null; place_corners?: Record<string, number[][]> | null }[] };
+      // metin alanı: şablonda ayrıca ayarlandıysa o, yoksa büyük çerçevenin üst kısmı (mockup motoruyla aynı oran)
+      const metinQuad = (t: T): number[][] | null => {
+        const own = t.areas?.[0]?.place_corners?.metin;
+        if (own?.length === 4) return own;
+        const b = t.areas?.[0]?.corners ?? t.area?.corners;
+        if (!b || b.length !== 4) return null;
+        const [u0, u1, v0, v1] = [0.1, 0.9, 0.03, 0.52];
+        const at = (u: number, v: number) => [0, 1].map((k) => (1 - u) * (1 - v) * b[0][k] + u * (1 - v) * b[1][k] + u * v * b[2][k] + (1 - u) * v * b[3][k]);
+        return [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
+      };
       const list = ((r.templates ?? []) as T[])
-        .filter((t) => t.kind === "katli" && t.url && (t.areas?.[0]?.corners ?? t.area?.corners)?.length === 4)
-        .map((t) => ({ url: t.url!, size: t.size, corners: (t.areas?.[0]?.corners ?? t.area.corners)!, color: t.color, name: t.name }));
+        .filter((t) => t.kind === "katli" && t.url && metinQuad(t))
+        .map((t) => ({ url: t.url!, size: t.size, corners: metinQuad(t)!, color: t.color, name: t.name }));
       setFolds(list);
     });
     return () => {

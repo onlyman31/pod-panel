@@ -23,7 +23,7 @@ export async function POST(req: NextRequest) {
   if (isBlocked(text, await loadIpTerms(supabase))) return NextResponse.json({ ok: false, error: "Metinde marka / telif riski olan bir kelime var; kaydedilmedi." });
   const { data: row, error } = await supabase
     .from("designs")
-    .insert({ shop_id: shopId, group_title: isCustom ? "Custom metin" : "Metin tasarım", product_type: "tshirt", concept: isCustom ? `Kişiye özel metin tasarım (custom text, personalized): müşterinin yazısı, örnek "${text}" · ${style}` : `Metin tasarım: "${text}" · ${style}`, prompt: `text-design: ${style}`, quality: "high", prep_report: { placement: "buyuk", text_design: { text, style, custom: isCustom } }, width: 1536, height: 1920, status: "pending", studio: true })
+    .insert({ shop_id: shopId, group_title: isCustom ? "Custom metin" : "Metin tasarım", product_type: "tshirt", concept: isCustom ? `Kişiye özel metin tasarım (custom text, personalized): müşterinin yazısı, örnek "${text}" · ${style}` : `Metin tasarım: "${text}" · ${style}`, prompt: `text-design: ${style}`, quality: "high", prep_report: { placement: "metin", text_design: { text, style, custom: isCustom } }, width: 1536, height: 1920, status: "pending", studio: true })
     .select("id")
     .single();
   if (error || !row) return NextResponse.json({ ok: false, error: "Kayıt açılamadı." });

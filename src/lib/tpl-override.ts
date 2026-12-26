@@ -20,7 +20,7 @@ export function applyOverride<T>(cfg: T, ov: TplOverride | null | undefined): T 
     const q = ov.quads[i];
     if (!Array.isArray(q) || q.length !== 4) return;
     const s = !!ov.stretch?.[i];
-    if (ov.place === "orta" || ov.place === "cep") {
+    if (ov.place === "orta" || ov.place === "cep" || ov.place === "metin") {
       a.place_corners = { ...((a.place_corners as Record<string, number[][]> | undefined) ?? {}), [ov.place]: q };
       a.place_stretch = { ...((a.place_stretch as Record<string, boolean> | undefined) ?? {}), [ov.place]: s };
     } else {
@@ -66,7 +66,8 @@ export function nudgeQuad(c: number[][], op: string): number[][] {
 }
 
 // motorla aynı: minimalist / cep alanı, ayrı çizilmemişse büyük çerçeveden türetilir
-const SUB: Record<string, [number, number, number, number]> = { orta: [0.225, 0.775, 0.05, 0.6], cep: [0.735, 0.925, 0.05, 0.24] };
+// metin: yazılı tasarımlar için göğüste geniş ama kısa alan (büyük çerçevenin üst yarısı); motora "büyük" olarak bu köşelerle gider
+const SUB: Record<string, [number, number, number, number]> = { orta: [0.225, 0.775, 0.05, 0.6], cep: [0.735, 0.925, 0.05, 0.24], metin: [0.1, 0.9, 0.03, 0.52] };
 export function placeQuad(a: { corners?: unknown; place_corners?: unknown }, place: string): number[][] | null {
   const base = Array.isArray(a.corners) && a.corners.length === 4 ? (a.corners as number[][]) : null;
   if (place === "buyuk" || !SUB[place]) return base;
@@ -78,8 +79,25 @@ export function placeQuad(a: { corners?: unknown; place_corners?: unknown }, pla
   return [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
 }
 export function placeStretch(a: { stretch?: unknown; place_stretch?: unknown }, place: string): boolean {
-  if (place === "orta" || place === "cep") return !!(a.place_stretch as Record<string, boolean> | undefined)?.[place];
+  if (place === "orta" || place === "cep" || place === "metin") return !!(a.place_stretch as Record<string, boolean> | undefined)?.[place];
   return !!a.stretch;
+}
+
+/** Motor "metin" yerleşimini bilmez: alan köşeleri metin alanına çevrilip "büyük" olarak gönderilir */
+export function resolveMetin(cfg: { areas?: Record<string, unknown>[] } | null | undefined) {
+  for (const a of cfg?.areas ?? []) {
+    if (a.placement !== "metin") continue;
+    const q = placeQuad(a, "metin");
+    if (q) {
+      a.corners = q.map(([x, y]) => [Math.round(x), Math.round(y)]);
+      const xs = q.map((p) => p[0]), ys = q.map((p) => p[1]);
+      a.rect = [Math.round(Math.min(...xs)), Math.round(Math.min(...ys)), Math.round(Math.max(...xs) - Math.min(...xs)), Math.round(Math.max(...ys) - Math.min(...ys))];
+      a.stretch = placeStretch(a, "metin");
+    }
+    a.placement = "buyuk";
+    delete a.place_corners;
+  }
+  return cfg;
 }
 
 export const TEXT_COLORS = ["krem", "beyaz", "siyah"];

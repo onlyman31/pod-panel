@@ -692,6 +692,7 @@ export function AreaEditor(props: {
                 ["buyuk", "Büyük"],
                 ["orta", "Minimalist"],
                 ["cep", "Cep"],
+                ["metin", "Metin"],
               ].map(([k, l]) => (
                 <button key={k} type="button" onClick={() => setPlace(k)} className={"cursor-pointer rounded px-2 py-1 " + (place === k ? "bg-ink text-white" : "hover:bg-[#f2f3f5]")}>
                   {l}

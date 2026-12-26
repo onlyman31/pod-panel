@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
 import { DARK_SHIRTS, LIGHT_SHIRTS } from "@/lib/print-prep";
-import { applyOverride, TEXT_COLORS, textVariantPath, type TplOverride } from "@/lib/tpl-override";
+import { applyOverride, TEXT_COLORS, textVariantPath, type TplOverride, resolveMetin } from "@/lib/tpl-override";
 
 export const maxDuration = 120;
 
@@ -38,9 +38,10 @@ export async function POST(req: NextRequest) {
   // "Mockup seç" büyütme penceresi: bu tasarıma özel, kaydedilmemiş tek seferlik ayar (şablona yazılmaz)
   const baseCfg = applyOverride((body?.cfg ?? t.cfg) as { areas?: Record<string, unknown>[] } | null, body?.override && !body?.cache ? body.override : null);
   // yerleşim: istekte yoksa tasarımın kayıtlı seçimi (Büyük / Minimalist / Cep)
-  const placement = ["buyuk", "orta", "cep"].includes(String(body?.placement)) ? String(body?.placement) : ((d.prep_report as { placement?: string } | null)?.placement ?? "buyuk");
+  const placement = ["buyuk", "orta", "cep", "metin"].includes(String(body?.placement)) ? String(body?.placement) : ((d.prep_report as { placement?: string } | null)?.placement ?? "buyuk");
   const cfg = baseCfg ? structuredClone(baseCfg) : baseCfg;
   for (const a of cfg?.areas ?? []) a.placement = placement;
+  if (!Array.isArray(body?.quads)) resolveMetin(cfg);
   // ayar ekranı: kaydedilmemiş (ekranda ayarlanan) alanlarla kolye katmanı
   if (Array.isArray(body?.quads))
     (cfg?.areas ?? []).forEach((a, i) => {

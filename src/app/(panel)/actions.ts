@@ -740,7 +740,7 @@ export async function refreshPodFeed(): Promise<CardsResult> {
 /** Tasarımın tişörtteki yerleşimi: büyük (ön yüz), orta (minimalist, göğüs ortası), cep (sol göğüs) */
 export async function setDesignPlacement(id: string, placement: string): Promise<{ ok: boolean }> {
   const { supabase } = await requireUser();
-  if (!["buyuk", "orta", "cep"].includes(placement)) return { ok: false };
+  if (!["buyuk", "orta", "cep", "metin"].includes(placement)) return { ok: false };
   const { data: d } = await supabase.from("designs").select("prep_report").eq("id", id).maybeSingle();
   if (!d) return { ok: false };
   const { error } = await supabase
@@ -783,7 +783,7 @@ export async function setMockOverride(id: string, ov: Record<string, { place: st
   const pr = { ...((d.prep_report as Record<string, unknown>) ?? {}) };
   const clean: Record<string, { place: string; quads: number[][][]; stretch: boolean[]; text?: string }> = {};
   for (const [k, v] of Object.entries(ov ?? {})) {
-    if (!v || !["buyuk", "orta", "cep"].includes(v.place) || !Array.isArray(v.quads)) continue;
+    if (!v || !["buyuk", "orta", "cep", "metin"].includes(v.place) || !Array.isArray(v.quads)) continue;
     const quads = v.quads.map((q) => (Array.isArray(q) && q.length === 4 && q.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) ? q.map(([x, y]) => [Math.round(x), Math.round(y)]) : []));
     clean[k] = { place: v.place, quads, stretch: (v.stretch ?? []).map(Boolean), ...(["krem", "beyaz", "siyah"].includes(String(v.text)) ? { text: String(v.text) } : {}) };
   }

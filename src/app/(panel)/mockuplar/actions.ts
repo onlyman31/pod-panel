@@ -278,7 +278,7 @@ export async function saveApproveTemplate(id: string, corners: number[][], place
   const n = corners.map(([x, y]) => [Math.round(x), Math.round(y)]);
   const areas = [...cfg.areas];
   // Büyük: ana çerçeve. Minimalist / cep: kendi ayrı alanı (büyüğü değiştirmez)
-  if (place === "orta" || place === "cep") {
+  if (place === "orta" || place === "cep" || place === "metin") {
     const pc = { ...((areas[ai].place_corners as Record<string, number[][]> | undefined) ?? {}), [place]: n };
     const ps = { ...((areas[ai].place_stretch as Record<string, boolean> | undefined) ?? {}), [place]: stretch };
     areas[ai] = { ...areas[ai], place_corners: pc, place_stretch: ps };
@@ -334,7 +334,7 @@ export async function removeTemplateArea(id: string, idx: number): Promise<{ ok:
  * Eski alanlar *_before_copy içinde yedeklenir.
  */
 export async function applyPlaceSizeToAll(sourceId: string, place: string, includeApproved = false): Promise<{ ok: boolean; count?: number; skipped?: number; message?: string }> {
-  if (place !== "orta" && place !== "cep" && place !== "buyuk") return { ok: false };
+  if (place !== "orta" && place !== "cep" && place !== "metin" && place !== "buyuk") return { ok: false };
   const { supabase } = await sb();
   const { data: src } = await supabase.from("mockup_templates").select("id, product, kind, cfg").eq("id", sourceId).maybeSingle();
   const scfg = (src?.cfg ?? null) as { areas?: Record<string, unknown>[]; size?: number[] } | null;

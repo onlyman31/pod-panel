@@ -19,7 +19,7 @@ export type ApproveItem = {
   approvedPlaces: Record<string, boolean>;
 };
 // motorla aynı: minimalist / cep alanı, ayrı çizilmemişse büyük çerçeveden türetilir
-const SUB: Record<string, [number, number, number, number]> = { orta: [0.225, 0.775, 0.05, 0.6], cep: [0.735, 0.925, 0.05, 0.24] };
+const SUB: Record<string, [number, number, number, number]> = { orta: [0.225, 0.775, 0.05, 0.6], cep: [0.735, 0.925, 0.05, 0.24], metin: [0.1, 0.9, 0.03, 0.52] };
 function subQuad(q: number[][], [u0, u1, v0, v1]: [number, number, number, number]) {
   const at = (u: number, v: number) => [0, 1].map((k) => (1 - u) * (1 - v) * q[0][k] + u * (1 - v) * q[1][k] + u * v * q[2][k] + (1 - u) * v * q[3][k]);
   return [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
@@ -29,7 +29,7 @@ function cornersOf(a: { corners: number[][] | null; placeCorners: Record<string,
   return a.placeCorners?.[place] ?? (a.corners ? subQuad(a.corners, SUB[place]) : null);
 }
 type AreaMap = Record<string, number[][] | null>;
-const mapOf = (a: { corners: number[][] | null; placeCorners: Record<string, number[][]> }): AreaMap => ({ buyuk: a.corners, orta: cornersOf(a, "orta"), cep: cornersOf(a, "cep") });
+const mapOf = (a: { corners: number[][] | null; placeCorners: Record<string, number[][]> }): AreaMap => ({ buyuk: a.corners, orta: cornersOf(a, "orta"), cep: cornersOf(a, "cep"), metin: cornersOf(a, "metin") });
 // Kırışık haritası: tişört fotoğrafındaki gölge ve ışık (yerel parlaklığa göre) ayrı iki görsele çıkarılır.
 // Gölge "multiply", ışık "screen" ile tasarıma işlenir: tasarım kırışığın içine basılmış gibi görünür.
 const shadeCache = new Map<string, Promise<{ dark: string; light: string } | null>>();
@@ -185,7 +185,7 @@ function QuickOne({ q, k, src, place, stretch, thumb, w, h, shade, trim }: { q: 
   const fw = Math.hypot(ux, uy), fh = Math.hypot(vx, vy);
   // tasarım (1050x1200) çerçeveye en-boy korunarak, üstten ortalı sığar
   // tasarımın kendi oranı bilinmiyor: büyükte dikey, minimalistte yatay şerit, cepte kare varsay
-  const da = trim ? trim.w / trim.h : place === "orta" ? 3 : place === "cep" ? 1 : 1050 / 1200;
+  const da = trim ? trim.w / trim.h : place === "orta" ? 3 : place === "cep" ? 1 : place === "metin" ? 1.6 : 1050 / 1200;
   let dw = fw, dh = fw / da;
   if (dh > fh) (dh = fh), (dw = fh * da);
   if (stretch) (dw = fw), (dh = fh);
@@ -248,6 +248,7 @@ async function slot<T>(fn: () => Promise<T>): Promise<T> {
 const PLACES = [
   ["buyuk", "Büyük"],
   ["orta", "Minimalist"],
+  ["metin", "Metin"],
   ["cep", "Cep"],
 ] as const;
 
@@ -361,7 +362,7 @@ function Card({
   // minimalist / cep için ayrı onay: o yerleşim bu şablonda kaydedildi mi
   const [placeOk, setPlaceOk] = useState<Record<string, boolean>>(() => ({ ...(it.approvedPlaces ?? {}) }));
   const okHere = place === "buyuk" ? it.approved : !!placeOk[place];
-  const placeName = place === "cep" ? "Cep" : "Minimalist";
+  const placeName = place === "cep" ? "Cep" : place === "metin" ? "Metin" : "Minimalist";
   // önizleme yüklenirken ayar düğmesine basıldıysa, geç gelen eski önizleme ayar görünümünü kapatmasın
   const nudges = useRef(0);
   // ayar ekranda anında yapılır; kaydetme ve gerçek önizleme "Onayla"da
@@ -569,10 +570,10 @@ function Card({
           ? "Kaydediliyor…"
           : place !== "buyuk"
             ? quick
-              ? `✓ ${place === "cep" ? "Cep" : "Minimalist"} alanını kaydet`
+              ? `✓ ${placeName} alanını kaydet`
               : okHere
-                ? `${place === "cep" ? "Cep" : "Minimalist"} alanı (büyüğü etkilemez)`
-                : `✓ ${place === "cep" ? "Cep" : "Minimalist"} alanını onayla`
+                ? `${placeName} alanı (büyüğü etkilemez)`
+                : `✓ ${placeName} alanını onayla`
             : it.approved && !quick
               ? "Onayı kaldır"
               : quick
@@ -585,7 +586,7 @@ function Card({
           type="button"
           disabled={busy || saving || quick || sizeBusy}
           onClick={async () => {
-            const name = place === "cep" ? "cep" : place === "orta" ? "minimalist" : "büyük";
+            const name = place === "cep" ? "cep" : place === "orta" ? "minimalist" : place === "metin" ? "metin" : "büyük";
             const kime = place === "buyuk" ? `aynı çekim türündeki (${KIND[it.kind] ?? it.kind}) bütün şablonlara` : "diğer bütün şablonlara";
             const onayli = inclApproved ? "ONAYLILAR DAHİL" : "onaylılar hariç";
             if (!window.confirm(`Bu şablondaki ${name} alanının BOYU ve KONUMU ${kime} (${onayli}) uygulansın mı? Onların mevcut ${name} ayarı bununla değişir (eski hali yedekte saklanır); sonra farklı duranları tek tek düzeltirsin.`)) return;
@@ -654,7 +655,7 @@ function Card({
         <span className="min-w-0 flex-1 truncate">
           {it.color || it.name} <span className="font-normal text-muted">· {KIND[it.kind] ?? it.kind}</span>
         </span>
-        {([["buyuk", "B", "Büyük"], ["orta", "M", "Minimalist"], ["cep", "C", "Cep"]] as const).map(([k, l, n]) => {
+        {([["buyuk", "B", "Büyük"], ["orta", "M", "Minimalist"], ["cep", "C", "Cep"], ["metin", "T", "Metin"]] as const).map(([k, l, n]) => {
           const ok = k === "buyuk" ? it.approved : !!placeOk[k];
           return (
             <span
@@ -706,7 +707,7 @@ export function ApproveGrid({ items, designs, single }: { items: ApproveItem[]; 
       const p = localStorage.getItem("podOnayPlace");
       const d = localStorage.getItem("podOnayDesign");
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      if (p && ["buyuk", "orta", "cep"].includes(p)) setPlaceRaw(p);
+      if (p && ["buyuk", "orta", "cep", "metin"].includes(p)) setPlaceRaw(p);
       if (d && designs.some((x) => x.id === d)) setDesignRaw(d);
     } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -760,7 +761,7 @@ export function ApproveGrid({ items, designs, single }: { items: ApproveItem[]; 
           ))}
         </div>
         <span className="ml-auto text-sm">
-          <b>{place === "buyuk" ? done : list.filter((x) => x.approvedPlaces?.[place]).length}</b> / {list.length} {place === "buyuk" ? "onaylı" : place === "cep" ? "cep onaylı" : "minimalist onaylı"}
+          <b>{place === "buyuk" ? done : list.filter((x) => x.approvedPlaces?.[place]).length}</b> / {list.length} {place === "buyuk" ? "onaylı" : place === "cep" ? "cep onaylı" : place === "metin" ? "metin onaylı" : "minimalist onaylı"}
         </span>
       </div>
       <div className={single ? "grid max-w-[560px] grid-cols-1 gap-3" : "grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3"}>

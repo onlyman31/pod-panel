@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
-import { applyOverride, TEXT_COLORS, textVariantPath, type TplOverride } from "@/lib/tpl-override";
+import { applyOverride, TEXT_COLORS, textVariantPath, type TplOverride, resolveMetin } from "@/lib/tpl-override";
 import { DARK_SHIRTS, LIGHT_SHIRTS, cleanDesign, darkShirtVersion, fitToPrint, lightShirtVersion } from "@/lib/print-prep";
 import { accessToken, createFolder, deleteFile, uploadFile } from "@/lib/drive-oauth";
 
@@ -245,9 +245,9 @@ export async function POST(req: NextRequest) {
     const c = structuredClone(ov && ov.place === placement ? applyOverride(t.cfg, ov) : t.cfg) as { areas?: Record<string, unknown>[] };
     for (const a of c.areas ?? []) {
       if (wide) a.top_gap = t.kind === "katli" ? 0.16 : 0.18;
-      a.placement = placement; // Büyük / Minimalist (göğüs ortası) / Cep
+      a.placement = placement; // Büyük / Minimalist (göğüs ortası) / Cep / Metin
     }
-    return c;
+    return resolveMetin(c) as typeof c;
   };
   // özel ayar: bazı mockuplarda yazı rengi değişmiş kopya kullanılır
   const variantUrl = new Map<string, string>();

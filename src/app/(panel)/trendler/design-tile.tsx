@@ -237,10 +237,10 @@ export function DesignTile({ d }: { d: DesignItem }) {
             <span
               className={
                 "rounded px-1.5 py-0.5 text-[10px] font-bold " +
-                (d.placement === "cep" ? "bg-[#fde8d7] text-[#a04a00]" : d.placement === "orta" ? "bg-[#e3f1fb] text-[#155a8a]" : "bg-[#e9e5fb] text-[#4a2fa6]")
+                (d.placement === "cep" ? "bg-[#fde8d7] text-[#a04a00]" : d.placement === "metin" ? "bg-[#fff6e0] text-[#8a5a00]" : d.placement === "orta" ? "bg-[#e3f1fb] text-[#155a8a]" : "bg-[#e9e5fb] text-[#4a2fa6]")
               }
             >
-              {d.placement === "cep" ? "👕 Cep" : d.placement === "orta" ? "➖ Minimalist" : "⬛ Büyük"}
+              {d.placement === "cep" ? "👕 Cep" : d.placement === "metin" ? "🔤 Metin" : d.placement === "orta" ? "➖ Minimalist" : "⬛ Büyük"}
             </span>
           )}
           {(d.variant || d.darkOf) && (
