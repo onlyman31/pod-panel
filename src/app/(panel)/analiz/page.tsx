@@ -75,6 +75,18 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const ranges0 = [...new Set([STAT_RANGE[period] ?? "all_time", "all_time"])];
   const pSrows = period === "dun" ? Promise.resolve([] as SRow0[]) : fetchAll<SRow0>((a, b) => supabase.from("listing_stats").select("listing_id, range, visits, favorites, orders, revenue").in("range", ranges0).order("listing_id").range(a, b));
 
+  // sipariş kayıtları ve düzeltme geçmişi de baştan, paralel çekilir
+  const pTxs = fetchAll<{ listing_id: number | null; receipt_id: number; quantity: number; price: number; created_at: string }>((a, b) =>
+    supabase.from("etsy_tx").select("listing_id, receipt_id, quantity, price, created_at").order("transaction_id").range(a, b),
+  );
+  const pEdits = fetchAll<{ listing_id: number; kind: string; created_at: string }>((a, b) =>
+    supabase.from("listing_edits").select("listing_id, kind, created_at").order("created_at").range(a, b),
+  );
+  const pKw = Promise.all([
+    supabase.from("keyword_bank").select("keyword", { count: "exact", head: true }),
+    supabase.from("keyword_seeds").select("seed", { count: "exact", head: true }).neq("status", "pending"),
+    supabase.from("keyword_seeds").select("seed", { count: "exact", head: true }).eq("status", "pending"),
+  ]);
   const rows = await fetchAll<ListingRow & { synced_at: string }>((a, b) =>
     supabase
       .from("shop_listings")
@@ -181,9 +193,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const yday = new Date(dayStart(today) - 12 * 3600_000).toISOString().slice(0, 10);
   const win: [number, number] | null =
     period === "tum" ? null : period === "dun" ? [dayStart(yday), dayStart(today)] : period === "bugun" ? [dayStart(today), nowMs() + 1] : [nowMs() - PERIODS[period] * 86_400_000, nowMs() + 1];
-  const txs = await fetchAll<{ listing_id: number | null; receipt_id: number; quantity: number; price: number; created_at: string }>((a, b) =>
-    supabase.from("etsy_tx").select("listing_id, receipt_id, quantity, price, created_at").order("transaction_id").range(a, b),
-  );
+  const txs = await pTxs;
   if (!tot) tot = { visits: null, orders: 0, revenue: 0, conversion: null, favorites: null, fetched_at: null } as unknown as typeof tot;
   if (txs.length) {
     const zero = (): Stat => ({ visits: 0, favorites: 0, orders: 0, revenue: 0 });
@@ -296,13 +306,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
     sources[lid] = d.ref_id ? (winnerRefs.has(d.ref_id) ? "aile" : "referans") : d.card_id ? "trend" : sources[lid] ?? "trend";
   }
   // Reklam (Veri yükleme'den)
-  const [{ data: adl }, { data: adk }, { count: kwBank }, { count: kwDone }, { count: kwWait }] = await Promise.all([
-    pAdl,
-    pAdk,
-    supabase.from("keyword_bank").select("keyword", { count: "exact", head: true }),
-    supabase.from("keyword_seeds").select("seed", { count: "exact", head: true }).neq("status", "pending"),
-    supabase.from("keyword_seeds").select("seed", { count: "exact", head: true }).eq("status", "pending"),
-  ]);
+  const [{ data: adl }, { data: adk }, [{ count: kwBank }, { count: kwDone }, { count: kwWait }]] = await Promise.all([pAdl, pAdk, pKw]);
   // tablo henüz yoksa (göç çalışmadıysa) boş döner
   const { data: bdg } = await pBdg;
   const badges: Record<number, string[]> = {};
@@ -314,9 +318,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
 
   // tablo henüz kurulmadıysa (SQL çalıştırılmadıysa) hata vermez, boş gelir
   // düzeltme takibi: Düzelt sayfasında değiştirilen ilanların öncesi / sonrası
-  const edits = await fetchAll<{ listing_id: number; kind: string; created_at: string }>((a, b) =>
-    supabase.from("listing_edits").select("listing_id, kind, created_at").order("created_at").range(a, b),
-  );
+  const edits = await pEdits;
   const fixes: Record<number, FixTrack> = {};
   if (edits.length) {
     const ids = [...new Set(edits.map((e) => e.listing_id))];
