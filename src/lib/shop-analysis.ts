@@ -148,7 +148,7 @@ export type SwapForListing = { weak: string; strong: string };
 export type SwapGroup = { weak: string; strong: string; listings: number[]; strongStat: TagStat; weakStat: TagStat };
 
 const norm = (s: string) => s.toLowerCase().trim().replace(/\s+/g, " ");
-const STOP = new Set(["shirt", "tee", "tshirt", "t-shirt", "gift", "for", "and", "the", "comfort", "colors", "colours", "women", "men", "unisex", "top"]);
+const STOP = new Set(["shirt", "shirts", "tee", "tees", "tshirt", "tshirts", "t-shirt", "gift", "gifts", "for", "and", "the", "comfort", "colors", "colours", "women", "men", "unisex", "top"]);
 const keyWords = (tag: string) => norm(tag).split(/[\s-]+/).filter((w) => w.length > 2 && !STOP.has(w));
 
 /** Etiket başına performans: o etiketi kullanan 30+ günlük aktif ilanların ortalaması.
@@ -198,14 +198,22 @@ export function swapSuggestions(rows: Row[], pool: Map<string, TagStat>, maxStro
     const text = " " + norm(r.title + " " + r.tags.join(" ")) + " ";
     const used = new Set<string>();
     const picks: SwapForListing[] = [];
-    for (const s of strong) {
-      if (picks.length >= weak.length || picks.length >= 3) break;
-      if (mine.has(s.tag) || used.has(s.tag)) continue;
-      const kw = keyWords(s.tag);
-      // tam kelime eşleşmesi ("cow" kelimesi "coworker" içinde sayılmaz); çoğul eki serbest
-      if (!kw.every((w) => text.includes(" " + w + " ") || text.includes(" " + w + "s ") || (w.endsWith("s") && text.includes(" " + w.slice(0, -1) + " ")))) continue;
-      used.add(s.tag);
-      picks.push({ weak: weak[picks.length], strong: s.tag });
+    const has = (hay: string, w: string) => hay.includes(" " + w + " ") || hay.includes(" " + w + "s ") || (w.endsWith("s") && hay.includes(" " + w.slice(0, -1) + " "));
+    for (const wk of weak) {
+      if (picks.length >= 3) break;
+      // Ercan: konu kelimesi asla kaybolmaz — zayıf etiketin konu kelimeleri (bunny, cow…) yeni etikette de olmalı
+      const topic = keyWords(wk);
+      for (const s of strong) {
+        if (mine.has(s.tag) || used.has(s.tag)) continue;
+        const kw = keyWords(s.tag);
+        // tam kelime eşleşmesi ("cow" kelimesi "coworker" içinde sayılmaz); çoğul eki serbest
+        if (!kw.every((w) => has(text, w))) continue;
+        const st = " " + s.tag + " ";
+        if (!topic.every((w) => has(st, w))) continue;
+        used.add(s.tag);
+        picks.push({ weak: wk, strong: s.tag });
+        break;
+      }
     }
     if (!picks.length) continue;
     byListing.set(r.listing_id, picks);
