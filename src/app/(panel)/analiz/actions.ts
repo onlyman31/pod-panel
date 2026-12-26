@@ -168,7 +168,9 @@ export async function syncSalesTx(): Promise<{ ok: boolean; n: number; error?: s
   }
 }
 
-export type CoverCheck = { listing_id: number; verdict: "iyi" | "sorun"; notes: string[]; checked_at: string };
+import { cleanCover, type CoverCheck } from "@/lib/cover-check";
+export type { CoverCheck };
+
 
 /** Kapak kontrolü: ilanların kapak görselini yapay zekâya kontrol ettirir. Etsy'de hiçbir şey değiştirmez, sadece not yazar. */
 export async function checkCovers(ids: number[]): Promise<{ ok: boolean; results: CoverCheck[]; error?: string }> {
@@ -185,7 +187,7 @@ export async function checkCovers(ids: number[]): Promise<{ ok: boolean; results
         const img = big(l.image_url);
         const r = await askJson<{ verdict: "iyi" | "sorun"; notes: string[] }>({
           system:
-            "Sen bir Etsy tişört (print-on-demand) mağazasının kapak görseli denetçisisin. Görsel, ilanın arama sonuçlarında görünen ilk fotoğrafı. İlan görüntülenmiş ama hiç favori almamış; sebebi kapakta mı, ona bak. Sadece görselde gerçekten gördüğünü yaz, tahmin etme. Kontrol et: (1) arama sonucundaki küçük boyutta (telefonda) tasarım ve yazı okunuyor mu, (2) tasarım tişört rengiyle kontrast yapıyor mu, kayboluyor mu, (3) tasarım kesik, bulanık, pikselli ya da yamuk mu, (4) mockup gerçekçi mi (tasarım kumaşa oturmuş mu; saç ya da kolye tasarımın ÜSTÜNDEN geçiyorsa bu DOĞRU, sorun ancak tasarım saçın ya da kolyenin üstüne basılmış görünüyorsa), (5) görsel kalabalık ya da amatör mü. Bilerek yapılanları sorun sayma: görselin köşesindeki tişört rengi adı yazısı (Moss, Blossom, Ivory, Espresso, White, Pepper gibi tek kelimelik renk adı) mağazanın kuralı, okunur olması istenir, ASLA sorun yazma; katlı tişört mockup'ında tasarımın alt kısmının katın altında kalması da doğaldır, kesik sayma; askı, düz serim ya da başka mockup tipleri de mağazada bilerek karışık kullanılıyor, sadece mockup tipi yüzünden sorun deme. Ciddi bir sorun yoksa verdict 'iyi' ve notes içine tek not: 'Kapak iyi → sorun büyük ihtimalle fiyat, etiket ya da talep'. Sorun varsa verdict 'sorun' ve en önemli 1-3 sorunu yaz. Notlar Türkçe, her biri en fazla 8 kelime, sade.",
+            "Sen bir Etsy tişört (print-on-demand) mağazasının kapak görseli denetçisisin. Görsel, ilanın arama sonuçlarında görünen ilk fotoğrafı. İlan görüntülenmiş ama hiç favori almamış; sebebi kapakta mı, ona bak. Sadece görselde gerçekten gördüğünü yaz, tahmin etme. Kontrol et: (1) arama sonucundaki küçük boyutta (telefonda) tasarım ve yazı okunuyor mu, (2) tasarım tişört rengiyle kontrast yapıyor mu, kayboluyor mu, (3) tasarım bulanık, pikselli ya da yamuk mu (katın, belin ya da fotoğraf kenarının altında kalan kısım kesik sayılmaz), (4) mockup gerçekçi mi (tasarım kumaşa oturmuş mu; saç ya da kolye tasarımın ÜSTÜNDEN geçiyorsa bu DOĞRU, sorun ancak tasarım saçın ya da kolyenin üstüne basılmış görünüyorsa), (5) görsel kalabalık ya da amatör mü. Bilerek yapılanları sorun sayma: görselin köşesindeki tişört rengi adı yazısı (Moss, Blossom, Ivory, Espresso, White, Pepper gibi tek kelimelik renk adı) mağazanın kuralı, okunur olması istenir, ASLA sorun yazma; katlı tişört mockup'ında tasarımın alt kısmının katın altında kalması da doğaldır, kesik sayma; askı, düz serim ya da başka mockup tipleri de mağazada bilerek karışık kullanılıyor, sadece mockup tipi yüzünden sorun deme. Ciddi bir sorun yoksa verdict 'iyi' ve notes içine tek not: 'Kapak iyi → sorun büyük ihtimalle fiyat, etiket ya da talep'. Sorun varsa verdict 'sorun' ve en önemli 1-3 sorunu yaz. Notlar Türkçe, her biri en fazla 8 kelime, sade.",
           user: `İlan başlığı: ${l.title}`,
           schemaName: "kapak",
           schema: {
@@ -197,7 +199,8 @@ export async function checkCovers(ids: number[]): Promise<{ ok: boolean; results
           images: [img],
           timeoutMs: 60000,
         });
-        const row = { listing_id: l.listing_id, verdict: r.verdict, notes: (r.notes ?? []).slice(0, 3).map((n) => n.slice(0, 120)), image_url: img, checked_at: new Date().toISOString() };
+        const cl = cleanCover({ listing_id: l.listing_id, verdict: r.verdict, notes: (r.notes ?? []).slice(0, 3).map((n) => n.slice(0, 120)), checked_at: new Date().toISOString() });
+        const row = { ...cl, image_url: img };
         await supabase.from("listing_cover_checks").upsert(row, { onConflict: "owner_id,listing_id" });
         out.push({ listing_id: row.listing_id, verdict: row.verdict, notes: row.notes, checked_at: row.checked_at });
         } catch {

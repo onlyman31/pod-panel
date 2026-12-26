@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import type { ListingRow, Stat } from "@/lib/shop-analysis";
 import { AnalysisView, type AdKw, type AdRow } from "./analysis-view";
-import type { CoverCheck } from "./actions";
+import { cleanCover, type CoverCheck } from "@/lib/cover-check";
 
 export const dynamic = "force-dynamic";
 
@@ -301,7 +301,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const soldCount = await pSold;
 
   // tablo henüz kurulmadıysa (SQL çalıştırılmadıysa) hata vermez, boş gelir
-  const covers = Object.fromEntries((((await pCov).data ?? []) as CoverCheck[]).map((c) => [c.listing_id, c]));
+  const covers = Object.fromEntries((((await pCov).data ?? []) as CoverCheck[]).map((c) => [c.listing_id, cleanCover(c)]));
 
   return (
     <AnalysisView
