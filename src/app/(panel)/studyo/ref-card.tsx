@@ -13,7 +13,33 @@ export type RefItem = {
   title: string | null;
   ip: "pending" | "ok" | "warn" | "red";
   analysis: { summary_tr: string; ip_reason_tr: string; concepts: { variant: string; concept_tr: string }[] } | null;
+  market?: import("@/lib/rakip-types").RakipMarketView | null;
 };
+
+const KIND_TR: Record<string, string> = { katli: "Katlı", model: "Mankenli", duz: "Düz", diger: "Diğer" };
+
+/** Etsy linkinden gelen rakip bilgisi: kapak tipi, renk, kanca fiyatı ve kütüphane uyarısı */
+function RakipStrip({ m }: { m: NonNullable<RefItem["market"]> }) {
+  const h = m.hook;
+  const hookTxt = h
+    ? h.shirt && h.size
+      ? `${h.size}${h.color ? " " + h.color : ""} ${h.price.toFixed(2)} $ → bizim ${(h.price - 0.2).toFixed(2)} $`
+      : `rakip kanca tişört değil (${h.label}) → bizim S${m.cover?.worst ? " " + m.cover.worst : ""} ${(h.price - 0.2).toFixed(2)} $`
+    : null;
+  return (
+    <div className="flex flex-col gap-1 rounded-lg bg-[#f4f6fb] px-2.5 py-2 text-xs">
+      <div className="flex flex-wrap gap-1.5">
+        <span className="font-bold text-ink">Rakip kuralı</span>
+        {m.cover && <span className="rounded-full bg-white px-2 py-0.5 font-semibold">Kapak: {KIND_TR[m.cover.kind] ?? m.cover.kind}</span>}
+        {m.cover?.color && <span className="rounded-full bg-white px-2 py-0.5 font-semibold">Renk: {m.cover.color}</span>}
+      </div>
+      {hookTxt && <p className="text-muted">Kanca: {hookTxt}</p>}
+      {m.match?.where === "kutuphane" && <p className="font-semibold text-[#8a5a00]">Renk mockup listemizde yok; liste dışı şablondan eklenecek: {m.match.template}</p>}
+      {m.match?.where === "yok" && <p className="font-semibold text-warn">⚠ {m.match.color ?? "Bu renk"} kütüphanemizde hiç yok — kapak rakibinkiyle aynı renkte olamaz.</p>}
+      {m.note && <p className="text-muted">{m.note}</p>}
+    </div>
+  );
+}
 
 const IP = {
   pending: { t: "Okunuyor…", c: "bg-[#eef0f3]" },
@@ -102,6 +128,7 @@ export function RefCard({ r }: { r: RefItem }) {
         </div>
       </div>
       <span className={"w-fit rounded px-2 py-0.5 text-[11px] font-semibold " + ip.c}>{ip.t}</span>
+      {r.market && <RakipStrip m={r.market} />}
       {r.ip === "warn" && r.analysis?.ip_reason_tr && <p className="text-xs font-semibold text-[#8a5a00]">⚠ Neden dikkat: {r.analysis.ip_reason_tr}</p>}
       {r.ip === "red" && <p className="text-xs font-semibold text-warn">Telifli öğe var: {r.analysis?.ip_reason_tr ?? "benzeri olduğu gibi üretilmez."}</p>}
       {r.ip === "red" && r.analysis && (

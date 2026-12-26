@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
   const id = String(body?.id ?? "");
   const { data: d } = await supabase
     .from("designs")
-    .select("id, product_type, shop_id, print_path, print_status, prep_report, mock_tpls")
+    .select("id, product_type, shop_id, print_path, print_status, prep_report, mock_tpls, ref_id, parent_id, dark_of")
     .eq("id", id)
     .maybeSingle();
   // Mockup için Upscayl beklenmez: temizlenmiş (geçici büyütülmüş) dosya mockupta zaten küçültülüyor
@@ -54,6 +54,15 @@ export async function POST(req: NextRequest) {
   }
   // tişört şablonlarından yalnız onaylılar kullanılır (Şablon onayı ekranı)
   allTpls = allTpls.filter((t) => t.product !== "tshirt" || !!(t.cfg as { approved?: boolean } | null)?.approved);
+  // Rakip kuralı: rakibin renk+kapak tipi liste dışı bir şablondaysa bu tasarıma o şablon da eklenir
+  {
+    const { marketFor, refOf } = await import("@/lib/etsy-draft");
+    const mk = await marketFor(await refOf(d as { ref_id?: string | null; parent_id?: string | null; dark_of?: string | null }));
+    if (mk?.match?.where === "kutuphane" && mk.match.template && !allTpls.some((t) => t.name === mk.match!.template)) {
+      const { data: extra } = await supabase.from("mockup_templates").select("id, name, color, kind, storage_path, cfg, sort, product").eq("name", mk.match.template).eq("product", "tshirt").maybeSingle();
+      if (extra && (extra.cfg as { approved?: boolean } | null)?.approved) allTpls = [extra as Tpl, ...allTpls];
+    }
+  }
   // "Mockup seç" ile seçilen şablonlar: gelirse kaydedilir; kayıtlı seçim varsa sadece onlar üretilir
   let sel = (d.mock_tpls as string[] | null) ?? null;
   if (Array.isArray(body?.tpls)) {

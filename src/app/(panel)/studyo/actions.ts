@@ -5,14 +5,14 @@ import { createClient, getAuth } from "@/lib/supabase/server";
 import { isProduct } from "@/lib/products";
 
 /** Tarayıcıdan depoya yüklenen referansı kaydeder */
-export async function addRef(input: { storagePath: string; product: string; shopId: string | null; sourceUrl?: string | null; title?: string | null }) {
+export async function addRef(input: { storagePath: string; product: string; shopId: string | null; sourceUrl?: string | null; title?: string | null; market?: unknown }) {
   const me = await getAuth();
   if (!me) return { error: "Giriş yapılmamış.", id: null };
   if (!input.storagePath.startsWith(me.id + "/refs/")) return { error: "Geçersiz dosya.", id: null };
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("design_refs")
-    .insert({ storage_path: input.storagePath, product_type: isProduct(input.product) ? input.product : "tshirt", shop_id: input.shopId || null, source_url: input.sourceUrl ?? null, ...(input.title ? { title: input.title.slice(0, 300) } : {}) })
+    .insert({ storage_path: input.storagePath, product_type: isProduct(input.product) ? input.product : "tshirt", shop_id: input.shopId || null, source_url: input.sourceUrl ?? null, ...(input.title ? { title: input.title.slice(0, 300) } : {}), ...(input.market ? { market: input.market } : {}) })
     .select("id")
     .single();
   if (error || !data) return { error: "Kaydedilemedi.", id: null };
@@ -34,11 +34,12 @@ export async function addRefFromUrl(input: { url: string; product: string; shopI
   // Etsy ilan linki: ilanın kapak görseli resmî Etsy API'siyle alınır (Etsy sayfası açılmaz, tarama yok)
   let source = u.toString();
   let srcTitle: string | null = null;
+  let market: import("@/lib/rakip-market").RakipMarket | null = null;
   const lid = /(^|\.)etsy\.com$/i.test(u.hostname) ? u.pathname.match(/\/listing\/(\d{6,})/)?.[1] : undefined;
   if (lid) {
     try {
       const { etsyFetch } = await import("@/lib/etsy");
-      const l = await etsyFetch<{ title?: string; tags?: string[]; images?: { url_fullxfull?: string; url_570xN?: string }[] }>(`/listings/${lid}?includes=Images`);
+      const l = await etsyFetch<{ title?: string; tags?: string[]; price?: { amount: number; divisor: number }; images?: { url_fullxfull?: string; url_570xN?: string }[] }>(`/listings/${lid}?includes=Images`);
       const img = l.images?.[0]?.url_fullxfull ?? l.images?.[0]?.url_570xN;
       if (!img) return { error: "Bu ilanın görseli alınamadı.", id: null };
       u = new URL(img);
@@ -60,6 +61,20 @@ export async function addRefFromUrl(input: { url: string; product: string; shopI
         const fresh = ok.filter((t) => !have.has(t));
         if (fresh.length) await sb.from("keyword_seeds").upsert(fresh.map((seed) => ({ seed, note: `referans ilan ${lid}` })), { onConflict: "owner_id,seed", ignoreDuplicates: true });
       }
+      // rakip kuralları: fiyat/kanca yapısı, kapak tipi + renk, bizim kütüphanede o renk var mı
+      try {
+        const rm = await import("@/lib/rakip-market");
+        market = await rm.readMarket(lid, l.price);
+        const small = l.images?.[0]?.url_570xN ?? img;
+        market.cover = await rm.readCover(small).catch(() => undefined);
+        if (market.cover) {
+          const sb = await createClient();
+          const { data: tp } = await sb.from("mockup_templates").select("name, color, kind, enabled, product, cfg");
+          market.match = rm.matchTemplate(market.cover, (tp ?? []) as Parameters<typeof rm.matchTemplate>[1]);
+        }
+      } catch {
+        // fiyat/kapak okunamazsa referans yine eklenir
+      }
     } catch {
       return { error: "Etsy ilanı okunamadı (ilan kaldırılmış olabilir ya da Etsy bağlantısı kopuk). Görselin ekran görüntüsünü Ctrl+V ile yapıştırabilirsin.", id: null };
     }
@@ -74,7 +89,7 @@ export async function addRefFromUrl(input: { url: string; product: string; shopI
   const path = `${me.id}/refs/${crypto.randomUUID()}.${ext}`;
   const up = await supabase.storage.from("designs").upload(path, buf, { contentType: type, upsert: false });
   if (up.error) return { error: "Depoya yüklenemedi.", id: null };
-  return addRef({ storagePath: path, product: input.product, shopId: input.shopId, sourceUrl: source, title: srcTitle });
+  return addRef({ storagePath: path, product: input.product, shopId: input.shopId, sourceUrl: source, title: srcTitle, market });
 }
 
 export async function archiveRef(id: string) {

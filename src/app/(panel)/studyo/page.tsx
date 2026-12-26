@@ -16,7 +16,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
   const supabase = await createClient();
   const [{ data: auto }, { data: refs }, { data: shops }, { data: arch }] = await Promise.all([
     supabase.from("automation").select("status, note, done").maybeSingle(),
-    supabase.from("design_refs").select("id, storage_path, product_type, title, analysis, ip_status, created_at").eq("archived", false).order("created_at", { ascending: false }).limit(60),
+    supabase.from("design_refs").select("id, storage_path, product_type, title, analysis, ip_status, created_at, market").eq("archived", false).order("created_at", { ascending: false }).limit(60),
     supabase.from("shops").select("id, name").order("created_at", { ascending: true }),
     supabase.from("design_refs").select("id, storage_path, title").eq("archived", true).order("created_at", { ascending: false }).limit(100),
   ]);
@@ -35,6 +35,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
     title: (r.title as string | null) ?? null,
     ip: r.ip_status as RefItem["ip"],
     analysis: (r.analysis as RefItem["analysis"]) ?? null,
+    market: (r.market as RefItem["market"]) ?? null,
   }));
 
   return (

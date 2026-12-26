@@ -1,5 +1,6 @@
 "use client";
 
+import { PriceCalc } from "../kuyruk/price-calc";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
@@ -19,6 +20,8 @@ export type DesignItem = {
   saved: boolean;
   /** listeleme kuyruğuna eklendiği an (yoksa null) */
   queuedAt?: string | null;
+  /** referansı Etsy linkinden (rakip fiyatı var) */
+  rakip?: boolean;
   inStudio?: boolean;
   showStudioBtn?: boolean;
   automation?: boolean;
@@ -461,6 +464,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
           {!missing.prep && !missing.mock && !missing.seo && (!seoNow?.partial || (seoNow.tags?.length ?? 0) >= 13) && d.mockups.length > 0 ? (
             <>
               <span className="rounded bg-ok-bg px-2 py-1 text-center text-[11px] font-bold text-ok">✅ Listelemeye hazır</span>
+              {d.queuedAt && d.rakip && <PriceCalc designId={d.id} />}
               {d.queuedAt && <EtsyBox d={d} onChange={() => router.refresh()} />}
               {d.queuedAt ? (
                 <div className="flex items-center gap-1">

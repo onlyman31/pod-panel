@@ -200,9 +200,37 @@ export async function chooseSection(shop: number, seo: SeoResult, concept: strin
   }
 }
 
+/** Tasarımın referansı (koyu sürüm / alt tasarım ise ana tasarımınki) */
+export async function refOf(d: { ref_id?: string | null; parent_id?: string | null; dark_of?: string | null }): Promise<string | null> {
+  if (d.ref_id) return d.ref_id;
+  const up = d.dark_of ?? d.parent_id;
+  if (!up) return null;
+  const supabase = await createClient();
+  const { data } = await supabase.from("designs").select("ref_id, parent_id, dark_of").eq("id", up).maybeSingle();
+  return data?.ref_id ? (data.ref_id as string) : data?.parent_id && data.parent_id !== up ? ((await supabase.from("designs").select("ref_id").eq("id", data.parent_id).maybeSingle()).data?.ref_id as string | null) ?? null : null;
+}
+
+/** Tasarımın referansı Etsy linkinden geldiyse rakip piyasa bilgisi */
+export async function marketFor(refId: string | null): Promise<import("@/lib/rakip-market").RakipMarket | null> {
+  if (!refId) return null;
+  const supabase = await createClient();
+  const { data } = await supabase.from("design_refs").select("market").eq("id", refId).maybeSingle();
+  return (data?.market as import("@/lib/rakip-market").RakipMarket | null) ?? null;
+}
+
+/** Kapak rakibinkiyle aynı tip + aynı renk (bu tasarımın mockupları arasında varsa) */
+function rakipCover(mocks: MockRow[], tpls: TplRow[], mk: import("@/lib/rakip-market").RakipMarket | null): string | null {
+  const c = mk?.cover;
+  if (!c?.color) return null;
+  const info = (m: MockRow) => tpls.find((t) => t.name === m.template_name);
+  const same = (m: MockRow) => (info(m)?.color ?? "").toLowerCase() === c.color!.toLowerCase();
+  const hit = mocks.find((m) => same(m) && info(m)?.kind === c.kind) ?? mocks.find(same);
+  return hit?.template_name ?? null;
+}
+
 /** Varyant/fiyat yapısını SKU ile yazar */
-export async function putInventory(lid: number, tpl: EtsyTemplate, sku: string) {
-  const inv = { ...tpl.inventory, products: tpl.inventory.products.map((p) => ({ ...p, sku })) };
+export async function putInventory(lid: number, tpl: EtsyTemplate, sku: string, base: EtsyTemplate["inventory"] = tpl.inventory) {
+  const inv = { ...base, products: base.products.map((p) => ({ ...p, sku })) };
   await etsyFetch(`/listings/${lid}/inventory`, { method: "PUT", json: inv });
 }
 
@@ -240,8 +268,9 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   const { shop_id: shop } = await etsyCreds();
   if (!shop) throw new EtsyError("Etsy mağazası bulunamadı. Ayarlar'dan yeniden bağlan.", "not_connected");
 
-  const { data: d } = await supabase.from("designs").select("id, seo, etsy, product_type, concept, video").eq("id", designId).maybeSingle();
+  const { data: d } = await supabase.from("designs").select("id, seo, etsy, product_type, concept, video, ref_id, price_mode, parent_id, dark_of").eq("id", designId).maybeSingle();
   if (!d) throw new EtsyError("Tasarım bulunamadı.", "api");
+  const mk = await marketFor(await refOf(d as { ref_id?: string | null; parent_id?: string | null; dark_of?: string | null }));
   const seo = d.seo as SeoResult | null;
   const prev = (d.etsy as EtsyState | null) ?? null;
   if (prev?.listingId) throw new EtsyError(`Bu tasarım zaten Etsy'de taslak (#${prev.listingId}).`, "api");
@@ -253,9 +282,12 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   const mocks = (mrows ?? []) as MockRow[];
   if (!mocks.length) throw new EtsyError("Mockup yok.", "api");
   const { data: trows } = await supabase.from("mockup_templates").select("name, color, kind");
-  const cover = pickCover(mocks, (trows ?? []) as TplRow[], n, prev?.cover);
+  const cover = pickCover(mocks, (trows ?? []) as TplRow[], n, prev?.cover ?? rakipCover(mocks, (trows ?? []) as TplRow[], mk));
   const ordered = cover ? [cover, ...mocks.filter((m) => m !== cover)] : mocks;
   const notes: string[] = [];
+  const { applyMarket } = await import("@/lib/rakip-market");
+  const priced = applyMarket(tpl.inventory, mk, (d.price_mode as "bizim" | "rakip" | null) ?? null);
+  if (mk) notes.push(...priced.notes);
 
   // 0) SKU + bölüm
   await setState({ step: "Bölüm seçiliyor" });
@@ -270,7 +302,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
     quantity: String(tpl.base.quantity),
     title: cleanTitle(seo.title),
     description: seo.description,
-    price: tpl.minPrice.toFixed(2),
+    price: (mk ? priced.min : tpl.minPrice).toFixed(2),
     who_made: tpl.base.who_made,
     when_made: tpl.base.when_made,
     taxonomy_id: String(tpl.base.taxonomy_id),
@@ -327,7 +359,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
 
   // 4) varyantlar + fiyatlar (aktif ilandaki yapı aynen)
   await setState({ step: "Varyant ve fiyatlar" });
-  await putInventory(lid, tpl, sku);
+  await putInventory(lid, tpl, sku, priced.inv);
 
   return { listingId: lid, notes, cover: cover?.template_name, sku, section: sec.title ?? undefined };
 }
