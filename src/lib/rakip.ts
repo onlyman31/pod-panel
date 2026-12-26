@@ -59,6 +59,11 @@ export function rakipFromCsv(text: string, shop: string): { rows: RakipRow[]; er
   return { rows };
 }
 
+/** Mağaza aktif mi: son 30 gün satışı girildiyse en az 30; girilmediyse en az bir ilanı günde 5+ görüntüleniyor olmalı.
+ *  Satışı durmuş mağaza (ör. 30 günde 0 satış) kalıba ve kelime sırasına katılmaz. */
+export const SHOP_MIN_SALES30 = 30;
+export const shopActive = (sales30: number | null, rows: Pick<RakipRow, "daily_views">[]) => (sales30 != null ? sales30 >= SHOP_MIN_SALES30 : rows.some((r) => r.daily_views >= 5));
+
 /** Kazanan ilan: satışı olan ya da günde 10+ görüntülenen */
 export const isWinner = (r: Pick<RakipRow, "est_sales" | "daily_views">) => r.est_sales >= 10 || r.daily_views >= 10;
 
@@ -104,5 +109,7 @@ export type PoolPattern = ReturnType<typeof poolPattern>;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function loadPoolPattern(supabase: any): Promise<PoolPattern> {
   const { data } = await supabase.from("rakip_listings").select("listing_id, shop, title, tags, views, favorites, est_sales, daily_views, age_days, price").or("est_sales.gte.10,daily_views.gte.10").limit(5000);
-  return poolPattern((data ?? []) as RakipRow[]);
+  const { data: passive } = await supabase.from("rakip_shops").select("shop").eq("active", false);
+  const off = new Set(((passive ?? []) as { shop: string }[]).map((x) => x.shop));
+  return poolPattern(((data ?? []) as RakipRow[]).filter((r) => !off.has(r.shop)));
 }

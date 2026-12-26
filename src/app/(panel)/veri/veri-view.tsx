@@ -378,13 +378,14 @@ function AmbigBox({ rows }: { rows: Ambig[] }) {
 }
 
 
-export type RakipShop = { shop: string; listings: number; winners: number; uploaded_at: string; pattern: { len: number; ccStart: number; ccEnd: number; ccNone: number; firstEnd: [string, number][]; words: [string, number][] } | null };
+export type RakipShop = { shop: string; listings: number; winners: number; uploaded_at: string; sales30: number | null; active: boolean; pattern: { len: number; ccStart: number; ccEnd: number; ccNone: number; firstEnd: [string, number][]; words: [string, number][] } | null };
 
 function RakipUpload() {
   const [file, setFile] = useState<File | null>(null);
   const [shop, setShop] = useState("");
+  const [sales30, setSales30] = useState("");
   const [busy, setBusy] = useState(false);
-  const [res, setRes] = useState<{ ok: boolean; error?: string; report?: { shop: string; rows: number; fresh: number; updated: number; winners: number; tags: number; blocked: number; inBank: number; already: number; queued: number } } | null>(null);
+  const [res, setRes] = useState<{ ok: boolean; error?: string; report?: { shop: string; rows: number; fresh: number; updated: number; winners: number; tags: number; blocked: number; inBank: number; already: number; queued: number; pasif?: string } } | null>(null);
   const router = useRouter();
   const pick = (f: File | null) => {
     setFile(f);
@@ -397,6 +398,7 @@ function RakipUpload() {
     const fd = new FormData();
     fd.append("file", file);
     fd.append("shop", shop);
+    fd.append("sales30", sales30);
     try {
       const r = await fetch("/api/rakip", { method: "POST", body: fd });
       setRes(await r.json());
@@ -423,6 +425,13 @@ function RakipUpload() {
           <input value={shop} onChange={(e) => setShop(e.target.value)} className="h-9 w-64 rounded-lg border border-line-strong px-3 text-sm text-ink outline-none focus:border-accent" />
         </label>
       )}
+      {file && (
+        <label className="flex flex-wrap items-center gap-2 text-[13px] font-semibold text-muted">
+          Son 30 gün satış
+          <input value={sales30} onChange={(e) => setSales30(e.target.value.replace(/\D/g, ""))} placeholder="eRank Shop Info → 30 Day Sales" className="h-9 w-56 rounded-lg border border-line-strong px-3 text-sm text-ink outline-none focus:border-accent" />
+          <span className="text-xs font-normal">30&apos;un altındaysa mağaza pasif sayılır: ilanları saklanır ama kalıba ve kelime bankasına katılmaz.</span>
+        </label>
+      )}
       <button type="button" disabled={!file || busy || !shop.trim()} onClick={send} className="h-11 cursor-pointer rounded-xl bg-accent text-sm font-semibold text-white shadow-sm hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40">
         {busy ? "⏳ Yükleniyor…" : "Yükle ve kaydet"}
       </button>
@@ -430,6 +439,7 @@ function RakipUpload() {
       {res?.ok && res.report && (
         <div className="flex flex-col gap-1 rounded-xl border border-[#bfe3cf] bg-ok-bg/60 p-4 text-[13px] text-ink">
           <div className="font-bold text-ok">✓ {res.report.shop}: {res.report.rows} ilan kaydedildi ({res.report.fresh} yeni, {res.report.updated} güncellendi)</div>
+          {res.report.pasif && <div className="rounded-lg bg-[#fff6dc] px-3 py-2 font-semibold text-[#92650a]">⚠ Pasif mağaza: {res.report.pasif}. Satmayan mağaza kalıba ve kelime bankasına katılmadı.</div>}
           <div>{res.report.winners} kazanan ilan (satışı olan ya da günde 10+ görüntülenen) · {res.report.tags} farklı etiket</div>
           <div>{res.report.queued} yeni kelime eRank doğrulama sırasına girdi · {res.report.inBank} zaten bankada · {res.report.already} zaten sırada · {res.report.blocked} marka / telif / uygunsuz diye alınmadı</div>
         </div>
@@ -449,7 +459,11 @@ function RakipShops({ shops }: { shops: RakipShop[] }) {
             <b className="text-[13.5px]">{s.shop}</b>
             <span className="text-muted">{new Date(s.uploaded_at).toLocaleDateString("tr-TR")}</span>
           </div>
-          <div className="text-muted">{s.listings} ilan · <b className="text-ink">{s.winners} kazanan</b></div>
+          <div className="text-muted">
+            {s.listings} ilan · <b className="text-ink">{s.winners} kazanan</b>
+            {s.sales30 != null && ` · son 30 gün ${s.sales30} satış`}
+            {!s.active && <span className="ml-1.5 rounded bg-[#fff6dc] px-1.5 py-0.5 text-[11px] font-bold text-[#92650a]">Pasif · kullanılmıyor</span>}
+          </div>
           {s.pattern && (
             <div className="flex flex-col gap-1 rounded-lg bg-[#f6f7f9] p-2.5 text-ink">
               <div>Başlık ort. <b>{s.pattern.len}</b> karakter · ilk parça çoğunlukla <b>&quot;… {s.pattern.firstEnd[0]?.[0]}&quot;</b> ile bitiyor</div>

@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { isWinner, rakipFromCsv } from "@/lib/rakip";
+import { isWinner, rakipFromCsv, shopActive, SHOP_MIN_SALES30 } from "@/lib/rakip";
 
 export const maxDuration = 60;
 
@@ -25,6 +25,15 @@ export async function POST(req: NextRequest) {
   for (let i = 0; i < rows.length; i += 500) {
     const { error: e } = await supabase.from("rakip_listings").upsert(rows.slice(i, i + 500).map((r) => ({ ...r, uploaded_at: new Date().toISOString() })), { onConflict: "owner_id,listing_id" });
     if (e) return NextResponse.json({ ok: false, error: `Kaydedilemedi: ${e.message}` });
+  }
+
+  const s30raw = String(form?.get("sales30") ?? "").replace(/\D/g, "");
+  const sales30 = s30raw ? Number(s30raw) : null;
+  const active = shopActive(sales30, rows);
+  await supabase.from("rakip_shops").upsert({ shop, sales30, active, uploaded_at: new Date().toISOString() }, { onConflict: "owner_id,shop" });
+  if (!active) {
+    await supabase.from("data_uploads").insert({ kind: "rakip", period: shop, summary: { okRows: rows.length, winners: 0, queued: 0, pasif: true } });
+    return NextResponse.json({ ok: true, report: { shop, rows: rows.length, fresh: rows.filter((r) => !prev.has(r.listing_id)).length, updated: rows.filter((r) => prev.has(r.listing_id)).length, winners: 0, tags: 0, blocked: 0, inBank: 0, already: 0, queued: 0, pasif: sales30 != null ? `Son 30 gün satışı ${sales30} (en az ${SHOP_MIN_SALES30} olmalı)` : "Hiçbir ilanı günde 5+ görüntülenmiyor" } });
   }
 
   // kazananların etiketleri → eRank doğrulama sırası (bankada ya da sırada olanlar tekrar eklenmez)
