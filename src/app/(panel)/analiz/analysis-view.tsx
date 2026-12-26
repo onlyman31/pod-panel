@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { unEntity, ageDays, diagnose, isDead, statusHelp, scoreListing, statusOf, swapSuggestions, tagPool, toCsv, type ListingRow, type Row, type Stat, type TagStat } from "@/lib/shop-analysis";
-import { KopruCard } from "./kopru-card";
 import { familyOf, finishSync, setBadges, syncListingsPage, syncSalesTx, type FamilyMember } from "./actions";
 import { applySwap, checkSwap, type SwapCheck } from "./swap-actions";
 
@@ -85,7 +84,7 @@ function downloadCsv(name: string, csv: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap, stats, all, statDay, carts, lastKopru, totals, soldCount, badges: badges0 = {}, sources = {}, ads = [], adKeywords = [] }: Props) {
+export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap, stats, all, statDay, carts, totals, soldCount, badges: badges0 = {}, sources = {}, ads = [], adKeywords = [] }: Props) {
   const [badges, setBdg] = useState<Record<number, string[]>>(badges0);
   const router = useRouter();
   const [tab, setTab] = useState<"ilan" | "kelime" | "reklam" | "kaynak">("ilan");
@@ -291,7 +290,6 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
         </div>
       ) : (
         <>
-          <KopruCard lastPanelRun={lastKopru} />
           <CartCard carts={carts} />
 
           {/* Sekmeler */}
@@ -551,7 +549,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
           {tab === "kaynak" && <SourcesView rows={rows} sources={sources} />}
 
           <p className="text-xs leading-relaxed text-muted">
-            Görüntülenme Etsy API&apos;sinden; ziyaret, favori, sipariş ve gelir Etsy İstatistik sayfasından (köprü, arama yapılmadan sadece okunur) gelir. Kelime havuzu şimdilik ziyaret ve favoriye göre hesaplanıyor.
+            Görüntülenme, favori, sipariş ve gelir Etsy API&apos;sinden (kesin) gelir; ziyaret, sepet ve arama terimleri Veri yükleme sayfasındaki ekran görüntülerinden gelir. Kelime havuzu şimdilik ziyaret ve favoriye göre hesaplanıyor.
           </p>
         </>
       )}

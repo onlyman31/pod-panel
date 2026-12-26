@@ -218,6 +218,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
     if (prev.length && cur.length) {
       const pm = Object.fromEntries(prev.map((x) => [x.listing_id, x]));
       snapBase = null;
+      const dunBase: Record<number, { v: number; f: number }> = {};
       let tv = 0;
       let tf = 0;
       for (const c of cur) {
@@ -225,11 +226,14 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
         if (!p) continue;
         const v = Math.max(0, c.views - p.views);
         const f = Math.max(0, c.favorites - p.favorites);
-        stats[c.listing_id] = { ...(stats[c.listing_id] ?? { visits: 0, favorites: 0, orders: 0, revenue: 0 }), visits: v, favorites: f };
+        stats[c.listing_id] = { ...(stats[c.listing_id] ?? { visits: 0, favorites: 0, orders: 0, revenue: 0 }), favorites: f };
+        dunBase[c.listing_id] = { v: c.views - v, f: c.favorites - f };
         tv += v;
         tf += f;
       }
-      if (tot) tot = { ...tot, visits: tv, favorites: tf };
+      if (tot) tot = { ...tot, favorites: tf };
+      void tv;
+      base = dunBase;
     }
   }
   if (snapBase && period !== "dun") {
@@ -240,11 +244,12 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
       if (!b0) continue;
       const v = Math.max(0, (r.views ?? 0) - b0.v);
       const f = Math.max(0, (r.favorites ?? 0) - b0.f);
-      stats[r.listing_id] = { ...(stats[r.listing_id] ?? { visits: 0, favorites: 0, orders: 0, revenue: 0 }), visits: v, favorites: f };
+      stats[r.listing_id] = { ...(stats[r.listing_id] ?? { visits: 0, favorites: 0, orders: 0, revenue: 0 }), favorites: f };
       tv += v;
       tf += f;
     }
-    if (tot) tot = { ...tot, visits: tv, favorites: tf };
+    if (tot) tot = { ...tot, favorites: tf };
+    void tv;
   }
   if (period === "tum") {
     // tüm zamanlar: Etsy'nin ilan başına toplam görüntülenme ve favori sayısı (API)
@@ -253,12 +258,14 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
     for (const r of rows) {
       const v = r.views ?? 0;
       const f = r.favorites ?? 0;
-      stats[r.listing_id] = { ...(stats[r.listing_id] ?? { visits: 0, favorites: 0, orders: 0, revenue: 0 }), visits: v, favorites: f };
-      all[r.listing_id] = { ...(all[r.listing_id] ?? { visits: 0, favorites: 0, orders: 0, revenue: 0 }), visits: v, favorites: f };
+      stats[r.listing_id] = { ...(stats[r.listing_id] ?? { visits: 0, favorites: 0, orders: 0, revenue: 0 }), favorites: f };
+      all[r.listing_id] = { ...(all[r.listing_id] ?? { visits: 0, favorites: 0, orders: 0, revenue: 0 }), favorites: f };
+      void v;
       tv += v;
       tf += f;
     }
-    if (tot) tot = { ...tot, visits: tv, favorites: tf };
+    if (tot) tot = { ...tot, favorites: tf };
+    void tv;
   }
   const { data: carts } = await pCarts;
   // Kaynak: panelden çıkan ilanlar nereden geldi (trend / referans / ürün ailesi-grup)
@@ -294,8 +301,8 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
       base={base}
       baseDay={baseDay}
       firstSnap={(firstSnap?.day as string) ?? null}
-      stats={hasStats || period === "dun" ? stats : null}
-      all={hasStats ? all : null}
+      stats={hasStats || txs.length || period === "dun" ? stats : null}
+      all={hasStats || txs.length ? all : null}
       statDay={statDay}
       carts={(carts ?? []) as { period: string; carts: number; listings: number; revenue: number }[]}
       lastKopru={(lastRun?.created_at as string) ?? null}
