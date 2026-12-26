@@ -161,11 +161,13 @@ export async function POST(req: NextRequest) {
         if (had && !again) return NextResponse.json({ ok: false, error: `${yday} günü zaten yüklenmiş. Düzeltmek için "Bu günü yeniden yükle" kutusunu işaretleyip tekrar gönder. Hiçbir şey kaydedilmedi.` });
       }
       // KONTROL 3: ilan toplamları ile özet tutarlı mı
-      if (totals?.visits != null) {
+      // sadece özet atıldıysa (ilan tablosu yok) bu bir eksik değil: özet kaydedilir, uyarı verilmez
+      if (totals?.visits != null && rows.length === 0) report.warnings.push("✓ Mağaza özeti kaydedildi. İlan başına ziyaret de görmek istersen aynı sayfadaki ilan tablosunun sayfalarını da yapıştır.");
+      if (totals?.visits != null && rows.length > 0) {
         const sv = rows.reduce((s, r) => s + r.visits, 0);
         if (sv < totals.visits * 0.9) report.warnings.push(`İlanların ziyaret toplamı (${sv}) özetteki ziyaretten (${totals.visits}) az: listenin bir sayfası eksik olabilir, sıfıra kadar olan sayfaların hepsini yapıştır.`);
       }
-      if (totals?.orders != null) {
+      if (totals?.orders != null && rows.length > 0) {
         const so = rows.reduce((s, r) => s + r.orders, 0);
         if (so > totals.orders * 2 + 2) report.warnings.push(`İlanlardaki sipariş toplamı (${so}) özetteki siparişten (${totals.orders}) çok fazla; dönem seçimini kontrol et.`);
       }
@@ -314,7 +316,7 @@ export async function POST(req: NextRequest) {
       if (out.length) await supabase.from("search_terms").insert(out);
       report.okRows = out.length;
     }
-    await supabase.from("data_uploads").insert({ kind, period: range, summary: { okRows: report.okRows, unsure: report.unsure.length, unmatched: report.unmatched.length, images: files.length } });
+    await supabase.from("data_uploads").insert({ kind, period: range, summary: { okRows: report.okRows, ozet: !!(report as { totals?: unknown }).totals, unsure: report.unsure.length, unmatched: report.unmatched.length, images: files.length } });
     return NextResponse.json({ ok: true, report });
   } catch (e) {
     return NextResponse.json({ ok: false, error: e instanceof Error ? e.message : "Okunamadı, tekrar dene." });

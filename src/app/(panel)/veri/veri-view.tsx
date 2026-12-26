@@ -7,7 +7,7 @@ import { KINDS, type VeriKind } from "./kinds";
 import { enableReminders, markDone, setAdListing } from "./actions";
 
 type Report = { okRows: number; dup?: number; ambiguous?: string[]; unsure: string[]; unmatched: string[]; warnings: string[]; period: string; day?: string | null; totals?: { visits: number | null; orders: number | null; revenue: number | null; favorites: number | null; carts: number | null } | null };
-type Upload = { kind: string; period: string; summary: { okRows?: number; unsure?: number; unmatched?: number; images?: number }; created_at: string };
+type Upload = { kind: string; period: string; summary: { okRows?: number; ozet?: boolean; unsure?: number; unmatched?: number; images?: number }; created_at: string };
 
 const RANGES: Record<VeriKind, { id: string; label: string }[]> = {
   istatistik: [
@@ -181,7 +181,7 @@ export function VeriView({ kind, uploads, days, done, ambig = [] }: { kind: Veri
           {res && !res.ok && <div className="rounded-xl bg-warn-bg px-4 py-3 text-sm font-semibold text-warn">{res.error}</div>}
           {res?.ok && res.report && (
             <div className="flex flex-col gap-2 rounded-xl border border-[#bfe3cf] bg-ok-bg/60 p-4 text-[13px]">
-              <div className="font-bold text-ok">✓ {res.report.okRows} satır kaydedildi{res.report.dup ? ` (${res.report.dup} tekrar eden satır bir kez sayıldı)` : ""} {res.report.period ? `· Etsy'de görünen dönem: ${res.report.period}` : ""}{res.report.day ? ` · gün: ${trDay(res.report.day)}` : ""}</div>
+              <div className="font-bold text-ok">✓ {res.report.okRows === 0 && res.report.totals ? "Mağaza özeti kaydedildi" : `${res.report.okRows} ilan satırı kaydedildi${res.report.totals ? " + mağaza özeti" : ""}`}{res.report.dup ? ` (${res.report.dup} tekrar eden satır bir kez sayıldı)` : ""} {res.report.period ? `· Etsy'de görünen dönem: ${res.report.period}` : ""}{res.report.day ? ` · gün: ${trDay(res.report.day)}` : ""}</div>
               {res.report.totals && (
                 <div className="text-ink">
                   Özet: {res.report.totals.visits ?? "—"} ziyaret · {res.report.totals.orders ?? "—"} sipariş · ${res.report.totals.revenue ?? "—"} gelir · {res.report.totals.favorites ?? "—"} favori · {res.report.totals.carts ?? "—"} sepet
@@ -250,7 +250,7 @@ export function VeriView({ kind, uploads, days, done, ambig = [] }: { kind: Veri
             {uploads.map((u) => (
               <div key={u.created_at} className="flex justify-between gap-2 border-b border-line py-1.5 text-[12.5px] last:border-0">
                 <span>
-                  {KINDS.find((x) => x.id === u.kind)?.emoji} {KINDS.find((x) => x.id === u.kind)?.label ?? u.kind} · {u.summary.okRows ?? 0} satır
+                  {KINDS.find((x) => x.id === u.kind)?.emoji} {KINDS.find((x) => x.id === u.kind)?.label ?? u.kind} · {!u.summary.okRows && u.summary.ozet ? "mağaza özeti" : `${u.summary.okRows ?? 0} satır`}
                 </span>
                 <span className="text-muted">{new Date(u.created_at).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" })}</span>
               </div>
