@@ -24,14 +24,34 @@ export function SeoButton({ designId, initial, images = 0 }: { designId: string;
     try {
       const r = await fetch("/api/designs/seo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ designId, fresh, ...(personal ? { personal } : {}) }) });
       let j = (await r.json()) as { ok: boolean; seo?: SeoResult; error?: string };
-      // eRank verisi yoksa: köprü eRank'te şimdi arasın, gelince SEO kendiliğinden yeniden yazılsın (en fazla 2 tur)
+      // eRank verisi yoksa: eRank Köprüsü eklentisi (arka plan sekmesi) şimdi arasın; gelince SEO kendiliğinden yeniden yazılır
+      if (j.ok && j.seo?.status === "waiting" && document.documentElement.dataset.erankBridge) {
+        setSeo(j.seo);
+        setErank("eRank'te aranıyor… (arka planda, birkaç dakika sürebilir)");
+        const onMsg = (e: MessageEvent) => {
+          if (e.data?.source === "erank-bridge" && typeof e.data.text === "string") setErank(e.data.text);
+        };
+        window.addEventListener("message", onMsg);
+        window.postMessage({ source: "pod-panel", type: "erank-now" }, "*");
+        // her 15 sn kontrol; en fazla ~8 dk. Eklenti bir turda 10 kelime arar, kalan varsa yeni tur istenir
+        for (let i = 0; i < 32 && j.ok && j.seo?.status === "waiting"; i++) {
+          await new Promise((ok) => setTimeout(ok, 15000));
+          if (i % 6 === 5) window.postMessage({ source: "pod-panel", type: "erank-now" }, "*");
+          const r2 = await fetch("/api/designs/seo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ designId, ...(personal ? { personal } : {}) }) });
+          j = (await r2.json()) as { ok: boolean; seo?: SeoResult; error?: string };
+          if (j.ok && j.seo) setSeo(j.seo);
+        }
+        window.removeEventListener("message", onMsg);
+        setErank(null);
+        if (j.ok && j.seo?.status === "waiting") setErr("eRank araması henüz bitmedi; birkaç dakika sonra tekrar bas (eklenti arka planda devam ediyor).");
+      } else
       for (let round = 0; round < 2 && j.ok && j.seo?.status === "waiting"; round++) {
         setSeo(j.seo);
         setErank("eRank'te şimdi aranıyor…");
         const res = await runErankNow((st) => setErank(st.running ? `${st.msg} (${st.done}/${st.total})` : st.msg));
         setErank(null);
         if (!res.ok) {
-          setErr(`${res.reason ?? "eRank'e ulaşılamadı."} Aramalar kuyrukta; gece görevi arayınca tekrar bas.`);
+          setErr(`${res.reason ?? "eRank'e ulaşılamadı."} Aramalar kuyrukta; eRank Köprüsü eklentisi kurulu Chrome'da tekrar bas.`);
           break;
         }
         const r2 = await fetch("/api/designs/seo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ designId, ...(personal ? { personal } : {}) }) });

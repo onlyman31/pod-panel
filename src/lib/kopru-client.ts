@@ -25,7 +25,33 @@ export type ErankState = { running: boolean; done: number; total: number; msg: s
 
 /** eRank kuyruğundaki bekleyen aramaları köprüye ŞİMDİ yaptırır; bitene kadar bekler (en fazla ~4 dk).
  *  onProgress ile durum bildirir. Köprü yoksa false döner (kuyruk gece görevine kalır). */
+/** eRank Köprüsü (erank-bridge 1.2) eklentisi: arka plan sekmesinde arar; bitince "… arama tamamlandı" der */
+async function runBridgeNow(onProgress?: (s: ErankState) => void): Promise<{ ok: boolean; reason?: string }> {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (r: { ok: boolean; reason?: string }) => {
+      if (done) return;
+      done = true;
+      window.removeEventListener("message", onMsg);
+      clearTimeout(timer);
+      resolve(r);
+    };
+    const onMsg = (e: MessageEvent) => {
+      if (e.data?.source !== "erank-bridge" || typeof e.data.text !== "string") return;
+      const t = e.data.text as string;
+      onProgress?.({ running: !/tamamlandı|hak|giriş|Hata/i.test(t), msg: t, done: 0, total: 0 });
+      if (/tamamlandı/i.test(t)) finish({ ok: true });
+      else if (/giriş|hak|Hata/i.test(t)) finish({ ok: false, reason: t });
+    };
+    window.addEventListener("message", onMsg);
+    const timer = setTimeout(() => finish({ ok: true }), 300_000);
+    window.postMessage({ source: "pod-panel", type: "erank-now" }, "*");
+  });
+}
+
 export async function runErankNow(onProgress?: (s: ErankState) => void): Promise<{ ok: boolean; reason?: string }> {
+  // yeni eRank Köprüsü kuruluysa onu kullan (eski "POD Panel Köprü" eklentisi kaldırıldı)
+  if (typeof document !== "undefined" && document.documentElement.dataset.erankBridge) return runBridgeNow(onProgress);
   let start = await kopruSend<{ ok: boolean; error?: string }>({ type: "erank" });
   if (start && !start.ok) {
     // köprü eRank anahtarını almamış olabilir: eşle ve tekrar dene
@@ -36,7 +62,7 @@ export async function runErankNow(onProgress?: (s: ErankState) => void): Promise
       start = await kopruSend<{ ok: boolean; error?: string }>({ type: "erank" });
     }
   }
-  if (!start) return { ok: false, reason: "Köprü eklentisi bu tarayıcıda yok." };
+  if (!start) return { ok: false, reason: "eRank Köprüsü eklentisi bu tarayıcıda yok." };
   if (!start.ok) return { ok: false, reason: start.error ?? "Köprü eRank'i başlatamadı." };
   const t0 = Date.now();
   while (Date.now() - t0 < 240_000) {
