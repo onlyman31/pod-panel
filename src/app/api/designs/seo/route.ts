@@ -25,6 +25,8 @@ export async function POST(req: NextRequest) {
   let refTitle = "";
   let winnerTags: string[] = [];
   let refTags: string[] = [];
+  let audExact: string[] = [];
+  let audBlock: (t: string) => boolean = () => false;
   let refTitleWords: string[] = [];
   if (d.ref_id) {
     const { data: rf } = await supabase.from("design_refs").select("title, analysis, source_url, market").eq("id", d.ref_id).maybeSingle();
@@ -38,7 +40,11 @@ export async function POST(req: NextRequest) {
       const AUD = /\b(teachers?|nurses?|moms?|mama|mommy|mother|dads?|daddy|father|grandma|nana|grandpa|wife|husband|girlfriend|boyfriend|kids?|toddler|student|school|class|classroom|coworker|boss|bride|groom|bridesmaid|nicu|doctor|vet)\b/;
       const brief = normKw(String(d.concept ?? ""));
       const audOk = (t: string) => !AUD.test(t) || (t.match(AUD) ?? []).every((w) => brief.includes(w.replace(/s$/, "")));
-      refTags = [...new Set(ref.tags.map((t) => toShirt(normKw(t))).filter((t) => t.split(" ").length >= 2 && t.length <= 20 && !GENDER.test(t) && !isBlocked(t, custom) && audOk(t)))];
+      // rakibin etiketleri (hedef kitleli olanlar dahil, ör. "teacher valentine") aynen etiket olabilir;
+      // ama hedef kitle kelimesi tasarıma genellenmez: "teacher gift", "teacher shirt" gibi geniş aramalar girmez
+      refTags = [...new Set(ref.tags.map((t) => toShirt(normKw(t))).filter((t) => t.split(" ").length >= 2 && t.length <= 20 && !GENDER.test(t) && !isBlocked(t, custom)))];
+      audExact = refTags.filter((t) => !audOk(t));
+      audBlock = (t: string) => !audOk(t);
       refTitleWords = [...new Set(normKw(ref.title || refTitle).split(/[^a-z0-9]+/))].filter((w) => w.length >= 4 && !GENDER.test(w) && audOk(w) && !/^(shirt|shirts|tee|tees|tshirt|sweatshirt|sweater|hoodie|gift|gifts|comfort|colors|unisex|oversized|graphic)$/.test(w));
       if (ref.fetched) await supabase.from("design_refs").update({ market: { ...((rf?.market as object | null) ?? {}), tags: ref.tags, title: ref.title } }).eq("id", d.ref_id);
     }
@@ -167,7 +173,7 @@ export async function POST(req: NextRequest) {
       const { loadPoolPattern } = await import("@/lib/rakip");
       return (await loadPoolPattern(supabase)).ccEnd;
     })();
-    const w = await writeSeo({ concept: d.concept as string, productLabel: product, pool, lowPool, words, seeds, usedLeads, custom, personal, ccEnd });
+    const w = await writeSeo({ concept: d.concept as string, productLabel: product, pool, lowPool, words, seeds: seeds.filter((x) => !audBlock(x)), exact: audExact, usedLeads, custom, personal, ccEnd });
     const { data: set } = await supabase.from("seo_settings").select("description_template").maybeSingle();
     const tpl = (set?.description_template as string | undefined)?.trim() || DEFAULT_TEMPLATE;
     let description = tpl.includes("{INTRO}") ? tpl.replace("{INTRO}", w.intro) : `${w.intro}\n\n${tpl}`;

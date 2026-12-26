@@ -201,6 +201,8 @@ export async function writeSeo(opts: {
   personal?: "none" | "photo" | "text";
   /** Ayarlar → Başlık kalıbı "rakiplerden öğrenilen" ve rakiplerde güçlüyse: Comfort Colors sona */
   ccEnd?: boolean;
+  /** rakip ilanda aynen geçen etiketler (ör. "teacher valentine"): tasarıma özel kelime kontrolünden muaf, aynen kullanılabilir */
+  exact?: string[];
 }): Promise<{ title: string; tags: SeoTag[]; intro: string; print: string; notes: string[] }> {
   const personal = opts.personal ?? "none";
   const notes: string[] = [];
@@ -284,7 +286,9 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
       .map((w) => w.replace(/s$/, ""))
       .filter((w) => w.length >= 3 && !GENERIC.has(w) && !LOOSE.has(w)),
   );
+  const exactSet = new Set((opts.exact ?? []).map((x) => normKw(x)));
   const trueForDesign = (k: string) => {
+    if (exactSet.has(normKw(k))) return true;
     const ws = k.split(" ").filter((w) => !GENERIC.has(w) && !LOOSE.has(w));
     if (!ws.length) return PRODUCT_TAG.test(k) && !/\b(mom|moms|dad|dads|men|mens|women|womens|him|her|kids|boy|girl|grandma|grandpa)\b/.test(k);
     return ws.every((w) => subject.has(w.replace(/s$/, "")));
