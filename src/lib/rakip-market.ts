@@ -20,6 +20,9 @@ export type RakipMarket = {
   bySize: Record<string, number>;
   cover?: { kind: "katli" | "model" | "duz" | "diger"; color: string | null; worst: string | null };
   match?: { where: "liste" | "kutuphane" | "yok"; template: string | null; color: string | null };
+  /** rakip ilanın etiketleri ve başlığı (SEO bunlara benzer yazılır) */
+  tags?: string[];
+  title?: string;
   /** rakibin indirim oranı (%), Ercan referans kartına yazar; Etsy bu oranı vermez */
   discount?: number | null;
   note?: string;

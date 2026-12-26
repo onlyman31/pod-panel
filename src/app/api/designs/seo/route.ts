@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { loadIpTerms } from "@/lib/trend-data";
+import { refListing, toShirt } from "@/lib/ref-tags";
 import { PRODUCTS, type ProductType } from "@/lib/products";
 import { AiError } from "@/lib/openai";
 import { DEFAULT_TEMPLATE, MATERIALS, isBlocked, moreSeeds, normKw, seedKeywords, tagEligible, writeSeo, type BankRow, type SeoResult } from "@/lib/seo";
@@ -23,9 +24,20 @@ export async function POST(req: NextRequest) {
   // Kişiye özel mi? (alıcının fotoğrafı / ismi basılan ilan) — seçim > önceki seçim > açıklamadan tahmin
   let refTitle = "";
   let winnerTags: string[] = [];
+  let refTags: string[] = [];
+  let refTitleWords: string[] = [];
   if (d.ref_id) {
-    const { data: rf } = await supabase.from("design_refs").select("title, analysis").eq("id", d.ref_id).maybeSingle();
+    const { data: rf } = await supabase.from("design_refs").select("title, analysis, source_url, market").eq("id", d.ref_id).maybeSingle();
     refTitle = (rf?.title as string) ?? "";
+    // Etsy linkiyle eklenen referans: rakip ilanın etiketleri SEO'nun ana tohumları, başlığındaki konu kelimeleri tasarım kelimesi sayılır
+    // (Ercan: başlık ve etiketler referans ilana benzemeli). Sweatshirt → shirt, cinsiyet ve marka/telif kelimeleri atılır.
+    const ref = await refListing(rf?.source_url as string | null, rf?.market as { tags?: string[]; title?: string } | null);
+    if (ref?.tags.length) {
+      const { GENDER } = await import("@/lib/seo");
+      refTags = [...new Set(ref.tags.map((t) => toShirt(normKw(t))).filter((t) => t.split(" ").length >= 2 && t.length <= 20 && !GENDER.test(t) && !isBlocked(t, custom)))];
+      refTitleWords = [...new Set(normKw(ref.title || refTitle).split(/[^a-z0-9]+/))].filter((w) => w.length >= 4 && !GENDER.test(w) && !/^(shirt|shirts|tee|tees|tshirt|sweatshirt|sweater|hoodie|gift|gifts|comfort|colors|unisex|oversized|graphic)$/.test(w));
+      if (ref.fetched) await supabase.from("design_refs").update({ market: { ...((rf?.market as object | null) ?? {}), tags: ref.tags, title: ref.title } }).eq("id", d.ref_id);
+    }
     // Mağaza analizinden "aile / grup türet": kazanan ilanın etiketleri SEO'nun başlangıcı (eRank'te en çok arananlar)
     const wt = ((rf?.analysis as { winner?: { tags?: string[] } } | null)?.winner?.tags ?? []).map(normKw).filter((x) => x.split(" ").length >= 2);
     if (wt.length) {
@@ -65,7 +77,8 @@ export async function POST(req: NextRequest) {
       seeds = s.seeds;
       words = s.words;
     }
-    seeds = [...new Set([...seeds, ...PERSONAL_SEEDS[personal], ...winnerTags].map(normKw).filter(Boolean))];
+    seeds = [...new Set([...refTags, ...seeds, ...PERSONAL_SEEDS[personal], ...winnerTags].map(normKw).filter(Boolean))];
+    if (refTitleWords.length) words = [...new Set([...refTitleWords, ...words])];
     if (!seeds.length) return save({ status: "error", seeds: [], words, error: "Arama kelimesi çıkarılamadı, tekrar dene." });
 
     // Daha önce 13'e tamamlamak için eklenen ek aramalar da havuza girer

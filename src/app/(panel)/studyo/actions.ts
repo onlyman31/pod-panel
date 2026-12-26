@@ -64,7 +64,7 @@ export async function addRefFromUrl(input: { url: string; product: string; shopI
       // rakip kuralları: kapak tipi + renk, bizim kütüphanede o renk var mı (fiyat kuralı kaldırıldı, Ercan 26 Ara 2026)
       try {
         const rm = await import("@/lib/rakip-market");
-        market = { listing_id: Number(lid), at: new Date().toISOString(), price: null, variants: [], hook: null, bySize: {} };
+        market = { listing_id: Number(lid), at: new Date().toISOString(), price: null, variants: [], hook: null, bySize: {}, tags: l.tags ?? [], title: l.title ?? "" };
         const small = l.images?.[0]?.url_570xN ?? img;
         market.cover = await rm.readCover(small).catch(() => undefined);
         if (market.cover) {
