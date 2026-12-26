@@ -124,10 +124,23 @@ export function TextDesigner({ shops, colors }: { shops: { id: string; name: str
         ctx.drawImage(im, 0, 0, c.width, c.height);
         const k = c.width / (fold.size?.[0] ?? im.naturalWidth);
         const [tl, tr, , bl] = fold.corners.map(([x, y]) => [x * k, y * k]);
-        // üç köşeden afin yerleşim (önizleme için yeterli; asıl mockup sunucuda perspektifle basılır)
-        ctx.setTransform((tr[0] - tl[0]) / d.width, (tr[1] - tl[1]) / d.width, (bl[0] - tl[0]) / d.height, (bl[1] - tl[1]) / d.height, tl[0], tl[1]);
-        ctx.globalAlpha = 0.95;
-        ctx.drawImage(d, 0, 0);
+        // baskı hazırlığındaki gibi: tasarımın boş kenarları kırpılır, alana genişliğine sığdırılıp ÜSTE hizalanır
+        const px = d.getContext("2d")!.getImageData(0, 0, d.width, d.height).data;
+        let x0 = d.width, y0 = d.height, x1 = -1, y1 = -1;
+        for (let yy = 0; yy < d.height; yy += 2) for (let xx = 0; xx < d.width; xx += 2) if (px[(yy * d.width + xx) * 4 + 3] > 8) { if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (yy < y0) y0 = yy; if (yy > y1) y1 = yy; }
+        if (x1 > x0 && y1 > y0) {
+          const cw = x1 - x0 + 2, chh = y1 - y0 + 2;
+          const aw = Math.hypot(tr[0] - tl[0], tr[1] - tl[1]);
+          const ah = Math.hypot(bl[0] - tl[0], bl[1] - tl[1]);
+          const sc = Math.min(aw / cw, ah / chh);
+          const ux = [(tr[0] - tl[0]) / aw, (tr[1] - tl[1]) / aw];
+          const uy = [(bl[0] - tl[0]) / ah, (bl[1] - tl[1]) / ah];
+          const off = (aw - cw * sc) / 2; // yatayda ortala, dikeyde üste
+          // üç köşeden afin yerleşim (önizleme için yeterli; asıl mockup sunucuda perspektifle basılır)
+          ctx.setTransform(ux[0] * sc, ux[1] * sc, uy[0] * sc, uy[1] * sc, tl[0] + ux[0] * off, tl[1] + ux[1] * off);
+          ctx.globalAlpha = 0.95;
+          ctx.drawImage(d, x0, y0, cw, chh, 0, 0, cw, chh);
+        }
         ctx.globalAlpha = 1;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
       } else {
