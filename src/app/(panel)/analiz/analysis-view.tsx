@@ -132,6 +132,8 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
   const sumViews = active.reduce((s, r) => s + (r.pViews ?? r.views), 0);
   // Üst kartlar: Etsy İstatistik sayfasının kendi toplamı varsa birebir o (Etsy'deki rakam), yoksa ilanların toplamı
   const sumFavs = totals?.favorites ?? active.reduce((s, r) => s + (r.st ? r.st.favorites : (r.pFavs ?? r.favorites)), 0);
+  // ilan başı ziyaret yalnız ekran görüntüsünden gelir; o dönem için yüklenmemişse 0 değil "bilinmiyor" gösterilir
+  const hasVisits = rows.some((r) => (r.st?.visits ?? 0) > 0);
   const sumVisits = totals ? totals.visits : stats ? rows.reduce((s, r) => s + (r.st?.visits ?? 0), 0) : null;
   const sumOrders = totals ? totals.orders : stats ? rows.reduce((s, r) => s + (r.st?.orders ?? 0), 0) : null;
   const sumRevenue = totals ? totals.revenue : stats ? rows.reduce((s, r) => s + (r.st?.revenue ?? 0), 0) : null;
@@ -455,7 +457,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                               <td className="border-b border-line px-3 text-right tabular-nums"><Num n={f} /></td>
                               {r.st ? (
                                 <>
-                                  <td className="border-b border-line px-3 text-right tabular-nums"><Num n={r.st.visits} /></td>
+                                  <td className="border-b border-line px-3 text-right tabular-nums" title={hasVisits ? undefined : "İlan başı ziyaret için bu döneme ait İstatistik ekran görüntüsü yüklenmemiş"}>{hasVisits ? <Num n={r.st.visits} /> : <span className="text-muted">—</span>}</td>
                                   <td className="border-b border-line px-3 text-right tabular-nums">{r.st.orders ? <span className="inline-flex h-6 min-w-7 items-center justify-center rounded-md bg-ok-bg px-1.5 text-xs font-bold text-ok">{r.st.orders}</span> : <span className="text-muted">0</span>}</td>
                                   <td className="border-b border-line px-3 text-right tabular-nums font-semibold">{r.st.revenue ? usd.format(r.st.revenue) : <span className="font-normal text-muted">—</span>}</td>
                                   <td className="border-b border-line px-3 text-right tabular-nums" title={r.st.visits < 20 ? "20 ziyaretten az: henüz karar vermek için erken" : `${r.st.visits} ziyaretten ${r.st.orders} sipariş`}>
