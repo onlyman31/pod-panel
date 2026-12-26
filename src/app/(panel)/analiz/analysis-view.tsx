@@ -31,7 +31,7 @@ type Props = {
 const QUICK: { id: string; emoji: string; label: string; test: (r: Row) => boolean; soon?: boolean }[] = [
   { id: "tum", emoji: "📋", label: "Tüm ilanlar", test: () => true },
   { id: "satis", emoji: "💰", label: "Satış alanlar", test: (r: Row) => (r.all?.orders ?? 0) > 0 },
-  { id: "olu", emoji: "😴", label: "30+ gün, hiç ziyaret ve favori yok", test: (r: Row) => r.state === "active" && r.age >= 30 && isDead(r) },
+  { id: "olu", emoji: "😴", label: "30+ gün, hiç görüntülenme ve favori yok", test: (r: Row) => r.state === "active" && r.age >= 30 && isDead(r) },
   { id: "fav", emoji: "💔", label: "30+ gün, hiç favori yok", test: (r: Row) => r.state === "active" && r.age >= 30 && r.favorites === 0 },
   { id: "ilgi", emoji: "🛒", label: "İlgi var, satış yok / dönüşüm düşük", test: (r: Row) => interestAlert(r) !== null },
   { id: "seo", emoji: "📝", label: "Zayıf başlık / etiket", test: (r: Row) => r.state === "active" && r.score < 50 },

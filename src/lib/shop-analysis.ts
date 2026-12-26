@@ -75,9 +75,10 @@ export function scoreListing(l: Pick<ListingRow, "title" | "tags">): { score: nu
   return { score, checks };
 }
 
-/** Ölü ilan: köprü verisi varsa tüm zamanlarda hiç ziyaret ve favori yok; yoksa API'ye göre */
+/** Ölü ilan: hiç satışı yok ve Etsy API'ye göre hiç görüntülenme ve favori almamış */
 export function isDead(r: Row) {
-  if (r.all) return r.all.visits === 0 && r.all.favorites === 0 && r.favorites === 0;
+  // satış almış ilan asla ölü değildir; ilan başı ziyaret artık yok, Etsy API'nin görüntülenme + favorisine bakılır
+  if ((r.all?.orders ?? 0) > 0) return false;
   return r.views === 0 && r.favorites === 0;
 }
 
@@ -102,7 +103,7 @@ export function statusHelp(r: Row): { title: string; meaning: string; advice: st
   const v = r.all ? `${r.all.visits} ziyaret, ${r.all.favorites} favori, ${r.all.orders} sipariş (tüm zamanlar)` : `${r.views} görüntülenme, ${r.favorites} favori`;
   switch (st.label) {
     case "Ölü ilan":
-      return { title: st.label, meaning: `${r.age} gündür yayında ama hiç ziyaret ve favori almamış. Etsy bu ilanı aramalarda neredeyse hiç göstermiyor.`, advice: "Başlık ve etiketleri eRank'te aranan kelimelerle yenile; kelime havuzundaki çalışan etiketleri ekle. Düzelmezse ilanı yenile ya da kaldır." };
+      return { title: st.label, meaning: `${r.age} gündür yayında ama hiç satış, görüntülenme ve favori almamış. Etsy bu ilanı aramalarda neredeyse hiç göstermiyor.`, advice: "Başlık ve etiketleri eRank'te aranan kelimelerle yenile; kelime havuzundaki çalışan etiketleri ekle. Düzelmezse ilanı yenile ya da kaldır." };
     case "Görünüyor, ilgi yok":
       return { title: st.label, meaning: `Aramalarda görünüyor ama kimse favoriye eklememiş (${v}). Müşteri görüyor, tıklamıyor ya da beğenmiyor.`, advice: "Büyük ihtimalle kapak mockup'ı: katlı Ivory ya da manken mockup'ı dene, tasarım küçük görsellerde okunuyor mu bak. Fiyatı benzerleriyle karşılaştır." };
     case "Zayıf SEO":
@@ -125,7 +126,7 @@ export function diagnose(r: Row, swaps: SwapForListing[]): { why: string[]; fix:
   const why: string[] = [];
   const fix: string[] = [];
   if (r.state === "active" && r.age >= 30 && isDead(r)) {
-    why.push(r.all ? `${r.age} gündür yayında ama Etsy İstatistik'e göre hiç ziyaret ve favori almamış.` : `${r.age} gündür yayında ama aramada hiç görüntülenmemiş → Etsy bu ilanı hiçbir aramada göstermiyor.`);
+    why.push(`${r.age} gündür yayında ama aramada hiç görüntülenmemiş → Etsy bu ilanı hiçbir aramada göstermiyor.`);
     fix.push("Başlığı ve etiketleri gerçekten aranan kelimelerle yenile (eRank ile doğrulanarak).");
   } else if (r.views > 0 && r.favorites === 0 && r.age >= 30) {
     why.push(`${r.views} kez görüntülenmiş ama hiç favori almamış → görünüyor, ilgi çekmiyor.`);
