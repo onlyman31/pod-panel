@@ -34,8 +34,12 @@ export async function POST(req: NextRequest) {
     const ref = await refListing(rf?.source_url as string | null, rf?.market as { tags?: string[]; title?: string } | null);
     if (ref?.tags.length) {
       const { GENDER } = await import("@/lib/seo");
-      refTags = [...new Set(ref.tags.map((t) => toShirt(normKw(t))).filter((t) => t.split(" ").length >= 2 && t.length <= 20 && !GENDER.test(t) && !isBlocked(t, custom)))];
-      refTitleWords = [...new Set(normKw(ref.title || refTitle).split(/[^a-z0-9]+/))].filter((w) => w.length >= 4 && !GENDER.test(w) && !/^(shirt|shirts|tee|tees|tshirt|sweatshirt|sweater|hoodie|gift|gifts|comfort|colors|unisex|oversized|graphic)$/.test(w));
+      // rakibin hedef kitlesi (teacher, nurse, mom…) bizim tasarımda yoksa alınmaz: kalp tasarımı "teacher gift" olarak satılmaz
+      const AUD = /\b(teachers?|nurses?|moms?|mama|mommy|mother|dads?|daddy|father|grandma|nana|grandpa|wife|husband|girlfriend|boyfriend|kids?|toddler|student|school|class|classroom|coworker|boss|bride|groom|bridesmaid|nicu|doctor|vet)\b/;
+      const brief = normKw(String(d.concept ?? ""));
+      const audOk = (t: string) => !AUD.test(t) || (t.match(AUD) ?? []).every((w) => brief.includes(w.replace(/s$/, "")));
+      refTags = [...new Set(ref.tags.map((t) => toShirt(normKw(t))).filter((t) => t.split(" ").length >= 2 && t.length <= 20 && !GENDER.test(t) && !isBlocked(t, custom) && audOk(t)))];
+      refTitleWords = [...new Set(normKw(ref.title || refTitle).split(/[^a-z0-9]+/))].filter((w) => w.length >= 4 && !GENDER.test(w) && audOk(w) && !/^(shirt|shirts|tee|tees|tshirt|sweatshirt|sweater|hoodie|gift|gifts|comfort|colors|unisex|oversized|graphic)$/.test(w));
       if (ref.fetched) await supabase.from("design_refs").update({ market: { ...((rf?.market as object | null) ?? {}), tags: ref.tags, title: ref.title } }).eq("id", d.ref_id);
     }
     // Mağaza analizinden "aile / grup türet": kazanan ilanın etiketleri SEO'nun başlangıcı (eRank'te en çok arananlar)
