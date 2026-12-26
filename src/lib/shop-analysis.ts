@@ -187,7 +187,12 @@ export function tagPool(rows: Row[]): Map<string, TagStat> {
 /** Çalışan kelime, ilanı anlatıyor (anahtar kelimeleri başlıkta/etiketlerde geçiyor) ama ilanda yok →
  *  ilandaki en zayıf (çalışmayan) etiketin yerine öner */
 export function swapSuggestions(rows: Row[], pool: Map<string, TagStat>, maxStrong = 300): { byListing: Map<number, SwapForListing[]>; groups: SwapGroup[] } {
-  const strong = [...pool.values()].filter((t) => t.kind === "good" && keyWords(t.tag).length > 0).sort((a, b) => b.avgViews - a.avgViews).slice(0, maxStrong);
+  // hız: güçlü etiketlerin kelimeleri bir kez hesaplanır (2.000+ ilan × 300 etiket döngüsünde tekrar bölünmesin)
+  const strong = [...pool.values()]
+    .filter((t) => t.kind === "good" && keyWords(t.tag).length > 0)
+    .sort((a, b) => b.avgViews - a.avgViews)
+    .slice(0, maxStrong)
+    .map((t) => ({ tag: t.tag, kw: keyWords(t.tag), padded: " " + t.tag + " " }));
   const byListing = new Map<number, SwapForListing[]>();
   const groups = new Map<string, SwapGroup>();
   for (const r of rows) {
@@ -205,11 +210,9 @@ export function swapSuggestions(rows: Row[], pool: Map<string, TagStat>, maxStro
       const topic = keyWords(wk);
       for (const s of strong) {
         if (mine.has(s.tag) || used.has(s.tag)) continue;
-        const kw = keyWords(s.tag);
         // tam kelime eşleşmesi ("cow" kelimesi "coworker" içinde sayılmaz); çoğul eki serbest
-        if (!kw.every((w) => has(text, w))) continue;
-        const st = " " + s.tag + " ";
-        if (!topic.every((w) => has(st, w))) continue;
+        if (!topic.every((w) => has(s.padded, w))) continue;
+        if (!s.kw.every((w) => has(text, w))) continue;
         used.add(s.tag);
         picks.push({ weak: wk, strong: s.tag });
         break;

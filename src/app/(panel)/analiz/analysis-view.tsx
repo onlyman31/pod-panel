@@ -240,7 +240,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
       `magaza-analizi-${new Date().toISOString().slice(0, 10)}.csv`,
       toCsv(
         ["Listing ID", "Durum", "Başlık", "SKU", "Yaş (gün)", "Görüntülenme (API)", "Favori (API)", `Ziyaret (${periodLabel})`, `Favori (${periodLabel})`, `Sipariş (${periodLabel})`, `Gelir $ (${periodLabel})`, "Sipariş (tüm zamanlar)", "SEO puanı", "Etiket sayısı", "Etiketler", "Link"],
-        filtered.map((r) => [r.listing_id, statusOf(r).label, r.title, r.sku, r.age, r.views, r.favorites, r.st?.visits ?? null, r.st?.favorites ?? null, r.st?.orders ?? null, r.st?.revenue ?? null, r.all?.orders ?? null, r.score, r.tags.length, r.tags.join(", "), r.url]),
+        filtered.map((r) => [r.listing_id, statusOf(r).label, r.title, r.sku, r.age, r.views, r.favorites, r.st?.visits ?? null, r.st?.favorites ?? null, r.st?.orders ?? null, r.st?.revenue ?? null, r.all?.orders ?? null, r.score, r.tags.length, r.tags.join(", "), r.url ?? `https://www.etsy.com/listing/${r.listing_id}`]),
       ),
     );
   };
@@ -727,8 +727,8 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel, onEdit, badges, onBa
               <Link href={`/analiz/duzelt/${r.listing_id}`} onClick={onEdit} className="inline-flex h-8 items-center gap-1 rounded-lg bg-accent px-3 text-xs font-semibold text-white shadow-sm hover:brightness-105">
                 ✏️ Düzelt
               </Link>
-              {r.url && (
-                <a href={r.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline">
+              {r.listing_id && (
+                <a href={r.url ?? `https://www.etsy.com/listing/${r.listing_id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:underline">
                   Etsy&apos;de aç ↗
                 </a>
               )}

@@ -84,6 +84,11 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
       .range(a, b),
   );
   const lastSync = rows.reduce((m, r) => (r.synced_at > m ? r.synced_at : m), "");
+  // tarayıcıya giden veri küçülsün: ilan linki ilan numarasından kurulur, senkron zamanı satırda gerekmez
+  for (const r of rows as (ListingRow & { synced_at?: string })[]) {
+    delete r.synced_at;
+    r.url = null;
+  }
 
   // Dönem: iki günlük kayıt arasındaki fark. Kayıt yeterince eski değilse en eski kayıttan bu yana.
   let base: Record<number, { v: number; f: number }> | null = null;
