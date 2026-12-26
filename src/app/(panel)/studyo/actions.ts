@@ -46,7 +46,9 @@ export async function addRefFromUrl(input: { url: string; product: string; shopI
       srcTitle = l.title ?? null;
       // ilanın etiketleri eRank doğrulama sırasına girer (bankada / sırada olanlar tekrar eklenmez; marka-telif olanlar alınmaz).
       // Etikete ancak eRank'te ayda 100+ aranırsa girer — tahmini etiket yok.
-      const tags = [...new Set((l.tags ?? []).map((t) => t.trim().toLowerCase()).filter((t) => t.length >= 3 && t.length <= 20))];
+      // Bizim ürünümüz tişört: sweatshirt/hoodie/sweater/crewneck geçen etiketler "shirt" olarak sıraya girer (eRank yine doğrular).
+      const toShirt = (t: string) => t.replace(/\b(sweat ?shirts?|hoodies?|hoody|sweaters?|crew ?necks?|pullovers?|jumpers?)\b/g, (m) => (m.endsWith("s") ? "shirts" : "shirt")).replace(/\bshirt shirt\b/g, "shirt").replace(/\s+/g, " ").trim();
+      const tags = [...new Set((l.tags ?? []).map((t) => toShirt(t.trim().toLowerCase())).filter((t) => t.length >= 3 && t.length <= 20))];
       if (tags.length) {
         const sb = await createClient();
         const { isBlocked } = await import("@/lib/seo");
