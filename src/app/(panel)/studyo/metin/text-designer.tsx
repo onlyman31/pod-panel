@@ -7,6 +7,13 @@ import { draw, H, SHIRTS, STYLES, W, type Style } from "@/lib/text-draw";
 
 type Shirt = { name: string; bg: string; dark: boolean };
 
+/** Baskıda iyi duran yazı renkleri */
+const INKS = [
+  { name: "Siyah", hex: "#1f1d1b" }, { name: "Koyu kahve", hex: "#3b2a20" }, { name: "Krem", hex: "#f3ead7" }, { name: "Beyaz", hex: "#ffffff" },
+  { name: "Kırmızı", hex: "#c8323a" }, { name: "Turuncu", hex: "#d9653b" }, { name: "Hardal", hex: "#d7a53a" }, { name: "Yeşil", hex: "#4f6b3a" },
+  { name: "Lacivert", hex: "#24345a" }, { name: "Mavi", hex: "#3d6fb6" }, { name: "Pembe", hex: "#e06b93" }, { name: "Mor", hex: "#6c4a9e" },
+];
+
 export function TextDesigner({ shops, colors }: { shops: { id: string; name: string }[]; colors: Shirt[] | null }) {
   const palette = colors ?? SHIRTS;
   const [text, setText] = useState("");
@@ -24,7 +31,9 @@ export function TextDesigner({ shops, colors }: { shops: { id: string; name: str
   const [license, setLicense] = useState(false);
   const refs = useRef<Record<string, HTMLCanvasElement | null>>({});
   const lines = useMemo(() => text.split("\n").map((x) => x.trim()).slice(0, 6), [text]);
-  const ink = shirt.dark ? "#f3ead7" : "#2b2621";
+  // yazı rengi: "Otomatik" tişört rengine göre (açık tişörtte koyu, koyu tişörtte krem)
+  const [inkSel, setInkSel] = useState<string | null>(null);
+  const ink = inkSel ?? (shirt.dark ? "#f3ead7" : "#2b2621");
   const accent = shirt.dark ? "#d9653b" : "#d9653b";
   const allFamilies = [...FONTS.map((f) => f.family), ...custom];
 
@@ -79,7 +88,7 @@ export function TextDesigner({ shops, colors }: { shops: { id: string; name: str
     const fd = new FormData();
     fd.append("png", blob, "metin.png");
     fd.append("text", lines.filter(Boolean).join(" / "));
-    fd.append("style", `${st.label} · ${fonts.filter(Boolean).join(" + ")} · ${shirt.name} için`);
+    fd.append("style", `${st.label} · ${fonts.filter(Boolean).join(" + ")} · ${shirt.name} için${inkSel ? ` · yazı ${INKS.find((c) => c.hex === inkSel)?.name ?? inkSel}` : ""}`);
     if (shop) fd.append("shopId", shop);
     if (mode === "custom") fd.append("custom", "1");
     const r = await fetch("/api/designs/text", { method: "POST", body: fd }).then((x) => x.json()).catch(() => ({ ok: false, error: "Bağlantı hatası." }));
@@ -136,6 +145,13 @@ export function TextDesigner({ shops, colors }: { shops: { id: string; name: str
               <button key={s.name} type="button" title={s.name} onClick={() => setShirt(s)} className={"h-8 cursor-pointer rounded-full border-2 px-2.5 text-[11px] font-bold " + (shirt.name === s.name ? "border-accent" : "border-line")} style={{ background: s.bg, color: s.dark ? "#fff" : "#222" }}>
                 {s.name}
               </button>
+            ))}
+          </div>
+          <div className="text-[12px] font-bold uppercase tracking-wide text-muted">Yazı rengi</div>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" onClick={() => setInkSel(null)} className={"h-8 cursor-pointer rounded-full border-2 px-2.5 text-[11px] font-bold " + (inkSel === null ? "border-accent" : "border-line")}>Otomatik</button>
+            {INKS.map((c) => (
+              <button key={c.hex} type="button" title={c.name} onClick={() => setInkSel(c.hex)} className={"h-8 w-8 cursor-pointer rounded-full border-2 " + (inkSel === c.hex ? "border-accent ring-2 ring-[#cfe0ff]" : "border-line")} style={{ background: c.hex }} />
             ))}
           </div>
           {shops.length > 1 && (
