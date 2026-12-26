@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CAT_TR, FONTS, fontFile } from "@/lib/text-fonts";
-import { draw, H, SHIRTS, STYLES, W, type Style } from "@/lib/text-draw";
+import { loadTemplates } from "@/lib/templates-client";
+import { DEFAULT_OPTS, draw, H, PAIRS, SHIRTS, STYLES, W, type DrawOpts, type Style } from "@/lib/text-draw";
 
 type Shirt = { name: string; bg: string; dark: boolean };
 
@@ -21,6 +22,9 @@ export function TextDesigner({ shops, colors }: { shops: { id: string; name: str
   // Hazır yazı: yazıyı biz yazarız (normal ilan). Custom: müşterinin yazısı (kişiselleştirmeli ilan), kapakta örnek yazı.
   const [mode, setMode] = useState<"hazir" | "custom">("hazir");
   const [even, setEven] = useState(false);
+  // kart başına ayarlar: satır aralığı, harf aralığı, kemer eğimi (kaydırdıkça önizleme anında değişir)
+  const [opts, setOpts] = useState<Record<string, DrawOpts>>({});
+  const optOf = (id: string) => ({ ...DEFAULT_OPTS, ...(opts[id] ?? {}) });
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [ready, setReady] = useState(false);
   const [custom, setCustom] = useState<string[]>([]);
@@ -30,6 +34,40 @@ export function TextDesigner({ shops, colors }: { shops: { id: string; name: str
   const [fontMsg, setFontMsg] = useState("");
   const [license, setLicense] = useState(false);
   const refs = useRef<Record<string, HTMLCanvasElement | null>>({});
+  // Önizleme bizim katlı tişört mockup'ımızın üstünde (seçilen renkteki katlı şablon; kolyeli olan önce)
+  type Fold = { url: string; size: number[] | null; corners: number[][] | null; color: string; name: string };
+  const [folds, setFolds] = useState<Fold[]>([]);
+  const [view, setView] = useState<"katli" | "duz">("katli");
+  const imgs = useRef<Map<string, HTMLImageElement>>(new Map());
+  const [imgTick, setImgTick] = useState(0);
+  useEffect(() => {
+    let dead = false;
+    loadTemplates("tshirt").then((r) => {
+      if (dead || !r?.ok) return;
+      type T = { name: string; color: string; kind: string; url: string | null; size: number[] | null; area: { corners: number[][] | null }; areas?: { corners: number[][] | null }[] };
+      const list = ((r.templates ?? []) as T[])
+        .filter((t) => t.kind === "katli" && t.url && (t.areas?.[0]?.corners ?? t.area?.corners)?.length === 4)
+        .map((t) => ({ url: t.url!, size: t.size, corners: (t.areas?.[0]?.corners ?? t.area.corners)!, color: t.color, name: t.name }));
+      setFolds(list);
+    });
+    return () => {
+      dead = true;
+    };
+  }, []);
+  const fold = useMemo(() => {
+    const same = folds.filter((f) => f.color.toLowerCase() === shirt.name.toLowerCase());
+    return same.find((f) => /kolye|neck/i.test(f.name)) ?? same[0] ?? null;
+  }, [folds, shirt]);
+  const foldImg = (f: Fold) => {
+    let im = imgs.current.get(f.url);
+    if (!im) {
+      im = new Image();
+      im.onload = () => setImgTick((n) => n + 1);
+      im.src = f.url;
+      imgs.current.set(f.url, im);
+    }
+    return im.complete && im.naturalWidth ? im : null;
+  };
   const lines = useMemo(() => text.split("\n").map((x) => x.trim()).slice(0, 6), [text]);
   // yazı rengi: "Otomatik" tişört rengine göre (açık tişörtte koyu, koyu tişörtte krem)
   const [inkSel, setInkSel] = useState<string | null>(null);
@@ -69,11 +107,40 @@ export function TextDesigner({ shops, colors }: { shops: { id: string; name: str
 
   useEffect(() => {
     if (!ready) return;
+    const im = view === "katli" && fold ? foldImg(fold) : null;
     for (const st of STYLES) {
       const c = refs.current[st.id];
-      if (c) draw(c, st, lines.length && lines.some(Boolean) ? lines : ["Your Text", "Goes Here"], picked[st.id] ?? st.fonts, ink, accent, even);
+      if (!c) continue;
+      // tasarım şeffaf ara tuvale çizilir, sonra ya düz renge ya katlı tişörtün baskı alanına oturtulur
+      const d = document.createElement("canvas");
+      d.width = 384;
+      d.height = 480;
+      draw(d, st, lines.length && lines.some(Boolean) ? lines : ["Your Text", "Goes Here"], picked[st.id] ?? st.fonts, ink, accent, even, { ...DEFAULT_OPTS, ...(opts[st.id] ?? {}) });
+      const ctx = c.getContext("2d")!;
+      if (im && fold?.corners) {
+        c.width = 480;
+        c.height = Math.round((480 * im.naturalHeight) / im.naturalWidth);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(im, 0, 0, c.width, c.height);
+        const k = c.width / (fold.size?.[0] ?? im.naturalWidth);
+        const [tl, tr, , bl] = fold.corners.map(([x, y]) => [x * k, y * k]);
+        // üç köşeden afin yerleşim (önizleme için yeterli; asıl mockup sunucuda perspektifle basılır)
+        ctx.setTransform((tr[0] - tl[0]) / d.width, (tr[1] - tl[1]) / d.width, (bl[0] - tl[0]) / d.height, (bl[1] - tl[1]) / d.height, tl[0], tl[1]);
+        ctx.globalAlpha = 0.95;
+        ctx.drawImage(d, 0, 0);
+        ctx.globalAlpha = 1;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+      } else {
+        c.width = 384;
+        c.height = 480;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.fillStyle = shirt.bg;
+        ctx.fillRect(0, 0, c.width, c.height);
+        ctx.drawImage(d, 0, 0);
+      }
     }
-  }, [ready, lines, picked, ink, accent, even]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, lines, picked, ink, accent, even, opts, view, fold, imgTick, shirt]);
 
   const save = async (st: Style) => {
     if (!lines.some(Boolean)) return setMsg((m) => ({ ...m, [st.id]: "Önce metni yaz." }));
@@ -82,7 +149,7 @@ export function TextDesigner({ shops, colors }: { shops: { id: string; name: str
     c.width = W;
     c.height = H;
     const fonts = picked[st.id] ?? st.fonts;
-    draw(c, st, lines, fonts, ink, accent, even);
+    draw(c, st, lines, fonts, ink, accent, even, optOf(st.id));
     const blob: Blob | null = await new Promise((ok) => c.toBlob(ok, "image/png"));
     if (!blob) return setMsg((m) => ({ ...m, [st.id]: "Görsel oluşturulamadı." }));
     const fd = new FormData();
@@ -139,7 +206,15 @@ export function TextDesigner({ shops, colors }: { shops: { id: string; name: str
       <section className="grid gap-4 rounded-2xl border border-line bg-white p-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder={"Mama Needs Coffee\nBefore Talking"} className="w-full resize-none rounded-xl border border-line-strong p-3 text-lg outline-none focus:border-accent" />
         <div className="flex flex-col gap-3">
-          <div className="text-[12px] font-bold uppercase tracking-wide text-muted">Önizleme tişört rengi</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-[12px] font-bold uppercase tracking-wide text-muted">Önizleme tişört rengi</div>
+            <div className="inline-flex rounded-lg border border-line p-0.5 text-[11px] font-semibold">
+              {([["katli", "Katlı tişört"], ["duz", "Düz renk"]] as const).map(([k, t]) => (
+                <button key={k} type="button" onClick={() => setView(k)} className={"cursor-pointer rounded-md px-2 py-1 " + (view === k ? "bg-ink text-white" : "text-muted hover:text-ink")}>{t}</button>
+              ))}
+            </div>
+          </div>
+          {view === "katli" && !fold && folds.length > 0 && <div className="text-[11.5px] text-muted">{shirt.name} renginde katlı şablon yok; düz renk gösteriliyor.</div>}
           <div className="flex max-h-[168px] flex-wrap gap-1.5 overflow-y-auto pr-1">
             {palette.map((s) => (
               <button key={s.name} type="button" title={s.name} onClick={() => setShirt(s)} className={"h-8 cursor-pointer rounded-full border-2 px-2.5 text-[11px] font-bold " + (shirt.name === s.name ? "border-accent" : "border-line")} style={{ background: s.bg, color: s.dark ? "#fff" : "#222" }}>
@@ -171,40 +246,68 @@ export function TextDesigner({ shops, colors }: { shops: { id: string; name: str
       <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
         {STYLES.map((st) => {
           const fonts = picked[st.id] ?? st.fonts;
+          const two = !!st.fonts[1];
+          const o = optOf(st.id);
+          const setO = (k: keyof DrawOpts, v: number) => setOpts((p) => ({ ...p, [st.id]: { ...(p[st.id] ?? {}), [k]: v } }));
+          const value = two ? `${fonts[0]}|${fonts[1] ?? fonts[0]}` : fonts[0];
+          const sliders: { k: "gap" | "track" | "curve"; label: string; min: number; max: number; step: number }[] = [
+            { k: "gap", label: "Satır aralığı", min: -10, max: 60, step: 1 },
+            { k: "track", label: "Harf aralığı", min: -60, max: 200, step: 5 },
+            ...(st.kind === "yay" ? [{ k: "curve" as const, label: "Kemer eğimi", min: 0, max: 100, step: 2 }] : []),
+          ];
           return (
-            <div key={st.id} className="flex flex-col gap-2 rounded-2xl border border-line bg-white p-3">
+            <div key={st.id} className="flex h-full flex-col gap-2 rounded-2xl border border-line bg-white p-3">
               <div className="flex items-center justify-between">
                 <b className="text-[13.5px]">{st.label}</b>
+                {opts[st.id] && (
+                  <button type="button" onClick={() => setOpts((p) => { const n = { ...p }; delete n[st.id]; return n; })} className="cursor-pointer text-[11px] font-semibold text-muted hover:text-ink">Sıfırla</button>
+                )}
               </div>
-              <div className="overflow-hidden rounded-xl" style={{ background: shirt.bg }}>
+              <div className="overflow-hidden rounded-xl bg-[#f4f5f7]">
                 <canvas ref={(el) => { refs.current[st.id] = el; }} width={384} height={480} className="block h-auto w-full" />
               </div>
-              {[0, 1].slice(0, st.fonts[1] ? 2 : 1).map((i) => (
-                <select
-                  key={i}
-                  value={fonts[i] ?? ""}
-                  onChange={(e) => setPicked((p) => { const cur: [string, string?] = [...(p[st.id] ?? st.fonts)] as [string, string?]; cur[i] = e.target.value; return { ...p, [st.id]: cur }; })}
-                  className="h-9 rounded-lg border border-line-strong px-2 text-[13px]"
-                  style={{ fontFamily: `"${fonts[i]}"` }}
-                  title={i === 0 ? "Ana font" : "İkinci satırların fontu"}
-                >
-                  {(["retro", "balon", "script", "kalin", "kolej", "western", "serif"] as const).map((cat) => (
-                    <optgroup key={cat} label={CAT_TR[cat]}>
-                      {FONTS.filter((f) => f.cat === cat).map((f) => (
-                        <option key={f.family} value={f.family}>{f.family}</option>
-                      ))}
-                    </optgroup>
-                  ))}
-                  {custom.length > 0 && (
-                    <optgroup label="Kendi fontların">
-                      {custom.map((f) => (
-                        <option key={f} value={f}>{f}</option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
-              ))}
-              <button type="button" onClick={() => save(st)} className="h-10 cursor-pointer rounded-xl bg-accent text-sm font-semibold text-white hover:brightness-105">Tasarım olarak kaydet</button>
+              <select
+                value={value}
+                onChange={(e) => {
+                  const [a, b] = e.target.value.split("|");
+                  setPicked((p) => ({ ...p, [st.id]: two ? [a, b ?? a] : [a] }));
+                }}
+                className="h-9 rounded-lg border border-line-strong px-2 text-[13px]"
+                style={{ fontFamily: `"${fonts[0]}"` }}
+                title={two ? "Üst satır + alt satırlar fontu" : "Font"}
+              >
+                {two && (
+                  <optgroup label="Uyumlu ikililer (üst + alt)">
+                    {PAIRS.map(([a, b]) => (
+                      <option key={a + b} value={`${a}|${b}`}>{a} + {b}</option>
+                    ))}
+                  </optgroup>
+                )}
+                {(["retro", "balon", "script", "kalin", "kolej", "western", "serif"] as const).map((cat) => (
+                  <optgroup key={cat} label={two ? `${CAT_TR[cat]} (tek font)` : CAT_TR[cat]}>
+                    {FONTS.filter((f) => f.cat === cat).map((f) => (
+                      <option key={f.family} value={two ? `${f.family}|${f.family}` : f.family}>{f.family}</option>
+                    ))}
+                  </optgroup>
+                ))}
+                {custom.length > 0 && (
+                  <optgroup label="Kendi fontların">
+                    {custom.map((f) => (
+                      <option key={f} value={two ? `${f}|${f}` : f}>{f}</option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+              <div className="flex flex-col gap-1 rounded-lg bg-[#f7f8fa] px-2.5 py-2">
+                {sliders.map((x) => (
+                  <label key={x.k} className="grid grid-cols-[84px_minmax(0,1fr)_28px] items-center gap-2 text-[11.5px] font-semibold text-muted">
+                    {x.label}
+                    <input type="range" min={x.min} max={x.max} step={x.step} value={o[x.k]} onChange={(e) => setO(x.k, Number(e.target.value))} className="accent-[#2f6fdb]" />
+                    <span className="text-right tabular-nums text-ink">{o[x.k]}</span>
+                  </label>
+                ))}
+              </div>
+              <button type="button" onClick={() => save(st)} className="mt-auto h-10 cursor-pointer rounded-xl bg-accent text-sm font-semibold text-white hover:brightness-105">Tasarım olarak kaydet</button>
               {msg[st.id] && <div className={"text-[12px] font-semibold " + (msg[st.id].startsWith("✓") ? "text-ok" : "text-muted")}>{msg[st.id]}</div>}
             </div>
           );
