@@ -483,7 +483,7 @@ export function DesignTile({ d }: { d: DesignItem }) {
             !step && (missing.prep || missing.mock || missing.seo) && (
               // eRank arka planda kelime toplarken düğme kapalı: bitince SEO kendiliğinden yazılır
               <button type="button" disabled={erankBusy} onClick={() => runFlow(missing)} className="h-8 cursor-pointer rounded-md bg-ink text-xs font-semibold text-white hover:bg-black disabled:cursor-wait disabled:bg-[#6b7280]">
-                {erankBusy ? "⏳ eRank'te aranıyor… bitince kendiliğinden yazılır" : missing.prep && missing.mock ? "▶ Hazırla · mockup · SEO" : seoNow?.status === "waiting" && !missing.mock ? "↻ Şimdi kontrol et" : "▶ Devam et"}
+                {erankBusy ? "⏳ eRank'te aranıyor…" : missing.prep && missing.mock ? "▶ Hazırla · mockup · SEO" : seoNow?.status === "waiting" && !missing.mock ? "↻ Şimdi kontrol et" : "▶ Devam et"}
               </button>
             )
           )}
