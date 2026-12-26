@@ -152,8 +152,21 @@ export async function POST(req: NextRequest) {
           }
           rows.push({ id: String(id), visits: r.visits ?? 0, favorites: r.favorites ?? 0, orders: r.orders ?? 0, revenue: r.revenue ?? 0 });
         }
-        if (!totals && A.totals && same(A.totals as unknown as Record<string, unknown>, B.totals as unknown as Record<string, unknown>, ["visits", "orders", "revenue", "favorites", "carts"])) totals = A.totals;
-        else if (A.totals?.visits != null && !totals) report.warnings.push("Özet rakamları iki okumada farklı çıktı; özet kaydedilmedi, görüntüyü daha net at.");
+        // özet rakamları birden fazla görüntüye dağılabilir (üst özet + aşağıdaki Shopper Stats):
+        // her alan, iki okumada aynı çıktığı görüntüden alınır; farklı çıkan alan kaydedilmez
+        if (A.totals) {
+          for (const k of ["visits", "orders", "revenue", "conversion", "favorites", "carts"] as const) {
+            const va = A.totals[k];
+            const vb = B.totals?.[k];
+            if (va == null) continue;
+            if (vb != null && Number(va) === Number(vb)) {
+              if (!totals) totals = { visits: null, orders: null, revenue: null, conversion: null, favorites: null, carts: null } as unknown as StatRead["totals"];
+              if (totals[k] == null) (totals as Record<string, N>)[k] = va;
+            } else if (k === "visits" || k === "orders" || k === "favorites") {
+              report.warnings.push(`Özetteki ${k === "visits" ? "ziyaret" : k === "orders" ? "sipariş" : "favori"} rakamı iki okumada farklı çıktı; kaydedilmedi, görüntüyü daha net at.`);
+            }
+          }
+        }
       }
       // KONTROL 2: aynı günün özeti ikinci kez geliyorsa (bilerek "yeniden" denmediyse) kaydetme
       if (rg === "yesterday" && totals) {
@@ -179,6 +192,17 @@ export async function POST(req: NextRequest) {
       if (totals) {
         if (rg === "yesterday") {
           await supabase.from("shop_daily").upsert({ day: yday, visits: totals.visits, orders: totals.orders, revenue: totals.revenue, favorites: totals.favorites, carts: totals.carts, uploaded_at: new Date().toISOString() }, { onConflict: "owner_id,day" });
+        }
+        if (totals.visits == null || totals.orders == null) {
+          // bu yüklemede üst özet yoksa (sadece Shopper Stats) aynı dönemin kayıtlı ziyaret/siparişi korunur
+          const { data: prev } = await supabase.from("shop_totals").select("visits, orders, revenue, conversion, favorites").eq("range", rg).maybeSingle();
+          if (prev) {
+            totals.visits ??= prev.visits as number;
+            totals.orders ??= prev.orders as number;
+            totals.revenue ??= prev.revenue as number;
+            totals.conversion ??= prev.conversion as number;
+            totals.favorites ??= prev.favorites as number;
+          }
         }
         if (totals.visits != null && totals.orders != null)
           await supabase.rpc("kopru_totals", { p_token: token, p_range: rg, p_visits: Math.round(totals.visits), p_orders: Math.round(totals.orders), p_revenue: totals.revenue ?? 0, p_conversion: totals.conversion, p_favorites: totals.favorites == null ? null : Math.round(totals.favorites) });
