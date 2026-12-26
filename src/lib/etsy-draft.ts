@@ -285,6 +285,12 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   const cover = pickCover(mocks, (trows ?? []) as TplRow[], n, prev?.cover ?? rakipCover(mocks, (trows ?? []) as TplRow[], mk));
   const ordered = cover ? [cover, ...mocks.filter((m) => m !== cover)] : mocks;
   const notes: string[] = [];
+  // rakip indirim kuralı: sadece bu ilanda fiyatlar %X indirime göre yükseltilir (indirimden sonra normal fiyatımız)
+  const { applyDiscount } = await import("@/lib/rakip-market");
+  const disc = mk?.discount ?? null;
+  const inv = applyDiscount(tpl.inventory, disc);
+  const minP = disc ? Math.min(...inv.products.flatMap((p) => p.offerings.filter((o) => o.is_enabled).map((o) => o.price))) : tpl.minPrice;
+  if (disc) notes.push(`Rakip %${disc} indirimde: fiyatlar %${disc} indirime göre yükseltildi. Etsy'de %${disc} indirim kampanyası (Sale) kurup bu ilanı ekle; yoksa ilan pahalı görünür.`);
 
   // 0) SKU + bölüm
   await setState({ step: "Bölüm seçiliyor" });
@@ -299,7 +305,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
     quantity: String(tpl.base.quantity),
     title: cleanTitle(seo.title),
     description: seo.description,
-    price: tpl.minPrice.toFixed(2),
+    price: minP.toFixed(2),
     who_made: tpl.base.who_made,
     when_made: tpl.base.when_made,
     taxonomy_id: String(tpl.base.taxonomy_id),
@@ -356,7 +362,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
 
   // 4) varyantlar + fiyatlar (aktif ilandaki yapı aynen)
   await setState({ step: "Varyant ve fiyatlar" });
-  await putInventory(lid, tpl, sku);
+  await putInventory(lid, tpl, sku, inv);
 
   return { listingId: lid, notes, cover: cover?.template_name, sku, section: sec.title ?? undefined };
 }

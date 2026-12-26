@@ -20,8 +20,23 @@ export type RakipMarket = {
   bySize: Record<string, number>;
   cover?: { kind: "katli" | "model" | "duz" | "diger"; color: string | null; worst: string | null };
   match?: { where: "liste" | "kutuphane" | "yok"; template: string | null; color: string | null };
+  /** rakibin indirim oranı (%), Ercan referans kartına yazar; Etsy bu oranı vermez */
+  discount?: number | null;
   note?: string;
 };
+
+/**
+ * İndirim kuralı (Ercan, 26 Ara 2026 — "birinci yol"): rakip %X indirimdeyse SADECE o ilanda fiyatlar yükseltilir,
+ * %X indirimden sonra müşteri yine bizim normal fiyatımızı öder (kâr değişmez). İndirimi Etsy'de kampanya (Sale) olarak Ercan kurar.
+ */
+export function applyDiscount<T extends { products: { offerings: { price: number }[] }[] }>(inv: T, pct: number | null | undefined): T {
+  if (!pct || pct <= 0 || pct >= 90) return inv;
+  const k = 1 - pct / 100;
+  return {
+    ...inv,
+    products: inv.products.map((p) => ({ ...p, offerings: p.offerings.map((o) => ({ ...o, price: Math.ceil((o.price / k) * 100) / 100 })) })),
+  };
+}
 
 export const SIZES = ["XS", "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL"];
 

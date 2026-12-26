@@ -92,6 +92,18 @@ export async function addRefFromUrl(input: { url: string; product: string; shopI
   return addRef({ storagePath: path, product: input.product, shopId: input.shopId, sourceUrl: source, title: srcTitle, market });
 }
 
+/** Rakibin indirim oranı (%) — sadece bu referanstan çıkan ilanlarda fiyat bu indirime göre yükseltilir */
+export async function setRefDiscount(id: string, pct: number | null) {
+  const supabase = await createClient();
+  const { data } = await supabase.from("design_refs").select("market").eq("id", id).maybeSingle();
+  if (!data) return { ok: false, error: "Referans bulunamadı." };
+  const v = pct == null || !Number.isFinite(pct) || pct <= 0 ? null : Math.min(80, Math.round(pct));
+  const market = { ...((data.market as Record<string, unknown> | null) ?? {}), discount: v };
+  const { error } = await supabase.from("design_refs").update({ market }).eq("id", id);
+  revalidatePath("/studyo");
+  return { ok: !error, error: error?.message };
+}
+
 export async function archiveRef(id: string) {
   const supabase = await createClient();
   await supabase.from("design_refs").update({ archived: true }).eq("id", id);

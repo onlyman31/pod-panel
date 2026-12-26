@@ -4,5 +4,6 @@ export type RakipMarketView = {
   bySize: Record<string, number>;
   cover?: { kind: string; color: string | null; worst: string | null };
   match?: { where: "liste" | "kutuphane" | "yok"; template: string | null; color: string | null };
+  discount?: number | null;
   note?: string;
 };

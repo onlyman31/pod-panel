@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { archiveRef, deleteRef } from "./actions";
+import { archiveRef, deleteRef, setRefDiscount } from "./actions";
 import { PlacementCounts, defaultCounts, expandCounts, type PlaceCounts } from "../placement-counts";
 
 export type RefItem = {
@@ -19,7 +19,14 @@ export type RefItem = {
 const KIND_TR: Record<string, string> = { katli: "Katlı", model: "Mankenli", duz: "Düz", diger: "Diğer" };
 
 /** Etsy linkinden gelen rakip bilgisi: kapak tipi, renk, kanca fiyatı ve kütüphane uyarısı */
-function RakipStrip({ m }: { m: NonNullable<RefItem["market"]> }) {
+function RakipStrip({ m, refId }: { m: NonNullable<RefItem["market"]>; refId: string }) {
+  const [pct, setPct] = useState(m.discount ? String(m.discount) : "");
+  const [saved, setSaved] = useState("");
+  const saveDisc = async () => {
+    const n = pct.trim() ? Number(pct.replace(",", ".")) : null;
+    const r = await setRefDiscount(refId, n);
+    setSaved(r.ok ? (n ? `✓ %${Math.round(n)} kaydedildi` : "✓ İndirim yok") : "Kaydedilemedi");
+  };
   return (
     <div className="flex flex-col gap-1 rounded-lg bg-[#f4f6fb] px-2.5 py-2 text-xs">
       <div className="flex flex-wrap gap-1.5">
@@ -29,7 +36,15 @@ function RakipStrip({ m }: { m: NonNullable<RefItem["market"]> }) {
       </div>
       {m.match?.where === "kutuphane" && <p className="font-semibold text-[#8a5a00]">Renk mockup listemizde yok; liste dışı şablondan eklenecek: {m.match.template}</p>}
       {m.match?.where === "yok" && <p className="font-semibold text-warn">⚠ {m.match.color ?? "Bu renk"} kütüphanemizde hiç yok — kapak rakibinkiyle aynı renkte olamaz.</p>}
-      {m.note && <p className="text-muted">{m.note}</p>}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="font-semibold text-ink">Rakip indirimi</span>
+        <span className="inline-flex h-7 items-center rounded-md border border-line-strong bg-white px-1.5">
+          %<input value={pct} onChange={(e) => { setPct(e.target.value.replace(/[^\d.,]/g, "")); setSaved(""); }} inputMode="numeric" placeholder="0" className="w-9 bg-transparent px-0.5 text-right outline-none" />
+        </span>
+        <button type="button" onClick={saveDisc} className="h-7 cursor-pointer rounded-md bg-ink px-2.5 text-[11px] font-semibold text-white hover:opacity-90">Kaydet</button>
+        {saved && <span className="font-semibold text-ok">{saved}</span>}
+      </div>
+      <p className="text-[11px] text-muted">Rakip indirimdeyse oranı yaz: bu referanstan çıkan ilanda fiyat o orana göre yükseltilir, indirimden sonra normal fiyatımız kalır.</p>
     </div>
   );
 }
@@ -121,7 +136,7 @@ export function RefCard({ r }: { r: RefItem }) {
         </div>
       </div>
       <span className={"w-fit rounded px-2 py-0.5 text-[11px] font-semibold " + ip.c}>{ip.t}</span>
-      {r.market && <RakipStrip m={r.market} />}
+      {r.market && <RakipStrip m={r.market} refId={r.id} />}
       {r.ip === "warn" && r.analysis?.ip_reason_tr && <p className="text-xs font-semibold text-[#8a5a00]">⚠ Neden dikkat: {r.analysis.ip_reason_tr}</p>}
       {r.ip === "red" && <p className="text-xs font-semibold text-warn">Telifli öğe var: {r.analysis?.ip_reason_tr ?? "benzeri olduğu gibi üretilmez."}</p>}
       {r.ip === "red" && r.analysis && (
