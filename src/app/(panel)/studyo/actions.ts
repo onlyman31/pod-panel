@@ -5,14 +5,14 @@ import { createClient, getAuth } from "@/lib/supabase/server";
 import { isProduct } from "@/lib/products";
 
 /** Tarayıcıdan depoya yüklenen referansı kaydeder */
-export async function addRef(input: { storagePath: string; product: string; shopId: string | null; sourceUrl?: string | null }) {
+export async function addRef(input: { storagePath: string; product: string; shopId: string | null; sourceUrl?: string | null; title?: string | null }) {
   const me = await getAuth();
   if (!me) return { error: "Giriş yapılmamış.", id: null };
   if (!input.storagePath.startsWith(me.id + "/refs/")) return { error: "Geçersiz dosya.", id: null };
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("design_refs")
-    .insert({ storage_path: input.storagePath, product_type: isProduct(input.product) ? input.product : "tshirt", shop_id: input.shopId || null, source_url: input.sourceUrl ?? null })
+    .insert({ storage_path: input.storagePath, product_type: isProduct(input.product) ? input.product : "tshirt", shop_id: input.shopId || null, source_url: input.sourceUrl ?? null, ...(input.title ? { title: input.title.slice(0, 300) } : {}) })
     .select("id")
     .single();
   if (error || !data) return { error: "Kaydedilemedi.", id: null };
@@ -33,15 +33,31 @@ export async function addRefFromUrl(input: { url: string; product: string; shopI
   }
   // Etsy ilan linki: ilanın kapak görseli resmî Etsy API'siyle alınır (Etsy sayfası açılmaz, tarama yok)
   let source = u.toString();
+  let srcTitle: string | null = null;
   const lid = /(^|\.)etsy\.com$/i.test(u.hostname) ? u.pathname.match(/\/listing\/(\d{6,})/)?.[1] : undefined;
   if (lid) {
     try {
       const { etsyFetch } = await import("@/lib/etsy");
-      const l = await etsyFetch<{ title?: string; images?: { url_fullxfull?: string; url_570xN?: string }[] }>(`/listings/${lid}?includes=Images`);
+      const l = await etsyFetch<{ title?: string; tags?: string[]; images?: { url_fullxfull?: string; url_570xN?: string }[] }>(`/listings/${lid}?includes=Images`);
       const img = l.images?.[0]?.url_fullxfull ?? l.images?.[0]?.url_570xN;
       if (!img) return { error: "Bu ilanın görseli alınamadı.", id: null };
       u = new URL(img);
       source = `https://www.etsy.com/listing/${lid}`;
+      srcTitle = l.title ?? null;
+      // ilanın etiketleri eRank doğrulama sırasına girer (bankada / sırada olanlar tekrar eklenmez; marka-telif olanlar alınmaz).
+      // Etikete ancak eRank'te ayda 100+ aranırsa girer — tahmini etiket yok.
+      const tags = [...new Set((l.tags ?? []).map((t) => t.trim().toLowerCase()).filter((t) => t.length >= 3 && t.length <= 20))];
+      if (tags.length) {
+        const sb = await createClient();
+        const { isBlocked } = await import("@/lib/seo");
+        const { loadIpTerms } = await import("@/lib/trend-data");
+        const custom = await loadIpTerms(sb);
+        const ok = tags.filter((t) => !isBlocked(t, custom));
+        const { data: inBank } = await sb.from("keyword_bank").select("keyword").in("keyword", ok);
+        const have = new Set(((inBank ?? []) as { keyword: string }[]).map((x) => x.keyword));
+        const fresh = ok.filter((t) => !have.has(t));
+        if (fresh.length) await sb.from("keyword_seeds").upsert(fresh.map((seed) => ({ seed, note: `referans ilan ${lid}` })), { onConflict: "owner_id,seed", ignoreDuplicates: true });
+      }
     } catch {
       return { error: "Etsy ilanı okunamadı (ilan kaldırılmış olabilir ya da Etsy bağlantısı kopuk). Görselin ekran görüntüsünü Ctrl+V ile yapıştırabilirsin.", id: null };
     }
@@ -56,7 +72,7 @@ export async function addRefFromUrl(input: { url: string; product: string; shopI
   const path = `${me.id}/refs/${crypto.randomUUID()}.${ext}`;
   const up = await supabase.storage.from("designs").upload(path, buf, { contentType: type, upsert: false });
   if (up.error) return { error: "Depoya yüklenemedi.", id: null };
-  return addRef({ storagePath: path, product: input.product, shopId: input.shopId, sourceUrl: source });
+  return addRef({ storagePath: path, product: input.product, shopId: input.shopId, sourceUrl: source, title: srcTitle });
 }
 
 export async function archiveRef(id: string) {
