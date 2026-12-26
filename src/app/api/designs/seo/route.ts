@@ -142,7 +142,13 @@ export async function POST(req: NextRequest) {
       ),
     ];
 
-    const w = await writeSeo({ concept: d.concept as string, productLabel: product, pool, lowPool, words, seeds, usedLeads, custom, personal });
+    const ccEnd = await (async () => {
+      const { data: st } = await supabase.from("app_settings").select("data").maybeSingle();
+      if ((st?.data as { titleMode?: string } | null)?.titleMode !== "rakip") return false;
+      const { loadPoolPattern } = await import("@/lib/rakip");
+      return (await loadPoolPattern(supabase)).ccEnd;
+    })();
+    const w = await writeSeo({ concept: d.concept as string, productLabel: product, pool, lowPool, words, seeds, usedLeads, custom, personal, ccEnd });
     const { data: set } = await supabase.from("seo_settings").select("description_template").maybeSingle();
     const tpl = (set?.description_template as string | undefined)?.trim() || DEFAULT_TEMPLATE;
     let description = tpl.includes("{INTRO}") ? tpl.replace("{INTRO}", w.intro) : `${w.intro}\n\n${tpl}`;

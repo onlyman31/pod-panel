@@ -82,7 +82,7 @@ More designs from our shop:
 https://www.etsy.com/shop/SahinKayaStudio`;
 
 export { MATERIALS, repeatedWords, tagsInText, seoScore } from "./seo-score";
-import { buildRuleTitle } from "./title-rule";
+import { moveCcToEnd, buildRuleTitle } from "./title-rule";
 import { repeatedWords, tagsInText } from "./seo-score";
 
 export const normKw = (s: string) => s.toLowerCase().replace(/[^a-z0-9' &-]+/g, " ").replace(/\s+/g, " ").trim();
@@ -176,6 +176,8 @@ export async function writeSeo(opts: {
   usedLeads: string[];
   custom: IpTerm[];
   personal?: "none" | "photo" | "text";
+  /** Ayarlar → Başlık kalıbı "rakiplerden öğrenilen" ve rakiplerde güçlüyse: Comfort Colors sona */
+  ccEnd?: boolean;
 }): Promise<{ title: string; tags: SeoTag[]; intro: string; print: string; notes: string[] }> {
   const personal = opts.personal ?? "none";
   const notes: string[] = [];
@@ -535,6 +537,11 @@ No prices, no shipping promises, no brand/celebrity/movie names, never the phras
     if (tagsInText(intro, tagList).length >= need) break;
   }
   if (print && !/[.!]$/.test(print)) print += ".";
+  if (opts.ccEnd) {
+    const moved = moveCcToEnd(title);
+    if (moved !== title) notes.push("Başlık kalıbı: rakiplerden öğrenilen (Comfort Colors sonda).");
+    return { title: moved, tags, intro, print, notes };
+  }
   return { title, tags, intro, print, notes };
 }
 

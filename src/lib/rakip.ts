@@ -81,3 +81,28 @@ export function titlePattern(rows: RakipRow[]) {
   const top = (m: Record<string, number>, n: number) => Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, n);
   return { winners: w.length, len, ccStart, ccEnd, ccNone, firstEnd: top(firstEnd, 3), words: top(words, 12).filter(([k]) => !["comfort", "colors"].includes(k)) };
 }
+
+/** Bütün mağazaların kazananları tek havuzda: bir kalıp en az 2 mağazada çoğunluksa "güçlü" */
+export function poolPattern(rows: RakipRow[]) {
+  const by: Record<string, RakipRow[]> = {};
+  for (const r of rows.filter(isWinner)) (by[r.shop] ??= []).push(r);
+  const shops = Object.entries(by).filter(([, rs]) => rs.length >= 3).map(([shop, rs]) => ({ shop, p: titlePattern(rs)! }));
+  const ccEndShops = shops.filter((x) => x.p.ccEnd > x.p.ccStart + x.p.ccNone).map((x) => x.shop);
+  const ccStartShops = shops.filter((x) => x.p.ccStart > x.p.ccEnd + x.p.ccNone).map((x) => x.shop);
+  const lens = shops.map((x) => x.p.len).sort((a, b) => a - b);
+  return {
+    shops: shops.map((x) => ({ shop: x.shop, winners: x.p.winners, len: x.p.len, ccStart: x.p.ccStart, ccEnd: x.p.ccEnd, ccNone: x.p.ccNone })),
+    ccEndShops,
+    ccStartShops,
+    /** Comfort Colors'ı sona koymak: en az 2 mağazada çoğunluk ve başa koyanlardan fazla */
+    ccEnd: ccEndShops.length >= 2 && ccEndShops.length > ccStartShops.length,
+    medianLen: lens.length ? lens[Math.floor(lens.length / 2)] : null,
+  };
+}
+export type PoolPattern = ReturnType<typeof poolPattern>;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export async function loadPoolPattern(supabase: any): Promise<PoolPattern> {
+  const { data } = await supabase.from("rakip_listings").select("listing_id, shop, title, tags, views, favorites, est_sales, daily_views, age_days, price").or("est_sales.gte.10,daily_views.gte.10").limit(5000);
+  return poolPattern((data ?? []) as RakipRow[]);
+}

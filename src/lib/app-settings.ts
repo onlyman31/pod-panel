@@ -8,6 +8,8 @@ export type AppSettings = {
   shopMap: Record<string, ShopMap>;
   mails: WatchMail[];
   browser: BrowserJobs;
+  /** Başlık kalıbı: benim kuralım (Comfort Colors başta) ya da rakiplerin kazanan ilanlarından öğrenilen */
+  titleMode: "benim" | "rakip";
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -15,6 +17,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   shopMap: {},
   mails: [],
   browser: { delaySec: 8, nightHour: 3 },
+  titleMode: "benim",
 };
 
 export function normalizeSettings(raw: unknown): AppSettings {
@@ -24,6 +27,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
     profiles: Array.isArray(d.profiles) ? d.profiles.filter((p) => p && typeof p.id === "string") : [],
     shopMap: d.shopMap && typeof d.shopMap === "object" ? d.shopMap : {},
     mails: Array.isArray(d.mails) ? d.mails.filter((m) => m && typeof m.email === "string") : [],
+    titleMode: d.titleMode === "rakip" ? "rakip" : "benim",
     browser: {
       delaySec: Math.min(60, Math.max(5, Number(b.delaySec) || DEFAULT_SETTINGS.browser.delaySec)),
       nightHour: Math.min(23, Math.max(0, Number.isFinite(Number(b.nightHour)) ? Number(b.nightHour) : DEFAULT_SETTINGS.browser.nightHour)),

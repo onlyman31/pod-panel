@@ -302,7 +302,13 @@ export async function buildSuggest(lid: number, title: string, tags: string[], s
     const pool = [...all, ...((prodRows ?? []) as BankRow[])].filter((r) => r.avg_searches >= 20).filter((r) => !seen.has(r.keyword) && !!seen.add(r.keyword));
     if (pool.length < 5) return { ok: false, error: "eRank'te bu ilanın konusu için yeterli aranan kelime yok. Köprü eRank'te aradıktan sonra tekrar dene." };
     const concept = `${brief}\nCurrent Etsy title: ${title}\nCurrent tags: ${tags.join(", ")}`;
-    const w = await writeSeo({ concept, productLabel: "Comfort Colors t-shirt", pool, lowPool, words, seeds, usedLeads: [], custom });
+    const ccEnd = await (async () => {
+      const { data: st } = await supabase.from("app_settings").select("data").maybeSingle();
+      if ((st?.data as { titleMode?: string } | null)?.titleMode !== "rakip") return false;
+      const { loadPoolPattern } = await import("@/lib/rakip");
+      return (await loadPoolPattern(supabase)).ccEnd;
+    })();
+    const w = await writeSeo({ concept, productLabel: "Comfort Colors t-shirt", pool, lowPool, words, seeds, usedLeads: [], custom, ccEnd });
     return { ok: true, data: { title: w.title, tags: w.tags, notes: w.notes } };
   } catch (e) {
     const { AiError } = await import("@/lib/openai");

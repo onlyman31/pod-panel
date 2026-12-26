@@ -254,3 +254,52 @@ export function BrowserJobsForm({ initial }: { initial: { delaySec: number; nigh
     </div>
   );
 }
+
+type PoolShop = { shop: string; winners: number; len: number; ccStart: number; ccEnd: number; ccNone: number };
+/** Başlık kalıbı: benim kuralım ya da rakiplerin kazanan ilanlarından öğrenilen (sadece seçince değişir) */
+export function TitleModeForm({ initial, pool }: { initial: "benim" | "rakip"; pool: { shops: PoolShop[]; ccEnd: boolean; ccEndShops: string[]; medianLen: number | null } }) {
+  const [mode, setMode] = useState(initial);
+  const { pending, save, note } = useSaver();
+  const opt = (id: "benim" | "rakip", title: string, desc: string, disabled = false) => (
+    <label className={"flex cursor-pointer gap-3 rounded-xl border p-3.5 text-sm transition " + (mode === id ? "border-accent bg-[#edf3fe]" : "border-line hover:border-line-strong") + (disabled ? " cursor-not-allowed opacity-50" : "")}>
+      <input type="radio" name="titleMode" className="mt-0.5 accent-[#2f6fdb]" checked={mode === id} disabled={disabled} onChange={() => setMode(id)} />
+      <span className="flex flex-col gap-0.5">
+        <b>{title}</b>
+        <span className="text-xs text-muted">{desc}</span>
+      </span>
+    </label>
+  );
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-sm leading-relaxed text-muted">
+        Yüklediğin rakip mağazaların kazanan ilanları (satışı olan ya da günde 10+ görüntülenen) tek havuzda toplanır. Bir kalıp en az 2 mağazada çoğunluksa güçlü sayılır. Sen seçmeden başlık kuralın değişmez; kelimeler, etiket kuralları ve en çok aranan kelimeyi başlıkta tutma kuralı her iki seçenekte de aynen kalır.
+      </p>
+      {pool.shops.length ? (
+        <div className="overflow-hidden rounded-xl border border-line text-[12.5px]">
+          <table className="w-full">
+            <thead className="bg-[#f6f7f9] text-left text-[11px] uppercase text-muted">
+              <tr><th className="px-3 py-2">Mağaza</th><th className="px-3">Kazanan</th><th className="px-3">Ort. başlık</th><th className="px-3">Comfort Colors başta / sonda / yok</th></tr>
+            </thead>
+            <tbody>
+              {pool.shops.map((s) => (
+                <tr key={s.shop} className="border-t border-line"><td className="px-3 py-1.5 font-semibold">{s.shop}</td><td className="px-3">{s.winners}</td><td className="px-3">{s.len}</td><td className="px-3">{s.ccStart} / {s.ccEnd} / {s.ccNone}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="rounded-xl bg-[#f6f7f9] px-3.5 py-3 text-sm text-muted">Henüz rakip mağaza yüklenmedi. Veri yükleme → Rakip mağaza sekmesinden eRank CSV&apos;lerini yükle (en az 3–5 mağaza önerilir).</div>
+      )}
+      <div className="grid gap-2 md:grid-cols-2">
+        {opt("benim", "Benim kuralım", "Comfort Colors başlığın başında (şu anki kural).")}
+        {opt("rakip", "Rakiplerden öğrenilen", pool.ccEnd ? `Comfort Colors başlığın sonunda (${pool.ccEndShops.length} mağazada güçlü: ${pool.ccEndShops.join(", ")}).` : "Henüz güçlü kalıp yok: en az 2 mağazada aynı kalıp görülmeli.", !pool.ccEnd && initial !== "rakip")}
+      </div>
+      <div className="flex items-center gap-3">
+        <button type="button" disabled={pending || mode === initial} className={primary} onClick={() => save({ titleMode: mode })}>
+          {pending ? "Kaydediliyor…" : "Kaydet"}
+        </button>
+        {note}
+      </div>
+    </div>
+  );
+}

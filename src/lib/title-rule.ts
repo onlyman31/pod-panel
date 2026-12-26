@@ -106,3 +106,14 @@ export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: s
   }
   return tc(t);
 }
+
+/** Rakiplerden öğrenilen kalıp: "Comfort Colors" başlığın sonuna. Tek başına kalan "Shirt/Tee" parçası atılır. Sığmazsa başlık değişmez. */
+export function moveCcToEnd(title: string): string {
+  if (!/comfort colors/i.test(title)) return title;
+  const parts = title
+    .split(",")
+    .map((p) => p.replace(/comfort colors/gi, " ").replace(/\s+/g, " ").trim())
+    .filter((p) => p && !/^(shirts?|tees?|t-?shirts?)$/i.test(p));
+  const t = `${parts.join(", ")} Comfort Colors`;
+  return t.length <= 140 ? t : title;
+}

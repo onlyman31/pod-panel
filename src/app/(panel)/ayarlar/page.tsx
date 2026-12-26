@@ -1,6 +1,7 @@
 import { createClient, getAuth } from "@/lib/supabase/server";
 import { deleteDriveKey, deleteDriveOAuth, deleteEtsyOAuth, deleteOpenAiKey, deletePodbulCredentials, deleteTelegram, deleteMercuryToken } from "../actions";
-import { BrowserJobsForm, MailsForm, ProfilesForm, ShopMapForm } from "./accounts-form";
+import { BrowserJobsForm, MailsForm, ProfilesForm, ShopMapForm, TitleModeForm } from "./accounts-form";
+import { loadPoolPattern } from "@/lib/rakip";
 import { TelegramForm } from "./telegram-form";
 import { ConnTestButton } from "./conn-test";
 import { normalizeSettings } from "@/lib/app-settings";
@@ -33,6 +34,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
     supabase.from("mercury_connections").select("token_hint, updated_at").eq("owner_id", uid).maybeSingle(),
   ]);
   const st = normalizeSettings(appRow?.data);
+  const pool = await loadPoolPattern(supabase);
   const shops = (shopRows ?? []) as { id: string; name: string }[];
   const mapped = shops.filter((s) => st.shopMap[s.id]?.etsy).length;
   const etsyMsgs: Record<string, [boolean, string]> = {
@@ -160,6 +162,18 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
           </summary>
           <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
             <BrowserJobsForm initial={st.browser} />
+          </div>
+        </details>
+        <details className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Başlık kalıbı</h2>
+            <span className="flex items-center gap-3">
+              <span className="text-xs text-muted">{st.titleMode === "rakip" ? "Rakiplerden öğrenilen" : "Benim kuralım"} · {pool.shops.length} rakip mağaza</span>
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
+            <TitleModeForm initial={st.titleMode} pool={pool} />
           </div>
         </details>
         </div>
