@@ -125,6 +125,7 @@ export async function askErank(keywords: string[]): Promise<Result<number>> {
     const supabase = await createClient();
     const rows = [...new Set(keywords.map(norm).filter(Boolean))].slice(0, 30).map((seed) => ({ seed, status: "pending" }));
     if (rows.length) await supabase.from("keyword_seeds").upsert(rows, { onConflict: "owner_id,seed", ignoreDuplicates: true });
+    if (rows.length) await supabase.from("keyword_seeds").update({ priority: 20 }).in("seed", rows.map((r) => (r as { seed: string }).seed)).eq("status", "pending");
     return { ok: true, data: rows.length };
   } catch (e) {
     return fail(e);
@@ -266,6 +267,7 @@ export async function prepareSuggest(lid: number, title: string, tags: string[],
     const known = new Map(((st ?? []) as { seed: string; status: string }[]).map((x) => [x.seed, x.status]));
     const missing = want.filter((x) => !known.has(x));
     if (missing.length) await supabase.from("keyword_seeds").upsert(missing.map((seed) => ({ seed, status: "pending" })), { onConflict: "owner_id,seed", ignoreDuplicates: true });
+    if (missing.length) await supabase.from("keyword_seeds").update({ priority: 20 }).in("seed", missing).eq("status", "pending");
     const waiting = want.some((x) => (known.get(x) ?? "pending") === "pending");
     return { ok: true, data: { seeds, words, brief: r.brief ?? "", waiting } };
   } catch (e) {

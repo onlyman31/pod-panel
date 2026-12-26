@@ -86,6 +86,8 @@ export async function POST(req: NextRequest) {
       );
     }
     const waiting = seeds.filter((s) => (known.get(s) ?? "pending") === "pending");
+    // bu tasarımın beklediği kelimeler sıranın başına alınır (toplu rakip kelimelerinin arkasında beklemesin)
+    if (waiting.length) await supabase.from("keyword_seeds").update({ priority: 20 }).in("seed", waiting).eq("status", "pending");
     if (waiting.length) return save({ status: "waiting", seeds, words });
 
     // 3) Doğrulanmış kelime havuzu
@@ -194,6 +196,7 @@ Type the name or text you want in the Personalization box. Please double-check s
           { onConflict: "owner_id,seed", ignoreDuplicates: true },
         );
       }
+      if (extraSeeds.length) await supabase.from("keyword_seeds").update({ priority: 20 }).in("seed", extraSeeds).eq("status", "pending");
       // ek aramalardan hâlâ eRank'te aranmayı bekleyen varsa: gelince tekrar yazılır
       const { data: st2 } = await supabase.from("keyword_seeds").select("status").in("seed", extraSeeds);
       partial = (st2 ?? []).some((x) => x.status === "pending") || extraSeeds.length > extraPrev.length;

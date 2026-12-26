@@ -59,7 +59,7 @@ export async function addRefFromUrl(input: { url: string; product: string; shopI
         const { data: inBank } = await sb.from("keyword_bank").select("keyword").in("keyword", ok);
         const have = new Set(((inBank ?? []) as { keyword: string }[]).map((x) => x.keyword));
         const fresh = ok.filter((t) => !have.has(t));
-        if (fresh.length) await sb.from("keyword_seeds").upsert(fresh.map((seed) => ({ seed, note: `referans ilan ${lid}` })), { onConflict: "owner_id,seed", ignoreDuplicates: true });
+        if (fresh.length) await sb.from("keyword_seeds").upsert(fresh.map((seed) => ({ seed, note: `referans ilan ${lid}`, priority: 0 })), { onConflict: "owner_id,seed", ignoreDuplicates: true });
       }
       // rakip kuralları: kapak tipi + renk, bizim kütüphanede o renk var mı (fiyat kuralı kaldırıldı, Ercan 26 Ara 2026)
       try {

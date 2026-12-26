@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
     already += part.filter((k) => !have.has(k) && queuedSet.has(k)).length;
     const fresh = part.filter((k) => !have.has(k) && !queuedSet.has(k));
     if (fresh.length) {
-      await supabase.from("keyword_seeds").upsert(fresh.map((seed) => ({ seed, note: `rakip: ${shop}` })), { onConflict: "owner_id,seed", ignoreDuplicates: true });
+      await supabase.from("keyword_seeds").upsert(fresh.map((seed) => ({ seed, note: `rakip: ${shop}`, priority: 0 })), { onConflict: "owner_id,seed", ignoreDuplicates: true });
       queued += fresh.length;
     }
   }
