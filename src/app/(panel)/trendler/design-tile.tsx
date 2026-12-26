@@ -180,6 +180,8 @@ export function DesignTile({ d }: { d: DesignItem }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [waiting, d.id]);
 
+  // eklenti kurulu ve kelime topluyor (henüz "tamamlandı" ya da hata demedi)
+  const erankBusy = waiting && bridge === "var" && !/tamamlandı|hak|giriş|Hata/i.test(bridgeMsg);
   const missing = { prep: d.printStatus === "none", mock: d.hasTemplates && d.mockups.length < Math.max(1, d.tplCount), seo: seoNow?.status !== "ready" || ((seoNow?.tags?.length ?? 0) < 13 && !seoNow?.extraSeeds) };
   const toggleSave = () =>
     start(async () => {
@@ -479,8 +481,9 @@ export function DesignTile({ d }: { d: DesignItem }) {
             </>
           ) : (
             !step && (missing.prep || missing.mock || missing.seo) && (
-              <button type="button" onClick={() => runFlow(missing)} className="h-8 cursor-pointer rounded-md bg-ink text-xs font-semibold text-white hover:bg-black">
-                {missing.prep && missing.mock ? "▶ Hazırla · mockup · SEO" : seoNow?.status === "waiting" && !missing.mock ? "↻ Şimdi kontrol et" : "▶ Devam et"}
+              // eRank arka planda kelime toplarken düğme kapalı: bitince SEO kendiliğinden yazılır
+              <button type="button" disabled={erankBusy} onClick={() => runFlow(missing)} className="h-8 cursor-pointer rounded-md bg-ink text-xs font-semibold text-white hover:bg-black disabled:cursor-wait disabled:bg-[#6b7280]">
+                {erankBusy ? "⏳ eRank'te aranıyor… bitince kendiliğinden yazılır" : missing.prep && missing.mock ? "▶ Hazırla · mockup · SEO" : seoNow?.status === "waiting" && !missing.mock ? "↻ Şimdi kontrol et" : "▶ Devam et"}
               </button>
             )
           )}
