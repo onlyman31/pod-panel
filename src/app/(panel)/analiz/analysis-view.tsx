@@ -385,9 +385,14 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                       setCoverRun({ done: 0, total: ids.length });
                       for (let i = 0; i < ids.length; i += 6) {
                         if (coverStop.current) break;
-                        const res = await checkCovers(ids.slice(i, i + 6));
+                        let res = await checkCovers(ids.slice(i, i + 6));
+                        // geçici bir hata (yoğunluk, zaman aşımı) tüm işi durdurmasın: bir kez bekleyip yeniden dene
+                        if (!res.ok || res.results.length === 0) {
+                          await new Promise((ok) => setTimeout(ok, 4000));
+                          res = await checkCovers(ids.slice(i, i + 6));
+                        }
                         if (!res.ok) {
-                          setCoverRun({ done: i, total: ids.length, err: res.error });
+                          setCoverRun({ done: i, total: ids.length, err: `${res.error} · kaldığı yerden devam etmek için tekrar bas` });
                           return;
                         }
                         setCovers((c) => ({ ...c, ...Object.fromEntries(res.results.map((x) => [x.listing_id, x])) }));

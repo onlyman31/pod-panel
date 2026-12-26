@@ -181,6 +181,7 @@ export async function checkCovers(ids: number[]): Promise<{ ok: boolean; results
     await Promise.all(
       ((ls ?? []) as { listing_id: number; title: string; image_url: string | null }[]).map(async (l) => {
         if (!l.image_url) return;
+        try {
         const img = big(l.image_url);
         const r = await askJson<{ verdict: "iyi" | "sorun"; notes: string[] }>({
           system:
@@ -199,6 +200,9 @@ export async function checkCovers(ids: number[]): Promise<{ ok: boolean; results
         const row = { listing_id: l.listing_id, verdict: r.verdict, notes: (r.notes ?? []).slice(0, 3).map((n) => n.slice(0, 120)), image_url: img, checked_at: new Date().toISOString() };
         await supabase.from("listing_cover_checks").upsert(row, { onConflict: "owner_id,listing_id" });
         out.push({ listing_id: row.listing_id, verdict: row.verdict, notes: row.notes, checked_at: row.checked_at });
+        } catch {
+          // tek bir ilanın hatası diğerlerini düşürmesin; bu ilan bir sonraki basışta yeniden denenir
+        }
       }),
     );
     return { ok: true, results: out };
