@@ -465,7 +465,6 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                           {sortTh("age", "Yaş (gün)")}
                           {sortTh("views", "Görüntülenme")}
                           {sortTh("favorites", "Favori")}
-                          {sortTh("visits", "Ziyaret")}
                           {sortTh("orders", "Sipariş")}
                           {sortTh("revenue", "Gelir")}
                           {sortTh("conv", "Dönüşüm")}
@@ -515,7 +514,6 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                               <td className="border-b border-line px-3 text-right tabular-nums"><Num n={f} /></td>
                               {r.st ? (
                                 <>
-                                  <td className="border-b border-line px-3 text-right tabular-nums" title={hasVisits ? undefined : "İlan başı ziyaret için bu döneme ait İstatistik ekran görüntüsü yüklenmemiş"}>{hasVisits ? <Num n={r.st.visits} /> : <span className="text-muted">—</span>}</td>
                                   <td className="border-b border-line px-3 text-right tabular-nums">{r.st.orders ? <span className="inline-flex h-6 min-w-7 items-center justify-center rounded-md bg-ok-bg px-1.5 text-xs font-bold text-ok">{r.st.orders}</span> : <span className="text-muted">0</span>}</td>
                                   <td className="border-b border-line px-3 text-right tabular-nums font-semibold">{r.st.revenue ? usd.format(r.st.revenue) : <span className="font-normal text-muted">—</span>}</td>
                                   <td className="border-b border-line px-3 text-right tabular-nums" title={r.st.visits < 20 ? "20 ziyaretten az: henüz karar vermek için erken" : `${r.st.visits} ziyaretten ${r.st.orders} sipariş`}>
@@ -530,7 +528,6 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                                 </>
                               ) : (
                                 <>
-                                  <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="Köprü çekince gelir">—</td>
                                   <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="Köprü çekince gelir">—</td>
                                   <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="Köprü çekince gelir">—</td>
                                   <td className="border-b border-line px-3 text-right text-[#c4c9d2]" title="Köprü çekince gelir">—</td>
@@ -560,7 +557,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                         })}
                         {!shown.length && (
                           <tr>
-                            <td colSpan={11} className="px-4 py-10 text-center text-sm text-muted">Bu filtreye uyan ilan yok.</td>
+                            <td colSpan={10} className="px-4 py-10 text-center text-sm text-muted">Bu filtreye uyan ilan yok.</td>
                           </tr>
                         )}
                       </tbody>
