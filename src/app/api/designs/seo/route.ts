@@ -89,6 +89,8 @@ export async function POST(req: NextRequest) {
     }
     seeds = [...new Set([...refTags, ...seeds, ...PERSONAL_SEEDS[personal], ...winnerTags].map(normKw).filter(Boolean))];
     if (refTitleWords.length) words = [...new Set([...refTitleWords, ...words])];
+    // önceki yazımdan kalmış hedef kitle kelimeleri de (ör. "teacher") tasarım kelimesi sayılmaz
+    words = words.filter((w) => !audBlock(w));
     if (!seeds.length) return save({ status: "error", seeds: [], words, error: "Arama kelimesi çıkarılamadı, tekrar dene." });
 
     // Daha önce 13'e tamamlamak için eklenen ek aramalar da havuza girer
