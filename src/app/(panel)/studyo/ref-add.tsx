@@ -72,7 +72,7 @@ export function RefAdd({ uid, shops }: { uid: string; shops: { id: string; name:
 
   // birden çok adres: her satıra (ya da boşlukla ayrılmış) bir adres
   const fromUrl = async () => {
-    const list = [...new Set(url.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /^https?:\/\//.test(x)))];
+    const list = [...new Set(url.split(/[\s,]+/).map((x) => x.trim()).filter((x) => /^https?:\/\//.test(x)))].slice(0, 6); // tek seferde en fazla 6
     if (!list.length) return;
     setBusy(true);
     let ok = 0;
@@ -133,7 +133,7 @@ export function RefAdd({ uid, shops }: { uid: string; shops: { id: string; name:
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           rows={Math.min(6, Math.max(1, url.split("\n").length))}
-          placeholder="https://i.etsystatic.com/... (görsel adresi — birden çok adresi alt alta yapıştırabilirsin)"
+          placeholder="Etsy ilan linki (etsy.com/listing/…) ya da görsel adresi — birden çok linki alt alta yapıştırabilirsin"
           className="min-h-10 min-w-0 flex-1 resize-y rounded-lg border border-line-strong px-3 py-2 text-sm"
         />
         <button type="button" disabled={busy || !url.trim()} onClick={fromUrl} className="h-10 cursor-pointer rounded-lg border border-line-strong px-4 text-sm font-semibold hover:border-ink disabled:opacity-50">

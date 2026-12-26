@@ -20,7 +20,7 @@ export async function addRef(input: { storagePath: string; product: string; shop
   return { error: null, id: data.id as string };
 }
 
-/** Görsel adresinden referans ekler (sunucu indirir) */
+/** Görsel adresinden ya da Etsy ilan linkinden referans ekler (sunucu indirir) */
 export async function addRefFromUrl(input: { url: string; product: string; shopId: string | null }) {
   const me = await getAuth();
   if (!me) return { error: "Giriş yapılmamış.", id: null };
@@ -30,6 +30,21 @@ export async function addRefFromUrl(input: { url: string; product: string; shopI
     if (!/^https?:$/.test(u.protocol)) throw new Error();
   } catch {
     return { error: "Geçerli bir görsel adresi değil.", id: null };
+  }
+  // Etsy ilan linki: ilanın kapak görseli resmî Etsy API'siyle alınır (Etsy sayfası açılmaz, tarama yok)
+  let source = u.toString();
+  const lid = /(^|\.)etsy\.com$/i.test(u.hostname) ? u.pathname.match(/\/listing\/(\d{6,})/)?.[1] : undefined;
+  if (lid) {
+    try {
+      const { etsyFetch } = await import("@/lib/etsy");
+      const l = await etsyFetch<{ title?: string; images?: { url_fullxfull?: string; url_570xN?: string }[] }>(`/listings/${lid}?includes=Images`);
+      const img = l.images?.[0]?.url_fullxfull ?? l.images?.[0]?.url_570xN;
+      if (!img) return { error: "Bu ilanın görseli alınamadı.", id: null };
+      u = new URL(img);
+      source = `https://www.etsy.com/listing/${lid}`;
+    } catch {
+      return { error: "Etsy ilanı okunamadı (ilan kaldırılmış olabilir ya da Etsy bağlantısı kopuk). Görselin ekran görüntüsünü Ctrl+V ile yapıştırabilirsin.", id: null };
+    }
   }
   const res = await fetch(u, { signal: AbortSignal.timeout(20000), headers: { "User-Agent": "Mozilla/5.0" } }).catch(() => null);
   const type = res?.headers.get("content-type") ?? "";
@@ -41,7 +56,7 @@ export async function addRefFromUrl(input: { url: string; product: string; shopI
   const path = `${me.id}/refs/${crypto.randomUUID()}.${ext}`;
   const up = await supabase.storage.from("designs").upload(path, buf, { contentType: type, upsert: false });
   if (up.error) return { error: "Depoya yüklenemedi.", id: null };
-  return addRef({ storagePath: path, product: input.product, shopId: input.shopId, sourceUrl: u.toString() });
+  return addRef({ storagePath: path, product: input.product, shopId: input.shopId, sourceUrl: source });
 }
 
 export async function archiveRef(id: string) {
