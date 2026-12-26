@@ -54,29 +54,35 @@ async function liveImages(lid: number): Promise<EditImage[]> {
 /** Düzelt sayfası: ilanın Etsy'deki GÜNCEL hali + eRank bankasındaki rakamlar + öneri adayları (sadece okur) */
 export async function loadListingForEdit(lid: number): Promise<Result<EditData>> {
   try {
+    // hız: Etsy ilanı + görseller ve geçmiş paralel; banka sorguları da paralel (Düzelt sayfası geç açılmasın)
     const { etsyFetch } = await shopAndFetch();
-    const l = await etsyFetch<RawListing>(`/listings/${lid}`);
-    const images = await liveImages(lid);
     const supabase = await createClient();
+    const [l, images, { data: hist }] = await Promise.all([
+      etsyFetch<RawListing>(`/listings/${lid}`),
+      liveImages(lid),
+      supabase.from("listing_edits").select("kind, created_at, before, after").eq("listing_id", lid).order("created_at", { ascending: false }).limit(10),
+    ]);
     const tags = l.tags ?? [];
     const keys = [...new Set(tags.map(norm))];
-    const { data: hit } = keys.length ? await supabase.from("keyword_bank").select("keyword, avg_searches, competition").in("keyword", keys) : { data: [] };
+    // öneri adayları: başlık/etiketlerdeki konu kelimelerini içeren, eRank'te doğrulanmış kelimeler
+    const tokens = [...new Set(norm(l.title + " " + tags.join(" ")).split(/[^a-z0-9]+/))].filter((x) => x.length >= 4 && !SKIP.has(x)).slice(0, 10);
+    const [{ data: hit }, { data: seeds }, { data: rel }, effects] = await Promise.all([
+      keys.length ? supabase.from("keyword_bank").select("keyword, avg_searches, competition").in("keyword", keys) : Promise.resolve({ data: [] as unknown[] }),
+      keys.length ? supabase.from("keyword_seeds").select("seed, status").in("seed", keys).eq("status", "pending") : Promise.resolve({ data: [] as unknown[] }),
+      tokens.length
+        ? supabase
+            .from("keyword_bank")
+            .select("keyword, avg_searches, competition, chars")
+            .or(tokens.map((t) => `keyword.ilike.%${t}%`).join(","))
+            .gte("avg_searches", 5)
+            .lte("chars", 20)
+            .order("avg_searches", { ascending: false })
+            .limit(60)
+        : Promise.resolve({ data: [] as unknown[] }),
+      editEffects(supabase, lid, ((hist ?? []) as { kind: string; created_at: string; before: unknown; after: unknown }[])),
+    ]);
     const bank: EditData["bank"] = {};
     for (const r of (hit ?? []) as { keyword: string; avg_searches: number; competition: number | null }[]) bank[r.keyword] = { searches: r.avg_searches, competition: r.competition };
-    const { data: seeds } = keys.length ? await supabase.from("keyword_seeds").select("seed, status").in("seed", keys).eq("status", "pending") : { data: [] };
-
-    // öneri adayları: başlık/etiketlerdeki konu kelimelerini içeren, eRank'te doğrulanmış (aylık ≥ 20 arama) kelimeler
-    const tokens = [...new Set(norm(l.title + " " + tags.join(" ")).split(/[^a-z0-9]+/))].filter((x) => x.length >= 4 && !SKIP.has(x)).slice(0, 10);
-    const { data: rel } = tokens.length
-      ? await supabase
-          .from("keyword_bank")
-          .select("keyword, avg_searches, competition, chars")
-          .or(tokens.map((t) => `keyword.ilike.%${t}%`).join(","))
-          .gte("avg_searches", 5)
-          .lte("chars", 20)
-          .order("avg_searches", { ascending: false })
-          .limit(60)
-      : { data: [] };
     const mine = new Set(keys);
     const ideas = ((rel ?? []) as { keyword: string; avg_searches: number; competition: number | null }[])
       .filter((r) => !mine.has(norm(r.keyword)))
@@ -85,8 +91,6 @@ export async function loadListingForEdit(lid: number): Promise<Result<EditData>>
       .slice(0, 24)
       .map((r) => ({ keyword: r.keyword, searches: r.avg_searches, competition: r.competition }));
 
-    const { data: hist } = await supabase.from("listing_edits").select("kind, created_at, before, after").eq("listing_id", lid).order("created_at", { ascending: false }).limit(10);
-    const effects = await editEffects(supabase, lid, ((hist ?? []) as { kind: string; created_at: string; before: unknown; after: unknown }[]));
     return {
       ok: true,
       data: {
