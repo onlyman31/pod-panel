@@ -27,6 +27,8 @@ type Props = {
   ads?: AdRow[];
   adKeywords?: AdKw[];
   covers?: Record<number, CoverCheck>;
+  /** eRank kelime bankası ve doğrulama sırası */
+  kw?: { bank: number; done: number; wait: number };
   totals: { visits: number | null; orders: number; revenue: number; conversion: number | null; favorites: number | null } | null;
 };
 
@@ -95,7 +97,7 @@ function downloadCsv(name: string, csv: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap, stats, all, statDay, carts, totals, soldCount, badges: badges0 = {}, sources = {}, ads = [], adKeywords = [], covers: covers0 = {} }: Props) {
+export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap, stats, all, statDay, carts, totals, soldCount, badges: badges0 = {}, sources = {}, ads = [], adKeywords = [], covers: covers0 = {}, kw }: Props) {
   const [badges, setBdg] = useState<Record<number, string[]>>(badges0);
   const router = useRouter();
   const [tab, setTab] = useState<"ilan" | "kelime" | "reklam" | "kaynak">("ilan");
@@ -634,6 +636,15 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
             </>
           )}
 
+          {tab === "kelime" && kw && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-white px-4 py-3 text-[13px]">
+              <span className="font-bold">eRank kelime bankası</span>
+              <span className="rounded-full bg-ok-bg px-2.5 py-0.5 font-semibold text-ok">{kw.bank.toLocaleString("tr-TR")} kelime</span>
+              <span className="rounded-full bg-[#eef3ff] px-2.5 py-0.5 font-semibold text-[#2f4fb8]">{kw.done.toLocaleString("tr-TR")} arama kontrol edildi</span>
+              <span className="rounded-full bg-[#fff6e0] px-2.5 py-0.5 font-semibold text-[#8a5a00]">{kw.wait.toLocaleString("tr-TR")} arama sırada</span>
+              <span className="text-xs text-muted">Aşağıdaki havuz ilanlarındaki etiketlerin performansı; banka ise eRank&apos;te doğrulanmış kelimeler.</span>
+            </div>
+          )}
           {tab === "kelime" && (
             <PoolView
               pool={pool}

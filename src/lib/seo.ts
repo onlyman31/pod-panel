@@ -323,8 +323,9 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   for (const row of strong) if (!NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, false);
   // ürün etiketlerinden en fazla 2 (comfort colors shirt, comfort colors 1717 gibi)
   for (const row of broad) if (tags.filter((t) => PRODUCT_TAG.test(t.k)).length < 3 && PRODUCT_TAG.test(row.keyword) && !NOT_THIS_PRODUCT.test(row.keyword)) addTag(row, true);
-  // Hâlâ 13 değilse: eRank'te olan, tasarıma uyan ama daha az aranan kelimelerle 13'e tamamla (13 zorunlu)
-  if (tags.length < MAX_TAGS) {
+  // Ercan (26 Ara 2026): arama/rakip kuralına uymayan kelimeler 13'e tamamlamak için bile KULLANILMAZ;
+  // eksik kalırsa eRank'te ek arama yapılır (aşağıdaki not). lowPool artık etikete girmez.
+  if (tags.length < MAX_TAGS && opts.lowPool && false) {
     const low = (opts.lowPool ?? [])
       .filter((r) => !isBlocked(r.keyword, opts.custom) && tagOk(r) && !NOT_THIS_PRODUCT.test(r.keyword) && trueForDesign(r.keyword))
       .sort((a, b) => b.avg_searches - a.avg_searches);

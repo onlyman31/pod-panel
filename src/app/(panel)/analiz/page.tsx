@@ -291,7 +291,13 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
     sources[lid] = d.ref_id ? (winnerRefs.has(d.ref_id) ? "aile" : "referans") : d.card_id ? "trend" : sources[lid] ?? "trend";
   }
   // Reklam (Veri yükleme'den)
-  const [{ data: adl }, { data: adk }] = await Promise.all([pAdl, pAdk]);
+  const [{ data: adl }, { data: adk }, { count: kwBank }, { count: kwDone }, { count: kwWait }] = await Promise.all([
+    pAdl,
+    pAdk,
+    supabase.from("keyword_bank").select("keyword", { count: "exact", head: true }),
+    supabase.from("keyword_seeds").select("seed", { count: "exact", head: true }).neq("status", "pending"),
+    supabase.from("keyword_seeds").select("seed", { count: "exact", head: true }).eq("status", "pending"),
+  ]);
   // tablo henüz yoksa (göç çalışmadıysa) boş döner
   const { data: bdg } = await pBdg;
   const badges: Record<number, string[]> = {};
@@ -343,6 +349,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
       ads={(adl ?? []) as AdRow[]}
       adKeywords={(adk ?? []) as AdKw[]}
       covers={covers}
+      kw={{ bank: kwBank ?? 0, done: kwDone ?? 0, wait: kwWait ?? 0 }}
       totals={tot ? { visits: (tot.visits as number | null) ?? null, orders: tot.orders as number, revenue: Number(tot.revenue), conversion: tot.conversion == null ? null : Number(tot.conversion), favorites: (tot.favorites as number | null) ?? null } : null}
     />
   );
