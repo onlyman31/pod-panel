@@ -15,13 +15,15 @@ export async function POST(req: NextRequest) {
   const text = String(form?.get("text") ?? "").trim().slice(0, 500);
   const style = String(form?.get("style") ?? "").slice(0, 120);
   const shopId = String(form?.get("shopId") ?? "") || null;
+  // Custom: müşterinin kendi yazısıyla basılan, kişiselleştirmeli ilan (SEO "kişiye özel" görür, taslakta kişiselleştirme kutusu açılır)
+  const isCustom = form?.get("custom") === "1";
   if (!(file instanceof File) || !text) return NextResponse.json({ ok: false, error: "Görsel ya da metin eksik." });
   if (file.size > 15_000_000) return NextResponse.json({ ok: false, error: "Görsel çok büyük." });
   // telif / marka kontrolü: yasaklı kelime içeren metin kaydedilmez
   if (isBlocked(text, await loadIpTerms(supabase))) return NextResponse.json({ ok: false, error: "Metinde marka / telif riski olan bir kelime var; kaydedilmedi." });
   const { data: row, error } = await supabase
     .from("designs")
-    .insert({ shop_id: shopId, group_title: "Metin tasarım", product_type: "tshirt", concept: `Metin tasarım: "${text}" · ${style}`, prompt: `text-design: ${style}`, quality: "high", prep_report: { placement: "buyuk", text_design: { text, style } }, width: 1536, height: 1920, status: "pending", studio: true })
+    .insert({ shop_id: shopId, group_title: isCustom ? "Custom metin" : "Metin tasarım", product_type: "tshirt", concept: isCustom ? `Kişiye özel metin tasarım (custom text, personalized): müşterinin yazısı, örnek "${text}" · ${style}` : `Metin tasarım: "${text}" · ${style}`, prompt: `text-design: ${style}`, quality: "high", prep_report: { placement: "buyuk", text_design: { text, style, custom: isCustom } }, width: 1536, height: 1920, status: "pending", studio: true })
     .select("id")
     .single();
   if (error || !row) return NextResponse.json({ ok: false, error: "Kayıt açılamadı." });

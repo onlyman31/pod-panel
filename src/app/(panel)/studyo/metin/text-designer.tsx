@@ -5,9 +5,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CAT_TR, FONTS, fontFile } from "@/lib/text-fonts";
 import { draw, H, SHIRTS, STYLES, W, type Style } from "@/lib/text-draw";
 
-export function TextDesigner({ shops }: { shops: { id: string; name: string }[] }) {
+type Shirt = { name: string; bg: string; dark: boolean };
+
+export function TextDesigner({ shops, colors }: { shops: { id: string; name: string }[]; colors: Shirt[] | null }) {
+  const palette = colors ?? SHIRTS;
   const [text, setText] = useState("");
-  const [shirt, setShirt] = useState(SHIRTS[0]);
+  const [shirt, setShirt] = useState<Shirt>(palette.find((s) => s.name === "Ivory") ?? palette[0]);
+  // Hazır yazı: yazıyı biz yazarız (normal ilan). Custom: müşterinin yazısı (kişiselleştirmeli ilan), kapakta örnek yazı.
+  const [mode, setMode] = useState<"hazir" | "custom">("hazir");
+  const [even, setEven] = useState(false);
+  const fileRef = useRef<HTMLInputElement | null>(null);
   const [ready, setReady] = useState(false);
   const [custom, setCustom] = useState<string[]>([]);
   const [picked, setPicked] = useState<Record<string, [string, string?]>>({});
@@ -55,9 +62,9 @@ export function TextDesigner({ shops }: { shops: { id: string; name: string }[] 
     if (!ready) return;
     for (const st of STYLES) {
       const c = refs.current[st.id];
-      if (c) draw(c, st, lines.length && lines.some(Boolean) ? lines : ["Your Text", "Goes Here"], picked[st.id] ?? st.fonts, ink, accent);
+      if (c) draw(c, st, lines.length && lines.some(Boolean) ? lines : ["Your Text", "Goes Here"], picked[st.id] ?? st.fonts, ink, accent, even);
     }
-  }, [ready, lines, picked, ink, accent]);
+  }, [ready, lines, picked, ink, accent, even]);
 
   const save = async (st: Style) => {
     if (!lines.some(Boolean)) return setMsg((m) => ({ ...m, [st.id]: "Önce metni yaz." }));
@@ -66,7 +73,7 @@ export function TextDesigner({ shops }: { shops: { id: string; name: string }[] 
     c.width = W;
     c.height = H;
     const fonts = picked[st.id] ?? st.fonts;
-    draw(c, st, lines, fonts, ink, accent);
+    draw(c, st, lines, fonts, ink, accent, even);
     const blob: Blob | null = await new Promise((ok) => c.toBlob(ok, "image/png"));
     if (!blob) return setMsg((m) => ({ ...m, [st.id]: "Görsel oluşturulamadı." }));
     const fd = new FormData();
@@ -74,6 +81,7 @@ export function TextDesigner({ shops }: { shops: { id: string; name: string }[] 
     fd.append("text", lines.filter(Boolean).join(" / "));
     fd.append("style", `${st.label} · ${fonts.filter(Boolean).join(" + ")} · ${shirt.name} için`);
     if (shop) fd.append("shopId", shop);
+    if (mode === "custom") fd.append("custom", "1");
     const r = await fetch("/api/designs/text", { method: "POST", body: fd }).then((x) => x.json()).catch(() => ({ ok: false, error: "Bağlantı hatası." }));
     setMsg((m) => ({ ...m, [st.id]: r.ok ? "✓ Kaydedildi — Oluşturulan tasarımlar'da" : (r.error ?? "Kaydedilemedi.") }));
   };
@@ -100,12 +108,31 @@ export function TextDesigner({ shops }: { shops: { id: string; name: string }[] 
         <p className="text-sm text-muted">Metni yaz (her satır ayrı satır olur). Panel çok satan yazılı tişört tarzlarında hazır yerleşimleri gösterir; beğendiğinin fontunu değiştirip &quot;Tasarım olarak kaydet&quot;e bas. Yapay zekâ kullanılmaz, ücret yok. Fontların hepsi ticari kullanıma serbest (OFL / Apache).</p>
       </header>
 
-      <section className="grid gap-4 rounded-2xl border border-line bg-white p-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="inline-flex rounded-xl border border-line bg-white p-1">
+          {([
+            ["hazir", "Hazır yazı", "Yazıyı biz yazarız: İncil sözü, sevgililer, mizah… Normal ilan olur."],
+            ["custom", "Custom (müşterinin yazısı)", "Kapakta örnek yazı olur; ilana kişiselleştirme kutusu açılır, müşteri kendi yazısını girer."],
+          ] as const).map(([k, t, tip]) => (
+            <button key={k} type="button" title={tip} onClick={() => { setMode(k); if (k === "custom" && !text.trim()) setText("Your Text\nGoes Here"); }} className={"h-9 cursor-pointer rounded-lg px-4 text-sm font-semibold " + (mode === k ? "bg-ink text-white" : "text-muted hover:text-ink")}>
+              {t}
+            </button>
+          ))}
+        </div>
+        <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-[13px] font-semibold">
+          <input type="checkbox" checked={even} onChange={(e) => setEven(e.target.checked)} className="accent-[#2f6fdb]" /> Satırlar eşit boy
+        </label>
+        <span className="text-[12.5px] text-muted">
+          {mode === "custom" ? "Custom: kapakta örnek yazı (Your Text Here gibi) olur; kaydedilen tasarım kişiselleştirmeli ilan olarak hazırlanır." : "Her satır kendi genişliğini doldurur; kısa satır büyük görünür. Eşit istersen kutuyu işaretle."}
+        </span>
+      </div>
+
+      <section className="grid gap-4 rounded-2xl border border-line bg-white p-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder={"Mama Needs Coffee\nBefore Talking"} className="w-full resize-none rounded-xl border border-line-strong p-3 text-lg outline-none focus:border-accent" />
         <div className="flex flex-col gap-3">
           <div className="text-[12px] font-bold uppercase tracking-wide text-muted">Önizleme tişört rengi</div>
-          <div className="flex flex-wrap gap-1.5">
-            {SHIRTS.map((s) => (
+          <div className="flex max-h-[168px] flex-wrap gap-1.5 overflow-y-auto pr-1">
+            {palette.map((s) => (
               <button key={s.name} type="button" title={s.name} onClick={() => setShirt(s)} className={"h-8 cursor-pointer rounded-full border-2 px-2.5 text-[11px] font-bold " + (shirt.name === s.name ? "border-accent" : "border-line")} style={{ background: s.bg, color: s.dark ? "#fff" : "#222" }}>
                 {s.name}
               </button>
@@ -168,15 +195,26 @@ export function TextDesigner({ shops }: { shops: { id: string; name: string }[] 
         })}
       </div>
 
-      <section className="flex flex-col gap-2 rounded-2xl border border-line bg-white p-5">
-        <h2 className="text-[15px] font-bold">Kendi fontunu ekle</h2>
-        <p className="text-[13px] text-muted">Lisansını aldığın bir fontu (.ttf, .otf, .woff2) ekleyebilirsin; sadece sen görürsün. Kişisel kullanım lisanslı fontlar (ör. çoğu DaFont fontu) tişörtte kullanılamaz.</p>
-        <label className="flex items-center gap-2 text-[13px]">
-          <input type="checkbox" checked={license} onChange={(e) => setLicense(e.target.checked)} className="accent-[#2f6fdb]" /> Bu fontun ticari (tişört satışı) lisansı bende var
-        </label>
-        <input type="file" accept=".ttf,.otf,.woff,.woff2" onChange={(e) => uploadFont(e.target.files?.[0] ?? null)} className="text-sm" />
-        {fontMsg && <div className="text-[12.5px] font-semibold text-muted">{fontMsg}</div>}
-        <div className="text-[12px] text-muted">Panelde hazır {allFamilies.length} font var.</div>
+      <section className="flex flex-col gap-3 rounded-2xl border border-line bg-white p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-[15px] font-bold">Kendi fontunu ekle</h2>
+            <p className="max-w-2xl text-[13px] text-muted">Lisansını aldığın bir fontu (.ttf, .otf, .woff2) ekleyebilirsin; sadece sen görürsün. Kişisel kullanım lisanslı fontlar (ör. çoğu DaFont fontu) tişörtte kullanılamaz.</p>
+          </div>
+          <span className="rounded-full bg-[#f4f6fb] px-3 py-1 text-[12px] font-semibold text-muted">Panelde hazır {allFamilies.length} font</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-line-strong px-3 py-2 text-[13px] font-semibold">
+            <input type="checkbox" checked={license} onChange={(e) => setLicense(e.target.checked)} className="accent-[#2f6fdb]" /> Bu fontun ticari (tişört satışı) lisansı bende var
+          </label>
+          <button type="button" disabled={!license} onClick={() => fileRef.current?.click()} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-ink px-4 text-sm font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">
+            📁 Font dosyası seç
+          </button>
+          <input ref={fileRef} type="file" accept=".ttf,.otf,.woff,.woff2" onChange={(e) => { uploadFont(e.target.files?.[0] ?? null); e.target.value = ""; }} className="hidden" />
+          {!license && <span className="text-[12.5px] text-muted">Önce lisans kutusunu işaretle.</span>}
+          {fontMsg && <span className={"text-[12.5px] font-semibold " + (fontMsg.startsWith("✓") ? "text-ok" : "text-muted")}>{fontMsg}</span>}
+        </div>
+        {custom.length > 0 && <div className="text-[12.5px] text-muted">Senin fontların: {custom.join(", ")}</div>}
       </section>
     </div>
   );

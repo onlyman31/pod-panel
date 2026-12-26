@@ -34,7 +34,7 @@ function fit(ctx: CanvasRenderingContext2D, text: string, font: (px: number) => 
   return px;
 }
 
-export function draw(c: HTMLCanvasElement, st: Style, lines: string[], fonts: [string, string?], ink: string, accent: string) {
+export function draw(c: HTMLCanvasElement, st: Style, lines: string[], fonts: [string, string?], ink: string, accent: string, even = false) {
   const ctx = c.getContext("2d")!;
   const sx = c.width / W;
   ctx.setTransform(sx, 0, 0, sx, 0, 0);
@@ -60,6 +60,11 @@ export function draw(c: HTMLCanvasElement, st: Style, lines: string[], fonts: [s
     rows = L.map((t) => ({ t: t.toUpperCase(), f: A, px: fit(ctx, t.toUpperCase(), A, maxW, 360) }));
   } else {
     rows = L.map((t, i) => ({ t, f: i === 0 || st.kind !== "yay" ? A : B, px: fit(ctx, t, i === 0 || st.kind !== "yay" ? A : B, maxW, 420) }));
+  }
+  // "Satırlar eşit boy": her satır en dar satırın boyuna iner (yoksa her satır genişliği doldurur, kısa satır büyük görünür)
+  if (even && rows.length > 1) {
+    const m = Math.min(...rows.map((r) => r.px));
+    rows = rows.map((r) => ({ ...r, px: m }));
   }
   // toplam yükseklik tuvale sığsın
   const gap = 0.12;
