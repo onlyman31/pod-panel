@@ -16,9 +16,9 @@ export async function POST(req: NextRequest) {
   if (file.size > 5_000_000) return NextResponse.json({ ok: false, error: "Dosya çok büyük (en fazla 5 MB)." });
   // mağaza adı: kutuya yazılan ya da dosya adı ("PineTrailCo - Shop listings.csv" → PineTrailCo)
   const shop = (String(form?.get("shop") ?? "").trim() || file.name.replace(/\.csv$/i, "").split(/\s*[-_]\s*shop/i)[0].trim() || "rakip").slice(0, 60);
-  const { rows, error } = rakipFromCsv(await file.text(), shop);
+  const { rows, skipped = 0, error } = rakipFromCsv(await file.text(), shop);
   if (error) return NextResponse.json({ ok: false, error });
-  if (!rows.length) return NextResponse.json({ ok: false, error: "Dosyada okunabilir ilan bulunamadı." });
+  if (!rows.length) return NextResponse.json({ ok: false, error: skipped ? `Dosyadaki ${skipped} ilanın hiçbiri tişört değil; mağaza alınmadı.` : "Dosyada okunabilir ilan bulunamadı." });
 
   const { data: prevRows } = await supabase.from("rakip_listings").select("listing_id").in("listing_id", rows.map((r) => r.listing_id));
   const prev = new Set(((prevRows ?? []) as { listing_id: number }[]).map((r) => r.listing_id));
@@ -33,7 +33,7 @@ export async function POST(req: NextRequest) {
   await supabase.from("rakip_shops").upsert({ shop, sales30, active, uploaded_at: new Date().toISOString() }, { onConflict: "owner_id,shop" });
   if (!active) {
     await supabase.from("data_uploads").insert({ kind: "rakip", period: shop, summary: { okRows: rows.length, winners: 0, queued: 0, pasif: true } });
-    return NextResponse.json({ ok: true, report: { shop, rows: rows.length, fresh: rows.filter((r) => !prev.has(r.listing_id)).length, updated: rows.filter((r) => prev.has(r.listing_id)).length, winners: 0, tags: 0, blocked: 0, inBank: 0, already: 0, queued: 0, pasif: sales30 != null ? `Son 30 gün satışı ${sales30} (en az ${SHOP_MIN_SALES30} olmalı)` : "Hiçbir ilanı günde 5+ görüntülenmiyor" } });
+    return NextResponse.json({ ok: true, report: { shop, skipped, rows: rows.length, fresh: rows.filter((r) => !prev.has(r.listing_id)).length, updated: rows.filter((r) => prev.has(r.listing_id)).length, winners: 0, tags: 0, blocked: 0, inBank: 0, already: 0, queued: 0, pasif: sales30 != null ? `Son 30 gün satışı ${sales30} (en az ${SHOP_MIN_SALES30} olmalı)` : "Hiçbir ilanı günde 5+ görüntülenmiyor" } });
   }
 
   // kazananların etiketleri → eRank doğrulama sırası (bankada ya da sırada olanlar tekrar eklenmez)
@@ -59,5 +59,5 @@ export async function POST(req: NextRequest) {
     }
   }
   await supabase.from("data_uploads").insert({ kind: "rakip", period: shop, summary: { okRows: rows.length, winners: winners.length, queued } });
-  return NextResponse.json({ ok: true, report: { shop, rows: rows.length, fresh: rows.filter((r) => !prev.has(r.listing_id)).length, updated: rows.filter((r) => prev.has(r.listing_id)).length, winners: winners.length, tags: cand.length + blocked, blocked, inBank, already, queued } });
+  return NextResponse.json({ ok: true, report: { shop, skipped, rows: rows.length, fresh: rows.filter((r) => !prev.has(r.listing_id)).length, updated: rows.filter((r) => prev.has(r.listing_id)).length, winners: winners.length, tags: cand.length + blocked, blocked, inBank, already, queued } });
 }

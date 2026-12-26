@@ -29,8 +29,20 @@ export function parseCsv(text: string): string[][] {
 
 const num = (s: string | undefined) => Number(String(s ?? "").replace(/[^\d.]/g, "")) || 0;
 
+/** Tişört ilanı mı: başlıkta shirt/tee geçmeli; sweatshirt, hoodie, kupa, kılıf, poster vb. değil */
+const NOT_TEE = /\b(sweat ?shirts?|hoodies?|crewnecks?|sweaters?|jackets?|fleece|mugs?|tumblers?|cups?|cases?|phone|posters?|prints?|canvas|stickers?|ornaments?|blankets?|pillows?|totes?|bags?|hats?|caps?|beanies?|onesies?|bodysuits?|socks|aprons?|candles?|signs?|decor|necklaces?|earrings?|bracelets?|keychains?|magnets?|cards?)\b/i;
+const TEE = /\b(t-?shirts?|t shirts?|tshirts?|shirts?|tees?)\b/i;
+/** Ana ürün başlığın ilk parçasından anlaşılır ("Loon Shirt, … Sweater" → tişört; "Loon Sweatshirt, … Tee" → değil) */
+export const isTee = (title: string) => {
+  const first = title.split(/[,:|–-]\s/)[0];
+  const clean = (x: string) => x.replace(/\bt-?shirts?\b|\bt shirts?\b/gi, " tee ");
+  if (NOT_TEE.test(clean(first))) return false;
+  if (TEE.test(first)) return true;
+  return TEE.test(title) && !NOT_TEE.test(clean(title));
+};
+
 /** eRank CSV → satırlar. Sütun adlarına göre okur (sıra değişse de çalışır). */
-export function rakipFromCsv(text: string, shop: string): { rows: RakipRow[]; error?: string } {
+export function rakipFromCsv(text: string, shop: string): { rows: RakipRow[]; skipped?: number; error?: string } {
   const t = parseCsv(text.replace(/^\uFEFF/, ""));
   if (t.length < 2) return { rows: [], error: "Dosyada satır yok." };
   const h = t[0].map((x) => x.trim().toUpperCase());
@@ -39,10 +51,13 @@ export function rakipFromCsv(text: string, shop: string): { rows: RakipRow[]; er
   if (iT < 0 || iTags < 0 || iId < 0) return { rows: [], error: "Bu dosya eRank mağaza ilan listesine benzemiyor (LISTING, TAGS, LISTING ID sütunları yok)." };
   const rows: RakipRow[] = [];
   const seen = new Set<number>();
+  let skipped = 0;
   for (const r of t.slice(1)) {
     const id = num(r[iId]);
     if (!id || seen.has(id)) continue; // aynı ilan iki kez geldiyse bir kez sayılır
     seen.add(id);
+    // sadece tişört ilanları: sweatshirt, kupa, kılıf, çanta vb. alınmaz
+    if (!isTee(r[iT] ?? "")) { skipped++; continue; }
     rows.push({
       listing_id: id,
       shop,
@@ -56,7 +71,7 @@ export function rakipFromCsv(text: string, shop: string): { rows: RakipRow[]; er
       price: iP >= 0 ? num(r[iP]) || null : null,
     });
   }
-  return { rows };
+  return { rows, skipped };
 }
 
 /** Mağaza aktif mi: son 30 gün satışı girildiyse en az 30; girilmediyse en az bir ilanı günde 5+ görüntüleniyor olmalı.

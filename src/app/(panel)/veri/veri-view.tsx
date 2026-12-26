@@ -385,7 +385,7 @@ function RakipUpload() {
   const [shop, setShop] = useState("");
   const [sales30, setSales30] = useState("");
   const [busy, setBusy] = useState(false);
-  const [res, setRes] = useState<{ ok: boolean; error?: string; report?: { shop: string; rows: number; fresh: number; updated: number; winners: number; tags: number; blocked: number; inBank: number; already: number; queued: number; pasif?: string } } | null>(null);
+  const [res, setRes] = useState<{ ok: boolean; error?: string; report?: { shop: string; skipped?: number; rows: number; fresh: number; updated: number; winners: number; tags: number; blocked: number; inBank: number; already: number; queued: number; pasif?: string } } | null>(null);
   const router = useRouter();
   const pick = (f: File | null) => {
     setFile(f);
@@ -438,7 +438,7 @@ function RakipUpload() {
       {res && !res.ok && <div className="rounded-xl bg-warn-bg px-4 py-3 text-sm font-semibold text-warn">{res.error}</div>}
       {res?.ok && res.report && (
         <div className="flex flex-col gap-1 rounded-xl border border-[#bfe3cf] bg-ok-bg/60 p-4 text-[13px] text-ink">
-          <div className="font-bold text-ok">✓ {res.report.shop}: {res.report.rows} ilan kaydedildi ({res.report.fresh} yeni, {res.report.updated} güncellendi)</div>
+          <div className="font-bold text-ok">✓ {res.report.shop}: {res.report.rows} tişört ilanı kaydedildi ({res.report.fresh} yeni, {res.report.updated} güncellendi){res.report.skipped ? ` · ${res.report.skipped} tişört olmayan ilan (sweatshirt, kupa, çanta…) alınmadı` : ""}</div>
           {res.report.pasif && <div className="rounded-lg bg-[#fff6dc] px-3 py-2 font-semibold text-[#92650a]">⚠ Pasif mağaza: {res.report.pasif}. Satmayan mağaza kalıba ve kelime bankasına katılmadı.</div>}
           <div>{res.report.winners} kazanan ilan (satışı olan ya da günde 10+ görüntülenen) · {res.report.tags} farklı etiket</div>
           <div>{res.report.queued} yeni kelime eRank doğrulama sırasına girdi · {res.report.inBank} zaten bankada · {res.report.already} zaten sırada · {res.report.blocked} marka / telif / uygunsuz diye alınmadı</div>
