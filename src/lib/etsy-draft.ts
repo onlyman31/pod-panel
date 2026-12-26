@@ -323,6 +323,13 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   const listing = await etsyFetch<{ listing_id: number }>(`/shops/${shop}/listings`, { method: "POST", form });
   const lid = listing.listing_id;
   await setState({ listingId: lid, cover: cover?.template_name, sku, section: sec.title ?? undefined });
+  // Mağaza analizi (Kaynaklar) bir sonraki "Etsy'den çek"i beklemeden bu taslağı görsün — sadece panelin kendi kaydı
+  try {
+    await supabase.from("shop_listings").upsert(
+      [{ listing_id: lid, shop_id: Number(shop), state: "draft", title: form.title, tags, price: minP, sku, section_id: sec.id ?? null, etsy_created_at: new Date().toISOString(), synced_at: new Date().toISOString() }],
+      { onConflict: "owner_id,listing_id" },
+    );
+  } catch {}
 
   // kişiselleştirme: fotoğraf yükleme sorusu (Etsy'nin yeni çoklu soru yapısı); olmazsa tek metin kutusu
   if (personal) {
