@@ -161,19 +161,30 @@ export function cleanText(t: string) {
 }
 
 /** Yakın tekrar etiketleri yakalamak için anlam anahtarı (çoğul eki, "day", tee/tshirt farkı yok sayılır) */
+/**
+ * Aynı anlamdaki etiketleri tek sayar (Ercan: 13 hakkı tekrar etmeden, farklı aramalara hitap edecek şekilde dolu dolu kullan).
+ * "hiking gifts" = "hiker gifts" = "hiking gift"; "vintage bear" = "vintage bear shirt"; tee/tshirt/shirt eki tek başına fark yaratmaz.
+ */
 export function dupKey(k: string) {
-  const stop = new Set(["day", "the", "a", "for", "and", "of", "t"]);
-  return [
+  const stop = new Set(["day", "the", "a", "for", "and", "of", "t", "shirt", "gifts", "idea", "ideas"]);
+  const stem = (w: string) => {
+    if (w.length > 5 && w.endsWith("ing")) return w.slice(0, -3);
+    if (w.length >= 5 && w.endsWith("er") && !/[thvdn]er$/.test(w)) return w.slice(0, -2);
+    return w;
+  };
+  const words = [
     ...new Set(
       k
         .split(" ")
         .map((w) => (w === "tee" || w === "tees" || w === "tshirt" || w === "t-shirt" || w === "shirts" ? "shirt" : w))
+        .map((w) => (w === "present" || w === "presents" ? "gift" : w))
         .map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
+        .map(stem)
         .filter((w) => !stop.has(w)),
     ),
-  ]
-    .sort()
-    .join(" ");
+  ].sort();
+  // tek başına "shirt" / "gift" kalırsa yine ayırt edici say (ör. "comfort colors shirt" ile "comfort colors" aynı)
+  return words.join(" ") || k;
 }
 
 /** Banktaki doğrulanmış kelimelerden başlık, etiket ve açıklama yazar; etiketleri sunucuda tekrar denetler */
