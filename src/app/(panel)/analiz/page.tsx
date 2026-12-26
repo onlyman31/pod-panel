@@ -199,8 +199,12 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
         tR += rv;
       }
     }
+    const lastTs: Record<number, number> = {};
+    for (const t of txs) if (t.listing_id) lastTs[t.listing_id] = Math.max(lastTs[t.listing_id] ?? 0, new Date(t.created_at).getTime());
+    const nowT = nowMs();
     for (const r of rows) {
       const id = r.listing_id;
+      r.last_sale_days = lastTs[id] ? Math.floor((nowT - lastTs[id]) / 86_400_000) : null;
       all[id] = { ...(all[id] ?? zero()), orders: allTx[id]?.o ?? 0, revenue: Math.round((allTx[id]?.r ?? 0) * 100) / 100 };
       stats[id] = { ...(stats[id] ?? zero()), orders: perTx[id]?.o ?? 0, revenue: Math.round((perTx[id]?.r ?? 0) * 100) / 100 };
     }

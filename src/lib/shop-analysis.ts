@@ -13,6 +13,8 @@ export type ListingRow = {
   image_url: string | null;
   url: string | null;
   etsy_created_at: string | null;
+  /** son satıştan bu yana geçen gün (Etsy sipariş kayıtlarından); hiç satış yoksa null */
+  last_sale_days?: number | null;
 };
 
 /** Dönem rakamı eklenmiş satır (dönem verisi yoksa null) */
@@ -84,7 +86,11 @@ export function statusOf(r: Row): { label: string; tone: "warn" | "mid" | "ok" |
   if (r.state === "draft") return { label: "Taslak", tone: "gray" };
   if (r.age < 30) return { label: "Yeni", tone: "gray" };
   if (isDead(r)) return { label: "Ölü ilan", tone: "warn" };
-  if (r.all && r.all.orders > 0) return { label: "Satış yapıyor", tone: "ok" };
+  if (r.all && r.all.orders > 0) {
+    // son 30 günde satış yoksa artık "satış yapıyor" değil: eskiden satmış, durmuş
+    if (r.last_sale_days != null && r.last_sale_days > 30) return { label: "Satışı durdu", tone: "mid" };
+    return { label: "Satış yapıyor", tone: "ok" };
+  }
   if (r.favorites === 0) return { label: "Görünüyor, ilgi yok", tone: "mid" };
   if (r.score < 50) return { label: "Zayıf SEO", tone: "mid" };
   return { label: "Normal", tone: "ok" };
@@ -101,8 +107,10 @@ export function statusHelp(r: Row): { title: string; meaning: string; advice: st
       return { title: st.label, meaning: `Aramalarda görünüyor ama kimse favoriye eklememiş (${v}). Müşteri görüyor, tıklamıyor ya da beğenmiyor.`, advice: "Büyük ihtimalle kapak mockup'ı: katlı Ivory ya da manken mockup'ı dene, tasarım küçük görsellerde okunuyor mu bak. Fiyatı benzerleriyle karşılaştır." };
     case "Zayıf SEO":
       return { title: st.label, meaning: `Başlık/etiket puanı düşük (${r.score}/100). Etsy ilanı doğru aramalarla eşleştiremiyor.`, advice: "Düzelt sayfasında başlıktaki tekrarları çıkar, 13 etiketi uzun kuyruk kelimelerle doldur, ana kelimeyi başa al." };
+    case "Satışı durdu":
+      return { title: st.label, meaning: `Eskiden satış yapmış (toplam ${r.all?.orders ?? 0} satış) ama son satış ${r.last_sale_days} gün önce; son 30 günde hiç satmadı.`, advice: "Sezonu geçmiş olabilir; değilse fiyatı, kapak görselini ve etiketleri rakiplerle karşılaştır. Ana görseline dokunmadan önce düşün: bir zamanlar satan görsel bu." };
     case "Satış yapıyor":
-      return { title: st.label, meaning: `Bu ilan satış yapmış (${v}).`, advice: "Kazanan ilan: ana görseline dokunma. Aynı tasarımın başka renk/ürün çeşitlerini ve benzerlerini çıkar." };
+      return { title: st.label, meaning: `Bu ilan son 30 günde satış yaptı (${v}${r.last_sale_days != null ? ` · son satış ${r.last_sale_days === 0 ? "bugün" : `${r.last_sale_days} gün önce`}` : ""}).`, advice: "Kazanan ilan: ana görseline dokunma. Aynı tasarımın başka renk/ürün çeşitlerini ve benzerlerini çıkar." };
     case "Taslak":
       return { title: st.label, meaning: "Henüz yayında değil.", advice: "Mockup ve SEO hazırsa yayınla." };
     case "Yeni":
