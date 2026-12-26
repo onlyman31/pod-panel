@@ -1,6 +1,6 @@
 /** Düzeltme takibi: Düzelt sayfasından yapılan değişikliğin öncesi ve sonrası karşılaştırılır. */
 export type FixRes = "bekle" | "iyi" | "ayni" | "kotu";
-export type FixTrack = { at: string; kinds: string[]; res: FixRes; info: string };
+export type FixTrack = { at: string; kinds: string[]; res: FixRes; info: string; since?: { sales: number; views: number | null; favs: number | null } };
 
 const DAY = 86_400_000;
 const KIND_TR: Record<string, string> = { metin: "başlık/etiket", gorsel_sira: "görsel sırası", gorsel_ekle: "görsel eklendi", gorsel_sil: "görsel silindi" };

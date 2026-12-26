@@ -1261,6 +1261,14 @@ function FixedSummary({ rows }: { rows: Row[] }) {
                 <div className="truncate text-[11.5px] text-muted">
                   ✏️ {new Date(r.fix!.at).toLocaleDateString("tr-TR", { day: "numeric", month: "long" })} · {r.fix!.kinds.join(", ")} · {r.fix!.info}
                 </div>
+                {r.fix!.since && (
+                  <div className="mt-1 flex flex-wrap gap-1 text-[11px] font-semibold">
+                    <span className="text-muted">Düzeltmeden beri:</span>
+                    <span className={"rounded-full px-2 py-0.5 " + (r.fix!.since.sales ? "bg-ok-bg text-ok" : "bg-[#f1f2f5] text-muted")}>🛒 {r.fix!.since.sales ? `${r.fix!.since.sales} satış geldi` : "satış yok"}</span>
+                    {r.fix!.since.favs != null && <span className={"rounded-full px-2 py-0.5 " + (r.fix!.since.favs ? "bg-[#fdecef] text-[#c2416b]" : "bg-[#f1f2f5] text-muted")}>❤ {r.fix!.since.favs ? `${r.fix!.since.favs} favori aldı` : "favori yok"}</span>}
+                    {r.fix!.since.views != null && <span className={"rounded-full px-2 py-0.5 " + (r.fix!.since.views ? "bg-[#eef3ff] text-[#2f4fb8]" : "bg-[#f1f2f5] text-muted")}>👁 {r.fix!.since.views ? `${r.fix!.since.views} görüntülenme aldı` : "görüntülenme yok"}</span>}
+                  </div>
+                )}
               </div>
               <a href={`/analiz/duzelt/${r.listing_id}`} className="shrink-0 rounded-lg border border-line-strong px-2.5 py-1 text-[12px] font-semibold hover:border-accent hover:text-accent">Düzelt</a>
               <a href={`https://www.etsy.com/listing/${r.listing_id}`} target="_blank" rel="noreferrer" className="shrink-0 text-[12px] font-semibold text-accent hover:underline">Etsy ↗</a>

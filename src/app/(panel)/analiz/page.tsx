@@ -340,8 +340,8 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const fixes: Record<number, FixTrack> = {};
   if (edits.length) {
     const ids = [...new Set(edits.map((e) => e.listing_id))];
-    const snapsE = await fetchAll<{ listing_id: number; day: string; views: number }>((a, b) =>
-      supabase.from("listing_snapshots").select("listing_id, day, views").in("listing_id", ids.slice(0, 900)).order("day").range(a, b),
+    const snapsE = await fetchAll<{ listing_id: number; day: string; views: number; favorites: number }>((a, b) =>
+      supabase.from("listing_snapshots").select("listing_id, day, views, favorites").in("listing_id", ids.slice(0, 900)).order("day").range(a, b),
     );
     const byL = (id: number) => snapsE.filter((x) => x.listing_id === id);
     const salesBy: Record<number, number[]> = {};
@@ -349,7 +349,23 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
     const nowT = nowMs();
     for (const id of ids) {
       const f = trackFix({ edits: edits.filter((e) => e.listing_id === id), snaps: byL(id), sales: salesBy[id] ?? [], now: nowT });
-      if (f) fixes[id] = f;
+      if (f) {
+        // erken işaret (renk 7. günde verilir): düzeltmeden bu yana gelen satış, favori ve görüntülenme
+        const t0 = new Date(f.at).getTime();
+        const d0 = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul" }).format(new Date(f.at));
+        const sn = byL(id);
+        const before = [...sn].reverse().find((x) => x.day <= d0) ?? sn[0];
+        const last = sn[sn.length - 1];
+        const row = rows.find((r) => r.listing_id === id);
+        const vNow = row?.views ?? last?.views ?? 0;
+        const fNow = row?.favorites ?? last?.favorites ?? 0;
+        f.since = {
+          sales: (salesBy[id] ?? []).filter((t) => t >= t0).length,
+          views: before ? Math.max(0, vNow - before.views) : null,
+          favs: before ? Math.max(0, fNow - before.favorites) : null,
+        };
+        fixes[id] = f;
+      }
     }
     for (const r of rows) r.fix = fixes[r.listing_id] ?? null;
   }
