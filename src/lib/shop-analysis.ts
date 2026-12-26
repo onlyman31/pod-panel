@@ -15,6 +15,8 @@ export type ListingRow = {
   etsy_created_at: string | null;
   /** son satıştan bu yana geçen gün (Etsy sipariş kayıtlarından); hiç satış yoksa null */
   last_sale_days?: number | null;
+  /** Düzelt sayfasından yapılan son değişikliğin takibi */
+  fix?: import("./fix-track").FixTrack | null;
 };
 
 /** Dönem rakamı eklenmiş satır (dönem verisi yoksa null) */

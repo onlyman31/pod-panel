@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { ListingRow, Stat } from "@/lib/shop-analysis";
 import { AnalysisView, type AdKw, type AdRow } from "./analysis-view";
 import { cleanCover, type CoverCheck } from "@/lib/cover-check";
+import { trackFix, type FixTrack } from "@/lib/fix-track";
 
 export const dynamic = "force-dynamic";
 
@@ -301,6 +302,26 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const soldCount = await pSold;
 
   // tablo henüz kurulmadıysa (SQL çalıştırılmadıysa) hata vermez, boş gelir
+  // düzeltme takibi: Düzelt sayfasında değiştirilen ilanların öncesi / sonrası
+  const edits = await fetchAll<{ listing_id: number; kind: string; created_at: string }>((a, b) =>
+    supabase.from("listing_edits").select("listing_id, kind, created_at").order("created_at").range(a, b),
+  );
+  const fixes: Record<number, FixTrack> = {};
+  if (edits.length) {
+    const ids = [...new Set(edits.map((e) => e.listing_id))];
+    const snapsE = await fetchAll<{ listing_id: number; day: string; views: number }>((a, b) =>
+      supabase.from("listing_snapshots").select("listing_id, day, views").in("listing_id", ids.slice(0, 900)).order("day").range(a, b),
+    );
+    const byL = (id: number) => snapsE.filter((x) => x.listing_id === id);
+    const salesBy: Record<number, number[]> = {};
+    for (const t of txs) if (t.listing_id) (salesBy[t.listing_id] ??= []).push(new Date(t.created_at).getTime());
+    const nowT = nowMs();
+    for (const id of ids) {
+      const f = trackFix({ edits: edits.filter((e) => e.listing_id === id), snaps: byL(id), sales: salesBy[id] ?? [], now: nowT });
+      if (f) fixes[id] = f;
+    }
+    for (const r of rows) r.fix = fixes[r.listing_id] ?? null;
+  }
   const covers = Object.fromEntries((((await pCov).data ?? []) as CoverCheck[]).map((c) => [c.listing_id, cleanCover(c)]));
 
   return (

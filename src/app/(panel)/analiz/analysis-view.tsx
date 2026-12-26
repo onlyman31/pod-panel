@@ -38,6 +38,7 @@ const QUICK: { id: string; emoji: string; label: string; test: (r: Row) => boole
   { id: "ilgi", emoji: "🛒", label: "İlgi var, satış yok / dönüşüm düşük", test: (r: Row) => interestAlert(r) !== null },
   { id: "seo", emoji: "📝", label: "Zayıf başlık / etiket", test: (r: Row) => r.state === "active" && r.score < 50 },
   { id: "taslak", emoji: "🗂", label: "Taslaklar", test: (r: Row) => r.state === "draft" },
+  { id: "duzelt", emoji: "✏️", label: "Düzeltilenler", test: (r: Row) => !!r.fix },
 ];
 
 const FCOL: Record<string, { bg: string; border: string; solid: string }> = {
@@ -48,6 +49,14 @@ const FCOL: Record<string, { bg: string; border: string; solid: string }> = {
   taslak: { bg: "#eef1f6", border: "#d5dbe6", solid: "#4b5563" },
   tum: { bg: "#edf3fe", border: "#c7d7f6", solid: "#2f6fdb" },
   satis: { bg: "#e9f7ef", border: "#bfe3cf", solid: "#0f7a4a" },
+  duzelt: { bg: "#f1ecfd", border: "#d9cbf7", solid: "#6d4ad8" },
+};
+
+const FIX_UI: Record<string, { label: string; cls: string }> = {
+  bekle: { label: "Veri bekliyor", cls: "bg-[#eef1f6] text-[#4b5563]" },
+  iyi: { label: "Yükseliyor ↑", cls: "bg-ok-bg text-ok" },
+  ayni: { label: "Aynı →", cls: "bg-[#fff6dc] text-[#92650a]" },
+  kotu: { label: "Düşüyor ↓", cls: "bg-warn-bg text-warn" },
 };
 
 export type AdRow = { period: string; listing_id: number | null; title: string; views: number; clicks: number; orders: number; revenue: number; spend: number; uploaded_at: string };
@@ -498,6 +507,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                       <thead>
                         <tr>
                           <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-muted">İlan</th>
+                          <th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted">Düzeltme</th>
                           {sortTh("age", "Yaş (gün)")}
                           {sortTh("views", "Görüntülenme")}
                           {sortTh("favorites", "Favori")}
@@ -544,6 +554,16 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                                   </div>
                                 </div>
                               </td>
+                              <td className="border-b border-line px-3" title={r.fix ? `Düzeltildi: ${new Date(r.fix.at).toLocaleDateString("tr-TR")} (${r.fix.kinds.join(", ")})\n${r.fix.info}` : undefined}>
+                                {r.fix ? (
+                                  <div className="flex flex-col items-start gap-0.5 whitespace-nowrap">
+                                    <span className="text-[10.5px] font-semibold text-[#6d4ad8]">✏️ {new Date(r.fix.at).toLocaleDateString("tr-TR", { day: "numeric", month: "short" })}</span>
+                                    <span className={"rounded-md px-1.5 py-0.5 text-[11px] font-bold " + FIX_UI[r.fix.res].cls}>{FIX_UI[r.fix.res].label}</span>
+                                  </div>
+                                ) : (
+                                  <span className="text-[#c4c9d2]">—</span>
+                                )}
+                              </td>
                               <td className="border-b border-line px-3 text-right"><span className={"inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums " + ageTone(r.age)}>{r.age}</span></td>
                               <td className="border-b border-line px-3 text-right tabular-nums"><Num n={v} /></td>
                               <td className="border-b border-line px-3 text-right tabular-nums"><Num n={f} /></td>
@@ -582,7 +602,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                         })}
                         {!shown.length && (
                           <tr>
-                            <td colSpan={9} className="px-4 py-10 text-center text-sm text-muted">Bu filtreye uyan ilan yok.</td>
+                            <td colSpan={10} className="px-4 py-10 text-center text-sm text-muted">Bu filtreye uyan ilan yok.</td>
                           </tr>
                         )}
                       </tbody>
