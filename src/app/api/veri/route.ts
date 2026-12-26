@@ -58,7 +58,9 @@ export async function POST(req: NextRequest) {
   const range = String(form.get("range") ?? "dun"); // dun | son7 | son30 | tum
   const again = form.get("yeniden") === "1"; // aynı günü bilerek yeniden yükleme
   const day = /^\d{4}-\d{2}-\d{2}$/.test(String(form.get("day") ?? "")) ? String(form.get("day")) : null;
-  const files = form.getAll("images").filter((f): f is File => f instanceof File && f.size > 0).slice(0, 12);
+  // tek seferde en fazla 6 görüntü (fazlası sunucuda zaman aşımına düşüyordu)
+  const MAX_IMAGES = 6;
+  const files = form.getAll("images").filter((f): f is File => f instanceof File && f.size > 0).slice(0, MAX_IMAGES);
   if (!files.length) return NextResponse.json({ ok: false, error: "Görüntü yok. Ekran görüntüsünü Ctrl+V ile yapıştır." }, { status: 400 });
 
   try {

@@ -32,7 +32,7 @@ export function RefAdd({ uid, shops }: { uid: string; shops: { id: string; name:
   };
 
   const uploadFiles = async (files: File[]) => {
-    const imgs = files.filter((f) => f.type.startsWith("image/")).slice(0, 10);
+    const imgs = files.filter((f) => f.type.startsWith("image/")).slice(0, 6); // tek seferde en fazla 6
     if (!imgs.length) return setMsg("Görsel bulunamadı.");
     setBusy(true);
     for (const f of imgs) {

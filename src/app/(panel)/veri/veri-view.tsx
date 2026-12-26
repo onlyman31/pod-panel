@@ -41,9 +41,17 @@ export function VeriView({ kind, uploads, days, done, ambig = [], rakip = [] }: 
   const fileRef = useRef<HTMLInputElement>(null);
   const [tg, setTg] = useState<{ ok: boolean; message: string } | null>(null);
 
+  // tek seferde en fazla 6 görüntü; fazlası eklenmez ve uyarı çıkar (sessizce atlanmaz)
+  const [over, setOver] = useState(0);
   const add = useCallback((list: File[]) => {
     const imgs = list.filter((f) => f.type.startsWith("image/"));
-    if (imgs.length) setFiles((cur) => [...cur, ...imgs.map((file) => ({ file, url: URL.createObjectURL(file) }))].slice(0, 12));
+    if (!imgs.length) return;
+    setFiles((cur) => {
+      const next = [...cur, ...imgs.map((file) => ({ file, url: URL.createObjectURL(file) }))];
+      setOver(Math.max(0, next.length - 6));
+      next.slice(6).forEach((f) => URL.revokeObjectURL(f.url));
+      return next.slice(0, 6);
+    });
   }, []);
   // Ctrl+V: panoda ekran görüntüsü varsa doğrudan eklenir (indirmeye gerek yok)
   useEffect(() => {
@@ -74,6 +82,7 @@ export function VeriView({ kind, uploads, days, done, ambig = [], rakip = [] }: 
       if (r.ok) {
         files.forEach((f) => URL.revokeObjectURL(f.url));
         setFiles([]);
+        setOver(0);
         setAgain(false);
         router.refresh();
       }
@@ -163,9 +172,12 @@ export function VeriView({ kind, uploads, days, done, ambig = [], rakip = [] }: 
             <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={(e) => { add([...(e.target.files ?? [])]); e.target.value = ""; }} />
             <div className="text-3xl">📋</div>
             <div className="text-sm font-bold">Ekran görüntüsünü al, buraya <kbd className="rounded border border-line-strong bg-white px-1.5 py-0.5 font-mono text-xs">Ctrl</kbd> + <kbd className="rounded border border-line-strong bg-white px-1.5 py-0.5 font-mono text-xs">V</kbd> yap</div>
-            <div className="text-xs text-muted">İstersen sürükle bırak ya da tıkla, dosya seç · en fazla 12 görüntü</div>
+            <div className="text-xs text-muted">İstersen sürükle bırak ya da tıkla, dosya seç · tek seferde en fazla 6 görüntü</div>
           </div>
 
+          {over > 0 && (
+            <div className="rounded-xl bg-[#fff6dc] px-4 py-2.5 text-[13px] font-semibold text-[#92650a]">⚠ Tek seferde en fazla 6 görüntü: {over} görüntü eklenmedi. Önce bu 6&apos;yı gönder, sonra kalanları yapıştır (30 dakika içinde aynı listeye eklenir).</div>
+          )}
           {files.length > 0 && (
             <div className="flex flex-wrap gap-3">
               {files.map((f, i) => (
@@ -173,7 +185,7 @@ export function VeriView({ kind, uploads, days, done, ambig = [], rakip = [] }: 
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={f.url} alt="" className="h-28 w-40 rounded-lg border border-line object-cover object-top" />
                   <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 text-[11px] font-bold text-white">{i + 1}</span>
-                  <button type="button" onClick={() => setFiles(files.filter((x) => x !== f))} className="absolute right-1 top-1 h-6 w-6 cursor-pointer rounded-md bg-white/90 text-xs font-bold text-warn">✕</button>
+                  <button type="button" onClick={() => { setFiles(files.filter((x) => x !== f)); setOver(0); }} className="absolute right-1 top-1 h-6 w-6 cursor-pointer rounded-md bg-white/90 text-xs font-bold text-warn">✕</button>
                 </div>
               ))}
             </div>

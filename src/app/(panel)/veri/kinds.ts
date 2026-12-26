@@ -51,7 +51,7 @@ export const KINDS: { id: VeriKind; emoji: string; label: string; often: string;
     why: "Etsy'de araması hızla yükselen kelimeler kelime bankasına eklenir, bankada olanların arama sayısı güncellenir. Etiket ve başlık önerileri bu kelimeleri de kullanır.",
     steps: [
       "eRank'te Trend Buzz sayfasını aç, ayarları yukarıdaki gibi seç.",
-      "Tablonun ekran görüntüsünü al (Win+Shift+S) ve burada Ctrl+V yap. Aşağı kaydırıp her ekranın görüntüsünü al, sayfaları da gez, hepsini yapıştır (bir seferde en fazla 12).",
+      "Tablonun ekran görüntüsünü al (Win+Shift+S) ve burada Ctrl+V yap. Aşağı kaydırıp her ekranın görüntüsünü al, sayfaları da gez, hepsini yapıştır (bir seferde en fazla 6; fazlası varsa 6'şar 6'şar gönder).",
       "\"Oku ve kaydet\"e bas. Panel her görüntüyü iki kez okur; iki okumada aynı çıkmayan satırları kaydetmez.",
     ],
   },
