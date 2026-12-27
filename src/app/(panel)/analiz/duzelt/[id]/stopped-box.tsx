@@ -67,7 +67,7 @@ export function StoppedBox({ lid }: { lid: number }) {
               </figure>
             )}
           </div>
-          {d.cover!.changed && d.cover!.saleImageGone && <p className="text-[11.5px] text-[#92650a]">Sattığı kapak ilandan silinmiş; elindeki eski mockup'ı geri yüklemen gerekir.</p>}
+          {d.cover!.changed && d.cover!.saleImageGone && <p className="text-[11.5px] text-[#92650a]">Sattığı kapak ilandan silinmiş; elindeki eski mockup&apos;ı geri yüklemen gerekir.</p>}
         </div>
         <div className={row}>
           <div className="flex items-center justify-between gap-2">
