@@ -26,7 +26,7 @@ export type ErankState = { running: boolean; done: number; total: number; msg: s
 /** eRank kuyruğundaki bekleyen aramaları köprüye ŞİMDİ yaptırır; bitene kadar bekler (en fazla ~4 dk).
  *  onProgress ile durum bildirir. Köprü yoksa false döner (kuyruk gece görevine kalır). */
 /** eRank Köprüsü (erank-bridge 1.2) eklentisi: arka plan sekmesinde arar; bitince "… arama tamamlandı" der */
-async function runBridgeNow(onProgress?: (s: ErankState) => void): Promise<{ ok: boolean; reason?: string }> {
+async function runBridgeNow(onProgress?: (s: ErankState) => void, maxMs?: number): Promise<{ ok: boolean; reason?: string }> {
   return new Promise((resolve) => {
     let done = false;
     const finish = (r: { ok: boolean; reason?: string }) => {
@@ -44,14 +44,15 @@ async function runBridgeNow(onProgress?: (s: ErankState) => void): Promise<{ ok:
       else if (/giriş|hak|Hata/i.test(t)) finish({ ok: false, reason: t });
     };
     window.addEventListener("message", onMsg);
-    const timer = setTimeout(() => finish({ ok: true }), 300_000);
+    // köprü uzun bir tur yaparken ("önceki tur sürüyor") sayfa dakikalarca beklemesin: süre dolunca eldeki veriyle devam edilir
+    const timer = setTimeout(() => finish(maxMs ? { ok: false, reason: "eRank araması sürüyor, bitmesi beklenmedi." } : { ok: true }), maxMs ?? 300_000);
     window.postMessage({ source: "pod-panel", type: "erank-now" }, "*");
   });
 }
 
-export async function runErankNow(onProgress?: (s: ErankState) => void): Promise<{ ok: boolean; reason?: string }> {
+export async function runErankNow(onProgress?: (s: ErankState) => void, opts?: { maxMs?: number }): Promise<{ ok: boolean; reason?: string }> {
   // yeni eRank Köprüsü kuruluysa onu kullan (eski "POD Panel Köprü" eklentisi kaldırıldı)
-  if (typeof document !== "undefined" && document.documentElement.dataset.erankBridge) return runBridgeNow(onProgress);
+  if (typeof document !== "undefined" && document.documentElement.dataset.erankBridge) return runBridgeNow(onProgress, opts?.maxMs);
   let start = await kopruSend<{ ok: boolean; error?: string }>({ type: "erank" });
   if (start && !start.ok) {
     // köprü eRank anahtarını almamış olabilir: eşle ve tekrar dene

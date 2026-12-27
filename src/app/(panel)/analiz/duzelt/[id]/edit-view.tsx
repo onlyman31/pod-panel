@@ -182,7 +182,8 @@ export function EditView({ initial }: { initial: EditData }) {
     }
     if (p.data.waiting) {
       setSugStep("eRank'te şimdi aranıyor…");
-      const res = await runErankNow((st) => setSugStep(st.running ? `eRank: ${st.msg} (${st.done}/${st.total})` : st.msg));
+      // en fazla 60 sn beklenir; köprü uzun bir tur yapıyorsa eldeki eRank verisiyle devam edilir. Sayaç sadece gerçek sayı varsa yazılır (0/0 yazmaz)
+      const res = await runErankNow((st) => setSugStep(st.running ? `eRank: ${st.msg}${st.total ? ` (${st.done}/${st.total})` : ""}` : st.msg), { maxMs: 60_000 });
       if (!res.ok) setMsg({ ok: false, text: `${res.reason ?? "eRank'e ulaşılamadı."} Eldeki eRank verisiyle öneriliyor.` });
     }
     setSugStep("Doğrulanmış kelimelerle öneri yazılıyor…");

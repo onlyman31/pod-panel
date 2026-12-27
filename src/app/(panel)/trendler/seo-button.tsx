@@ -48,7 +48,7 @@ export function SeoButton({ designId, initial, images = 0 }: { designId: string;
       for (let round = 0; round < 2 && j.ok && j.seo?.status === "waiting"; round++) {
         setSeo(j.seo);
         setErank("eRank'te şimdi aranıyor…");
-        const res = await runErankNow((st) => setErank(st.running ? `${st.msg} (${st.done}/${st.total})` : st.msg));
+        const res = await runErankNow((st) => setErank(st.running ? `${st.msg}${st.total ? ` (${st.done}/${st.total})` : ""}` : st.msg));
         setErank(null);
         if (!res.ok) {
           setErr(`${res.reason ?? "eRank'e ulaşılamadı."} Aramalar kuyrukta; eRank Köprüsü eklentisi kurulu Chrome'da tekrar bas.`);
