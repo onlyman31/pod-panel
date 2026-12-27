@@ -665,7 +665,7 @@ export function EditView({ initial }: { initial: EditData }) {
                 const wait = pending.includes(norm(t));
                 const sg = sug?.tags.find((x) => norm(x.k) === norm(t));
                 const isNew = fresh.includes(norm(t));
-                const n = b?.searches ?? sg?.searches;
+                const n = b?.searches ?? sg?.searches ?? d.ideas.find((x) => norm(x.keyword) === norm(t))?.searches;
                 return (
                   <span
                     key={t}
