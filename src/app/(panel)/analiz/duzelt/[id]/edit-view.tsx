@@ -613,7 +613,7 @@ export function EditView({ initial }: { initial: EditData }) {
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold">🏷 Etiketler <span className="text-sm font-semibold text-muted">{tags.length}/13</span></h2>
-                <p className="text-xs text-muted">Her etiketin yanında eRank&apos;teki aylık aranma sayısı yazar.</p>
+                <p className="text-xs text-muted">Her etiketin yanında eRank&apos;teki aylık aranma sayısı, parantez içinde rekabet (rakip ilan sayısı) yazar.</p>
               </div>
               <div className="flex flex-wrap gap-2">
               <button type="button" disabled={busy || erankRunning} title={erankRunning ? "eRank araması bitince açılır" : undefined} onClick={applySuggestedTags} className="h-9 cursor-pointer rounded-xl bg-gradient-to-r from-[#7c5cf0] to-[#4f7cf7] px-3.5 text-sm font-semibold text-white shadow-sm hover:brightness-105 disabled:opacity-60">
