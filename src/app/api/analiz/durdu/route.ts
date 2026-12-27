@@ -54,13 +54,15 @@ export async function GET(req: NextRequest) {
     const pTs = ((primary?.created_timestamp ?? primary?.creation_tsz ?? 0) as number) * 1000;
     const saleImgId = txd?.listing_image_id ?? null;
     const saleImg = saleImgId ? imgs.find((i) => i.listing_image_id === saleImgId) ?? null : null;
-    const coverChanged = saleImgId ? saleImgId !== primary?.listing_image_id : pTs > lastTs;
+    // Etsy sipariş kaydındaki görsel numarası çoğu zaman ilanın bugünkü görsellerinden biriyle eşleşmez (kopya numara);
+    // eşleşirse ona güven, eşleşmezse kapağın ilana yüklenme tarihini son satışla karşılaştır
+    const coverChanged = saleImg ? saleImg.listing_image_id !== primary?.listing_image_id : pTs > lastTs;
     const cover = {
       changed: coverChanged,
       currentUrl: primary?.url_570xN ?? primary?.url_170x135 ?? null,
       currentSince: pTs ? new Date(pTs).toISOString() : null,
       saleUrl: saleImg ? saleImg.url_570xN ?? saleImg.url_170x135 ?? null : null,
-      saleImageGone: !!saleImgId && !saleImg,
+      saleImageGone: coverChanged && !saleImg,
     };
 
     // 2) Etiketlerin araması (eRank'in 12 aylık eğilimi): sattığı aylar vs son 2 ay
