@@ -81,6 +81,23 @@ export function EditView({ initial }: { initial: EditData }) {
   useEffect(() => {
     if (!watch) return;
     let live = true;
+    // yeni eRank Köprüsü (erank-bridge): ping'e cevap vermez, sayfaya kendini işaretler ve durumunu mesajla bildirir
+    if (document.documentElement.dataset.erankBridge) {
+      setBridge({ ok: true, st: null });
+      const onMsg = (e: MessageEvent) => {
+        if (e.data?.source !== "erank-bridge" || typeof e.data.text !== "string") return;
+        const t = e.data.text as string;
+        const running = !/tamamlandı|hak|giriş|Hata/i.test(t);
+        setBridge({ ok: true, st: { running, done: 0, total: 0, msg: t, error: /hak|giriş|Hata/i.test(t) ? t : null } });
+        if (wasRunning.current && !running) router.refresh();
+        wasRunning.current = running;
+      };
+      window.addEventListener("message", onMsg);
+      return () => {
+        live = false;
+        window.removeEventListener("message", onMsg);
+      };
+    }
     const tick = async () => {
       const p = await kopruSend<{ ok: boolean; erank?: ErankState }>({ type: "ping" }, 2500);
       if (!live) return;
@@ -106,7 +123,7 @@ export function EditView({ initial }: { initial: EditData }) {
         setPending([...pending, ...unknown.map(norm)]);
       }
       setErank("eRank'te aranıyor…");
-      const res = await runErankNow((st) => setErank(st.running ? `${st.msg} (${st.done}/${st.total})` : st.msg));
+      const res = await runErankNow((st) => setErank(st.running && st.total ? `${st.msg} (${st.done}/${st.total})` : st.msg));
       setErank(null);
       if (res.ok) {
         setMsg({ ok: true, text: "eRank'te arandı; rakamlar ve öneriler güncellendi." });
