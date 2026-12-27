@@ -665,7 +665,9 @@ export function EditView({ initial }: { initial: EditData }) {
                 const wait = pending.includes(norm(t));
                 const sg = sug?.tags.find((x) => norm(x.k) === norm(t));
                 const isNew = fresh.includes(norm(t));
-                const n = b?.searches ?? sg?.searches ?? d.ideas.find((x) => norm(x.keyword) === norm(t))?.searches;
+                const idea = d.ideas.find((x) => norm(x.keyword) === norm(t));
+                const n = b?.searches ?? sg?.searches ?? idea?.searches;
+                const comp = b?.competition ?? sg?.competition ?? idea?.competition ?? null;
                 return (
                   <span
                     key={t}
@@ -675,7 +677,7 @@ export function EditView({ initial }: { initial: EditData }) {
                     className={"inline-flex items-center gap-2 rounded-xl border py-1.5 pl-3 pr-1.5 text-[13px] font-semibold transition " + (pick ? "cursor-pointer ring-2 ring-[#c9b8f5] ring-offset-1 hover:ring-[#6d4ad8] hover:line-through " : "") + (isNew ? "border-[#c9b8f5] bg-[#f1ecfd] text-[#6d4ad8]" : n != null ? (n >= 20 ? "border-[#bfe3cf] bg-ok-bg text-ok" : "border-[#f3c7b1] bg-warn-bg text-warn") : "border-line-strong bg-white text-ink")}>
                     {isNew && <span className="rounded-md bg-[#6d4ad8] px-1.5 py-0.5 text-[10px] font-bold text-white">YENİ</span>}
                     {t}
-                    <span className="text-[11px] font-medium opacity-80">{n != null ? (n >= 20 ? `${nf.format(n)}/ay` : "<20/ay") : wait ? "sırada" : "bakılmadı"}</span>
+                    <span className="text-[11px] font-medium opacity-80">{n != null ? (n >= 20 ? `${nf.format(n)}/ay` : "<20/ay") + (comp != null ? ` (rek. ${nf.format(comp)})` : "") : wait ? "sırada" : "bakılmadı"}</span>
                     <button type="button" onClick={(e) => { e.stopPropagation(); if (pick) swapTag(t); else setTags(tags.filter((x) => x !== t)); }} className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg hover:bg-black/5" title="Çıkar">✕</button>
                   </span>
                 );
@@ -710,7 +712,9 @@ export function EditView({ initial }: { initial: EditData }) {
                         className={"inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-[13px] font-semibold disabled:cursor-not-allowed disabled:opacity-40 " + (pick === i.keyword ? "border-[#6d4ad8] bg-[#6d4ad8] text-white" : "border-dashed border-[#c9b8f5] bg-[#f6f2fe] text-[#6d4ad8] hover:bg-[#ede5fd]")}
                       >
                         {tags.length >= 13 ? "⇄" : "＋"} {i.keyword}
-                        <span className="text-[11px] font-medium opacity-80">{nf.format(i.searches)}/ay</span>
+                        <span className="text-[11px] font-medium opacity-80">
+                          {nf.format(i.searches)}/ay{i.competition != null ? ` (rek. ${nf.format(i.competition)})` : ""}
+                        </span>
                       </button>
                     );
                   })}
