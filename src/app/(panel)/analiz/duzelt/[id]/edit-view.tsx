@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { StoppedBox } from "./stopped-box";
 import { useRouter } from "next/navigation";
 import { kopruSend, runErankNow, type ErankState } from "@/lib/kopru-client";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -516,6 +517,8 @@ export function EditView({ initial }: { initial: EditData }) {
           ⏳ Bu ilanda {d.effects[0].days === 0 ? "bugün" : `${d.effects[0].days} gün önce`} <b>{d.effects[0].what.toLowerCase()}</b> değişti. Sonucu temiz görmek için 14 gün başka bir şey değiştirme — tek seferde tek değişiklik (7. günde ilk sonuç gelir).
         </div>
       )}
+
+      <StoppedBox lid={d.listingId} />
 
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex flex-col gap-5">
