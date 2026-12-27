@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
 import { DARK_SHIRTS } from "@/lib/print-prep";
+import { applyOverride, type TplOverride } from "@/lib/tpl-override";
 
 export const maxDuration = 300;
 
@@ -25,7 +26,7 @@ export async function POST(req: NextRequest) {
   const { data: u } = await supabase.auth.getUser();
   if (!u.user) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
   const uid = u.user.id;
-  const body = (await req.json().catch(() => null)) as { action?: string; listingId?: number; templateId?: string; skip?: string[]; fresh?: boolean } | null;
+  const body = (await req.json().catch(() => null)) as { action?: string; listingId?: number; templateId?: string; skip?: string[]; fresh?: boolean; override?: TplOverride } | null;
   const lid = Number(body?.listingId);
   if (!Number.isFinite(lid) || lid <= 0) return NextResponse.json({ ok: false, error: "İlan yok." }, { status: 400 });
   const base = `${uid}/listing/${lid}`;
@@ -174,7 +175,9 @@ export async function POST(req: NextRequest) {
     const pick = skip.size % 4 === 3 ? (ok.find((t) => String(t.color) !== "Ivory") ?? ok[0]) : ok[0];
     if (!pick) return { ok: false, error: "Önerilecek onaylı açık renk şablon kalmadı." };
     const url = (await supabase.storage.from("mockups").createSignedUrl(pick.storage_path as string, 900)).data?.signedUrl ?? null;
-    return { ok: true, template: { id: pick.id, name: pick.name, color: pick.color, kind: pick.kind, url }, left: ok.length - 1 };
+    // büyütme penceresindeki "sadece bu kapak için ayarla" düğmeleri şablonun baskı alanından başlar
+    const areas = (((pick.cfg as { areas?: { corners?: number[][]; stretch?: boolean }[] } | null)?.areas) ?? []).map((a) => ({ corners: Array.isArray(a.corners) && a.corners.length === 4 ? a.corners : [], stretch: !!a.stretch }));
+    return { ok: true, template: { id: pick.id, name: pick.name, color: pick.color, kind: pick.kind, url, areas }, left: ok.length - 1 };
   }
 
   /* ---------- 3) Mockup çizimi (sunucu motoru) ---------- */
@@ -184,7 +187,9 @@ export async function POST(req: NextRequest) {
     const ds = await sign(`${base}.png`);
     const ts = (await supabase.storage.from("mockups").createSignedUrl(t.storage_path as string, 900)).data?.signedUrl ?? null;
     if (!ds || !ts) return { ok: false, error: "Önce tasarım dosyası hazırlanmalı." };
-    const cfg = structuredClone((t.cfg ?? {}) as { areas?: Record<string, unknown>[] });
+    // override: sadece bu kapak için baskı yeri ayarı (şablon kütüphanesine yazılmaz)
+    const ov = body?.override && Array.isArray(body.override.quads) ? { ...body.override, place: "buyuk" } : null;
+    const cfg = applyOverride(structuredClone((t.cfg ?? {}) as { areas?: Record<string, unknown>[] }), ov);
     for (const a of cfg.areas ?? []) a.placement = "buyuk";
     const { data: sess } = await supabase.auth.getSession();
     const jwt = sess.session?.access_token;
@@ -199,7 +204,7 @@ export async function POST(req: NextRequest) {
       return { ok: false, error: e?.error ?? "Mockup motoru cevap vermedi, tekrar dene." };
     }
     const jpg = Buffer.from(await res.arrayBuffer());
-    const path = `${base}-kapak-${t.id}.jpg`;
+    const path = `${base}-kapak-${t.id}${ov ? "-ayar" : ""}.jpg`;
     await supabase.storage.from("designs").upload(path, jpg, { contentType: "image/jpeg", upsert: true });
     return { ok: true, url: await sign(path), bytes: jpg.length };
   }

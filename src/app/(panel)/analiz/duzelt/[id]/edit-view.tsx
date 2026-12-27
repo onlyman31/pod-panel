@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { kopruSend, runErankNow, type ErankState } from "@/lib/kopru-client";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { repeatedWords } from "@/lib/seo-score";
+import { nudgeQuad } from "@/lib/tpl-override";
 import { scoreListing } from "@/lib/shop-analysis";
 import { applyImageDelete, applyImageOrder, applyTextEdit, askErank, buildSuggest, prepareSuggest, type EditData, type EditImage, type Suggestion } from "../../edit-actions";
 
@@ -72,7 +73,14 @@ export function EditView({ initial }: { initial: EditData }) {
   const [showSugTitle, setShowSugTitle] = useState(false);
   const [fresh, setFresh] = useState<string[]>([]);
   type CoverMeta = { source: "drive" | "ai"; name?: string; checks?: { attempt: number; textSame: boolean; elementsSame: boolean; color: number; layout: number; pixel: number | null; differences: string[]; passed: boolean }[] };
-  const [cover, setCover] = useState<{ step: string | null; design?: string; meta?: CoverMeta; tpl?: { id: string; name: string; color: string; kind: string }; mock?: string; skip: string[]; error?: string } | null>(null);
+  type CoverOv = { quads: number[][][]; stretch: boolean[] };
+  const [cover, setCover] = useState<{ step: string | null; design?: string; meta?: CoverMeta; tpl?: { id: string; name: string; color: string; kind: string; areas?: { corners: number[][]; stretch: boolean }[] }; mock?: string; skip: string[]; error?: string; ov?: CoverOv } | null>(null);
+  // önerilen kapağın büyütme penceresi + sadece bu kapak için baskı yeri ayarı
+  const [coverBig, setCoverBig] = useState(false);
+  const [coverAi, setCoverAi] = useState(0);
+  const [coverRendering, setCoverRendering] = useState(false);
+  const coverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const coverSeq = useRef(0);
 
   // "Sonraki ilan": mağaza analizindeki filtrenin sırası (listeye dönmeden arka arkaya düzeltmek için)
   const queueRaw = useSyncExternalStore(
@@ -270,7 +278,9 @@ export function EditView({ initial }: { initial: EditData }) {
   };
   /** Kapak öner: tasarım (Drive ya da birebir yeniden üretim + test) → şablon önerisi → mockup */
   const suggestCover = async (skip: string[] = []) => {
-    let cur = { ...(cover ?? {}), skip, step: "Tasarım dosyası aranıyor…", error: undefined, mock: undefined } as NonNullable<typeof cover>;
+    let cur = { ...(cover ?? {}), skip, step: "Tasarım dosyası aranıyor…", error: undefined, mock: undefined, ov: undefined } as NonNullable<typeof cover>;
+    setCoverBig(false);
+    setCoverAi(0);
     setCover(cur);
     if (!cur.design) {
       setCover({ ...cur, step: "Tasarım Drive'da aranıyor; yoksa mockup'tan birebir üretilip test ediliyor (1–3 dk)…" });
@@ -279,13 +289,47 @@ export function EditView({ initial }: { initial: EditData }) {
       cur = { ...cur, design: s1.url, meta: s1.meta };
     }
     setCover({ ...cur, step: "Şablon kütüphanesinden kapak seçiliyor…" });
-    const s2 = await coverApi<{ template?: { id: string; name: string; color: string; kind: string } }>({ action: "suggest", skip });
+    const s2 = await coverApi<{ template?: { id: string; name: string; color: string; kind: string; areas?: { corners: number[][]; stretch: boolean }[] } }>({ action: "suggest", skip });
     if (!s2.ok || !s2.template) return setCover({ ...cur, step: null, error: s2.error ?? "Şablon bulunamadı." });
     cur = { ...cur, tpl: s2.template };
     setCover({ ...cur, step: "Mockup çiziliyor…" });
     const s3 = await coverApi<{ url?: string }>({ action: "render", templateId: s2.template.id });
     if (!s3.ok || !s3.url) return setCover({ ...cur, step: null, error: s3.error ?? "Mockup çizilemedi." });
     setCover({ ...cur, mock: s3.url, step: null });
+  };
+  const coverBase = (): CoverOv | null => {
+    const a = cover?.tpl?.areas ?? [];
+    if (!a.some((x) => x.corners.length === 4)) return null;
+    return { quads: a.map((x) => x.corners), stretch: a.map((x) => x.stretch) };
+  };
+  const coverRender = (ov: CoverOv | null, delay: number) => {
+    if (!cover?.tpl) return;
+    const tid = cover.tpl.id;
+    if (coverTimer.current) clearTimeout(coverTimer.current);
+    coverTimer.current = setTimeout(async () => {
+      const seq = ++coverSeq.current;
+      setCoverRendering(true);
+      const r = await coverApi<{ url?: string }>({ action: "render", templateId: tid, ...(ov ? { override: { place: "buyuk", ...ov } } : {}) });
+      if (seq !== coverSeq.current) return;
+      setCoverRendering(false);
+      if (r.ok && r.url) setCover((c) => (c && c.tpl?.id === tid ? { ...c, mock: r.url, error: undefined } : c));
+      else setCover((c) => (c ? { ...c, error: r.error ?? "Mockup çizilemedi." } : c));
+    }, delay);
+  };
+  const coverNudge = (op: string) => {
+    const cur = cover?.ov ?? coverBase();
+    const q = cur?.quads[coverAi];
+    if (!cur || !q || q.length !== 4) return;
+    const n: CoverOv = {
+      quads: cur.quads.map((x, i) => (i === coverAi && op !== "oran" ? nudgeQuad(x, op) : x)),
+      stretch: cur.stretch.map((x, i) => (i === coverAi && (op.startsWith("gen_") || op.startsWith("dar_")) ? true : op === "oran" && i === coverAi ? false : x)),
+    };
+    setCover((c) => (c ? { ...c, ov: n } : c));
+    coverRender(n, 900);
+  };
+  const coverReset = () => {
+    setCover((c) => (c ? { ...c, ov: undefined } : c));
+    coverRender(null, 0);
   };
   const askCover = () => {
     if (!cover?.mock) return;
@@ -574,9 +618,14 @@ export function EditView({ initial }: { initial: EditData }) {
                     )}
                     {cover.mock && (
                       <div className="text-center text-[11px] font-semibold text-muted">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={cover.mock} alt="" className="h-56 w-56 rounded-xl object-cover shadow" />
+                        <button type="button" onClick={() => setCoverBig(true)} title="Büyüt ve baskı yerini ayarla" className="group/zoom relative block cursor-zoom-in">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={cover.mock} alt="" className="h-56 w-56 rounded-xl object-cover shadow" />
+                          <span className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-lg font-bold leading-none text-ink shadow transition group-hover/zoom:scale-110">+</span>
+                          {coverRendering && <span className="absolute inset-x-2 bottom-2 rounded bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-ink">⏳ Yeniden çiziliyor…</span>}
+                        </button>
                         {cover.tpl?.name}
+                        {cover.ov && <span className="ml-1 text-[#c2410c]">· bu kapağa özel ayar</span>}
                       </div>
                     )}
                     {cover.mock && !cover.step && (
@@ -587,6 +636,99 @@ export function EditView({ initial }: { initial: EditData }) {
                     )}
                   </div>
                 )}
+              </div>
+            )}
+            {cover?.mock && coverBig && (
+              <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4" onClick={() => setCoverBig(false)}>
+                <div className="flex max-h-full max-w-[min(100%,1100px)] flex-col gap-2 rounded-xl bg-white p-3" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center justify-between gap-3 text-sm font-semibold">
+                    <span>
+                      {cover.tpl?.name}
+                      {cover.tpl?.color ? ` · ${cover.tpl.color}` : ""}
+                    </span>
+                    <button type="button" onClick={() => setCoverBig(false)} className="cursor-pointer rounded-md border border-line-strong px-2 py-0.5">
+                      ✕ Kapat
+                    </button>
+                  </div>
+                  <div className="relative self-center">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={cover.mock} alt="" className="max-h-[calc(100vh-300px)] w-auto rounded-lg object-contain" />
+                    {coverRendering && <span className="absolute left-2 top-2 rounded bg-white/90 px-2 py-0.5 text-[11px] font-semibold">⏳ Gerçek görünüm hazırlanıyor…</span>}
+                  </div>
+                  {coverBase() && (
+                    <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-[#fafbfc] p-2 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="mr-1 font-semibold">Sadece bu kapak için ayarla</span>
+                        {(cover.ov ?? coverBase())!.quads.length > 1 &&
+                          (cover.ov ?? coverBase())!.quads.map((_, i) => (
+                            <button key={i} type="button" onClick={() => setCoverAi(i)} className={"h-7 cursor-pointer rounded-md border px-2 font-semibold " + (i === coverAi ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}>
+                              Alan {i + 1}
+                            </button>
+                          ))}
+                        <span className="ml-auto text-muted">Şablon kütüphanesi değişmez.</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {[
+                          ["buyut", "Büyüt"],
+                          ["kucult", "Küçült"],
+                          ["yukari", "↑"],
+                          ["asagi", "↓"],
+                          ["sola", "←"],
+                          ["saga", "→"],
+                          ["sol_don", "↺"],
+                          ["sag_don", "↻"],
+                        ].map(([k, t]) => (
+                          <button key={k} type="button" onClick={() => coverNudge(k)} className="h-8 min-w-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs font-semibold hover:border-ink">
+                            {t}
+                          </button>
+                        ))}
+                        <span className="ml-2 text-muted">Genişlet:</span>
+                        {[
+                          ["gen_sol", "⇤ Sol"],
+                          ["gen_sag", "Sağ ⇥"],
+                          ["gen_ust", "⤒ Üst"],
+                          ["gen_alt", "⤓ Alt"],
+                        ].map(([k, t]) => (
+                          <button key={k} type="button" onClick={() => coverNudge(k)} className="h-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs font-semibold hover:border-ink">
+                            {t}
+                          </button>
+                        ))}
+                        <span className="ml-2 text-muted">Daralt:</span>
+                        {[
+                          ["dar_sol", "Sol ⇥"],
+                          ["dar_sag", "⇤ Sağ"],
+                          ["dar_ust", "⤓ Üst"],
+                          ["dar_alt", "⤒ Alt"],
+                        ].map(([k, t]) => (
+                          <button key={k} type="button" onClick={() => coverNudge(k)} className="h-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs font-semibold hover:border-ink">
+                            {t}
+                          </button>
+                        ))}
+                        {cover.ov?.stretch[coverAi] && (
+                          <button type="button" onClick={() => coverNudge("oran")} className="h-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs font-semibold hover:border-ink">
+                            Oranı koru
+                          </button>
+                        )}
+                        {cover.ov && (
+                          <button type="button" onClick={coverReset} className="ml-auto h-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs hover:border-warn">
+                            ↺ Şablon ayarına dön
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={coverRendering}
+                    onClick={() => {
+                      setCoverBig(false);
+                      askCover();
+                    }}
+                    className="h-10 cursor-pointer rounded-lg bg-accent text-sm font-semibold text-white disabled:opacity-50"
+                  >
+                    {coverRendering ? "Çiziliyor…" : "Kapak yap…"}
+                  </button>
+                </div>
               </div>
             )}
             <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-5">
