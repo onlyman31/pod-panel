@@ -74,7 +74,7 @@ export function EditView({ initial }: { initial: EditData }) {
   const [fresh, setFresh] = useState<string[]>([]);
   type CoverMeta = { source: "drive" | "ai"; name?: string; checks?: { attempt: number; textSame: boolean; elementsSame: boolean; color: number; layout: number; pixel: number | null; differences: string[]; passed: boolean }[] };
   type CoverOv = { quads: number[][][]; stretch: boolean[]; vintage?: boolean };
-  const [cover, setCover] = useState<{ step: string | null; design?: string; meta?: CoverMeta; tpl?: { id: string; name: string; color: string; kind: string; areas?: { corners: number[][]; stretch: boolean }[] }; mock?: string; skip: string[]; error?: string; ov?: CoverOv } | null>(null);
+  const [cover, setCover] = useState<{ step: string | null; design?: string; meta?: CoverMeta; tpl?: { id: string; name: string; color: string; kind: string; areas?: { corners: number[][]; stretch: boolean }[] }; mock?: string; skip: string[]; error?: string; ov?: CoverOv; draft?: boolean } | null>(null);
   // önerilen kapağın büyütme penceresi + sadece bu kapak için baskı yeri ayarı
   const [coverBig, setCoverBig] = useState(false);
   const [coverAi, setCoverAi] = useState(0);
@@ -309,10 +309,11 @@ export function EditView({ initial }: { initial: EditData }) {
     coverTimer.current = setTimeout(async () => {
       const seq = ++coverSeq.current;
       setCoverRendering(true);
-      const r = await coverApi<{ url?: string }>({ action: "render", templateId: tid, ...(ov ? { override: { place: "buyuk", ...ov } } : {}) });
+      // ayar yaparken hızlı taslak çizilir; tam boy "Kapak yap"ta
+      const r = await coverApi<{ url?: string }>({ action: "render", templateId: tid, draft: true, ...(ov ? { override: { place: "buyuk", ...ov } } : {}) });
       if (seq !== coverSeq.current) return;
       setCoverRendering(false);
-      if (r.ok && r.url) setCover((c) => (c && c.tpl?.id === tid ? { ...c, mock: r.url, error: undefined } : c));
+      if (r.ok && r.url) setCover((c) => (c && c.tpl?.id === tid ? { ...c, mock: r.url, draft: true, error: undefined } : c));
       else setCover((c) => (c ? { ...c, error: r.error ?? "Mockup çizilemedi." } : c));
     }, delay);
   };
@@ -325,7 +326,7 @@ export function EditView({ initial }: { initial: EditData }) {
       stretch: cur.stretch.map((x, i) => (i === coverAi && (op.startsWith("gen_") || op.startsWith("dar_")) ? true : op === "oran" && i === coverAi ? false : x)),
     };
     setCover((c) => (c ? { ...c, ov: n } : c));
-    coverRender(n, 900);
+    coverRender(n, 500);
   };
   const coverPrint = (vintage: boolean) => {
     const cur = cover?.ov ?? coverBase();
@@ -338,9 +339,18 @@ export function EditView({ initial }: { initial: EditData }) {
     setCover((c) => (c ? { ...c, ov: undefined } : c));
     coverRender(null, 0);
   };
-  const askCover = () => {
+  const askCover = async () => {
     if (!cover?.mock) return;
-    const mock = cover.mock;
+    let mock = cover.mock;
+    if (cover.draft && cover.tpl) {
+      // önizleme taslaktı: Etsy'ye gidecek kapak tam boy çizilir
+      setCoverRendering(true);
+      const r = await coverApi<{ url?: string }>({ action: "render", templateId: cover.tpl.id, ...(cover.ov ? { override: { place: "buyuk", ...cover.ov } } : {}) });
+      setCoverRendering(false);
+      if (!r.ok || !r.url) return setCover((c) => (c ? { ...c, error: r.error ?? "Mockup çizilemedi." } : c));
+      mock = r.url;
+      setCover((c) => (c ? { ...c, mock: r.url, draft: false } : c));
+    }
     setConfirm({
       title: "Bu görsel kapak yapılsın mı?",
       warn: d.favorites > 0 || d.views > 0 ? "Yayındaki ilanın kapağı değişecek. Satış yapan bir ilansa satışları etkileyebilir; eski kapak ilanda 2. sıraya geçer, silinmez." : undefined,

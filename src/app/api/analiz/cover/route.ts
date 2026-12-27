@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
   const { data: u } = await supabase.auth.getUser();
   if (!u.user) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
   const uid = u.user.id;
-  const body = (await req.json().catch(() => null)) as { action?: string; listingId?: number; templateId?: string; skip?: string[]; fresh?: boolean; override?: TplOverride } | null;
+  const body = (await req.json().catch(() => null)) as { action?: string; listingId?: number; templateId?: string; skip?: string[]; fresh?: boolean; override?: TplOverride; draft?: boolean } | null;
   const lid = Number(body?.listingId);
   if (!Number.isFinite(lid) || lid <= 0) return NextResponse.json({ ok: false, error: "İlan yok." }, { status: 400 });
   const base = `${uid}/listing/${lid}`;
@@ -196,7 +196,8 @@ export async function POST(req: NextRequest) {
     const res = await fetch(`${req.nextUrl.origin}/api/mockup`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-      body: JSON.stringify({ design_url: ds, template_url: ts, cfg, quality: 92, occluder: false, max_side: 2000 }),
+      // draft: ayar yaparken hızlı önizleme (küçük boy); "Kapak yap" tam boy çizer
+      body: JSON.stringify({ design_url: ds, template_url: ts, cfg, quality: body?.draft ? 80 : 92, occluder: false, max_side: body?.draft ? 1000 : 2000 }),
       signal: AbortSignal.timeout(170000),
     }).catch(() => null);
     if (!res?.ok || !(res.headers.get("content-type") ?? "").startsWith("image/jpeg")) {
@@ -204,7 +205,7 @@ export async function POST(req: NextRequest) {
       return { ok: false, error: e?.error ?? "Mockup motoru cevap vermedi, tekrar dene." };
     }
     const jpg = Buffer.from(await res.arrayBuffer());
-    const path = `${base}-kapak-${t.id}${ov ? "-ayar" : ""}.jpg`;
+    const path = `${base}-kapak-${t.id}${ov ? "-ayar" : ""}${body?.draft ? "-taslak" : ""}.jpg`;
     await supabase.storage.from("designs").upload(path, jpg, { contentType: "image/jpeg", upsert: true });
     return { ok: true, url: await sign(path), bytes: jpg.length };
   }
