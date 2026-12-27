@@ -18,6 +18,8 @@ export function EditView({ initial }: { initial: EditData }) {
   const d = initial;
   const [title, setTitle] = useState(d.title);
   const [tags, setTags] = useState<string[]>(d.tags);
+  // 13 dolu iken öneri seçme: önce öneriye, sonra yerine geçeceği etikete tıklanır
+  const [pick, setPick] = useState<string | null>(null);
   const [newTag, setNewTag] = useState("");
   const [images, setImages] = useState<EditImage[]>(d.images);
   const [order, setOrder] = useState<number[]>(d.images.map((i) => i.id));
@@ -306,6 +308,14 @@ export function EditView({ initial }: { initial: EditData }) {
     if (!c || tags.length >= 13 || tags.some((x) => norm(x) === norm(c))) return;
     setTags([...tags, c]);
     setNewTag("");
+  };
+
+  const cleanTag = (t: string) => t.replace(/[^\p{L}\p{N}\s'&-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 20);
+  const swapTag = (old: string) => {
+    if (!pick) return;
+    const c = cleanTag(pick);
+    if (c && !tags.some((x) => norm(x) === norm(c))) setTags(tags.map((x) => (x === old ? c : x)));
+    setPick(null);
   };
 
   const askText = () =>
@@ -639,6 +649,16 @@ export function EditView({ initial }: { initial: EditData }) {
                 )}
               </div>
             )}
+            {pick && (
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#c9b8f5] bg-[#f6f2fe] px-3 py-2 text-[13px] text-[#4b2fb0]">
+                <span>
+                  <b>&quot;{pick}&quot;</b> hangi etiketin yerine geçsin? Aşağıda çıkarmak istediğin etikete tıkla.
+                </span>
+                <button type="button" onClick={() => setPick(null)} className="h-7 cursor-pointer rounded-lg border border-[#c9b8f5] bg-white px-2.5 text-xs font-semibold hover:border-[#6d4ad8]">
+                  Vazgeç
+                </button>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
               {tags.map((t) => {
                 const b = d.bank[norm(t)];
@@ -647,11 +667,16 @@ export function EditView({ initial }: { initial: EditData }) {
                 const isNew = fresh.includes(norm(t));
                 const n = b?.searches ?? sg?.searches;
                 return (
-                  <span key={t} className={"inline-flex items-center gap-2 rounded-xl border py-1.5 pl-3 pr-1.5 text-[13px] font-semibold " + (isNew ? "border-[#c9b8f5] bg-[#f1ecfd] text-[#6d4ad8]" : n != null ? (n >= 20 ? "border-[#bfe3cf] bg-ok-bg text-ok" : "border-[#f3c7b1] bg-warn-bg text-warn") : "border-line-strong bg-white text-ink")}>
+                  <span
+                    key={t}
+                    role={pick ? "button" : undefined}
+                    onClick={pick ? () => swapTag(t) : undefined}
+                    title={pick ? `"${t}" yerine "${pick}" gelsin` : undefined}
+                    className={"inline-flex items-center gap-2 rounded-xl border py-1.5 pl-3 pr-1.5 text-[13px] font-semibold transition " + (pick ? "cursor-pointer ring-2 ring-[#c9b8f5] ring-offset-1 hover:ring-[#6d4ad8] hover:line-through " : "") + (isNew ? "border-[#c9b8f5] bg-[#f1ecfd] text-[#6d4ad8]" : n != null ? (n >= 20 ? "border-[#bfe3cf] bg-ok-bg text-ok" : "border-[#f3c7b1] bg-warn-bg text-warn") : "border-line-strong bg-white text-ink")}>
                     {isNew && <span className="rounded-md bg-[#6d4ad8] px-1.5 py-0.5 text-[10px] font-bold text-white">YENİ</span>}
                     {t}
                     <span className="text-[11px] font-medium opacity-80">{n != null ? (n >= 20 ? `${nf.format(n)}/ay` : "<20/ay") : wait ? "sırada" : "bakılmadı"}</span>
-                    <button type="button" onClick={() => setTags(tags.filter((x) => x !== t))} className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg hover:bg-black/5" title="Çıkar">✕</button>
+                    <button type="button" onClick={(e) => { e.stopPropagation(); if (pick) swapTag(t); else setTags(tags.filter((x) => x !== t)); }} className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg hover:bg-black/5" title="Çıkar">✕</button>
                   </span>
                 );
               })}
@@ -669,7 +694,7 @@ export function EditView({ initial }: { initial: EditData }) {
 
             <div className="mt-5 border-t border-line pt-4">
               <div className="mb-2 text-[11px] font-bold uppercase tracking-wide text-muted">
-                {sug ? "Öneriler · bu tasarıma bakılarak seçildi, eRank'te doğrulanmış" : "Öneriler · eRank'te doğrulanmış (aylık ≥ 20 arama) · tek tek eklemek için tıkla, hepsi için \"Önerilen etiketleri kullan\""}
+                {tags.length >= 13 ? "Öneriler · 13 etiket dolu: öneriye tıkla, sonra yerine geçeceği etikete tıkla" : sug ? "Öneriler · bu tasarıma bakılarak seçildi, eRank'te doğrulanmış" : "Öneriler · eRank'te doğrulanmış (aylık ≥ 20 arama) · tek tek eklemek için tıkla, hepsi için \"Önerilen etiketleri kullan\""}
               </div>
               {(sug ? sug.tags.length : d.ideas.length) ? (
                 <div className="flex flex-wrap gap-2">
@@ -679,12 +704,12 @@ export function EditView({ initial }: { initial: EditData }) {
                       <button
                         key={i.keyword}
                         type="button"
-                        disabled={used || tags.length >= 13}
-                        onClick={() => addTag(i.keyword)}
-                        title={tags.length >= 13 ? "13 etiket dolu; önce zayıf bir etiketi çıkar" : "Etikete ekle"}
-                        className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-[#c9b8f5] bg-[#f6f2fe] px-3 py-1.5 text-[13px] font-semibold text-[#6d4ad8] hover:bg-[#ede5fd] disabled:cursor-not-allowed disabled:opacity-40"
+                        disabled={used}
+                        onClick={() => (tags.length >= 13 ? setPick(pick === i.keyword ? null : i.keyword) : addTag(i.keyword))}
+                        title={tags.length >= 13 ? "Seç, sonra yerine geçeceği etikete tıkla" : "Etikete ekle"}
+                        className={"inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-[13px] font-semibold disabled:cursor-not-allowed disabled:opacity-40 " + (pick === i.keyword ? "border-[#6d4ad8] bg-[#6d4ad8] text-white" : "border-dashed border-[#c9b8f5] bg-[#f6f2fe] text-[#6d4ad8] hover:bg-[#ede5fd]")}
                       >
-                        ＋ {i.keyword}
+                        {tags.length >= 13 ? "⇄" : "＋"} {i.keyword}
                         <span className="text-[11px] font-medium opacity-80">{nf.format(i.searches)}/ay</span>
                       </button>
                     );
