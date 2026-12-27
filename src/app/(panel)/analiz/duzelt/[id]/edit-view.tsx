@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { kopruSend, runErankNow, type ErankState } from "@/lib/kopru-client";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { repeatedWords } from "@/lib/seo-score";
 import { scoreListing } from "@/lib/shop-analysis";
 import { applyImageDelete, applyImageOrder, applyTextEdit, askErank, buildSuggest, prepareSuggest, type EditData, type EditImage, type Suggestion } from "../../edit-actions";
@@ -48,7 +48,19 @@ export function EditView({ initial }: { initial: EditData }) {
   const [pending, setPending] = useState<string[]>(d.pending);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [busy, start] = useTransition();
+  // Uzun işler (eRank beklemesi 60 sn–5 dk, öneri) React geçişi (useTransition) içinde çalışmaz: bekleyen geçiş varken
+  // sayfadan çıkış (Link / menü) de bir geçiş olduğu için iş bitene kadar hiçbir tıklama tepki vermiyordu. Düz async + sayaç.
+  const [work, setWork] = useState(0);
+  const busy = work > 0;
+  const start = (fn: () => unknown) => {
+    void Promise.resolve()
+      .then(() => {
+        setWork((w) => w + 1);
+        return fn();
+      })
+      .catch(() => {})
+      .finally(() => setWork((w) => w - 1));
+  };
   const fileRef = useRef<HTMLInputElement>(null);
   const titleRef = useRef<HTMLElement>(null);
   const tagsRef = useRef<HTMLElement>(null);
