@@ -16,7 +16,7 @@ const PLACES: { id: string; label: string; hint: string }[] = [
 type Area = { fill: boolean; corners: number[][] | null; rect: number[] | null; angle: number; print_scale: number };
 type TArea = { corners: number[][] | null; place_corners: Record<string, number[][]> | null; stretch: boolean; place_stretch: Record<string, boolean> | null };
 type Tpl = { id: string; name: string; color: string; kind: string; url: string | null; area: Area; areas?: TArea[]; size?: number[] | null; lists?: string[] };
-type Ov = { quads: number[][][]; stretch: boolean[]; text?: string };
+type Ov = { quads: number[][][]; stretch: boolean[]; text?: string; vintage?: boolean };
 
 const KIND_TR: Record<string, string> = { katli: "Katlı", manken: "Manken", model: "Modelli", duz: "Düz" };
 
@@ -275,6 +275,17 @@ export function MockupPicker(props: {
       if (!r?.ok) return setErr(r?.error ?? "Yazı rengi hazırlanamadı.");
     }
     const n: Ov = { ...cur, text: k === "yok" ? undefined : k };
+    setOv((p) => ({ ...p, [t.id]: n }));
+    renderReal(t.id, n, 0);
+  };
+  // bu mockupta baskı görünümü: normal ya da vintage (eskitilmiş, yıkanmış)
+  const pickPrint = (vintage: boolean) => {
+    if (!big) return;
+    const t = (tpls ?? []).find((x) => x.id === big.id);
+    if (!t) return;
+    const cur = ov[t.id] ?? baseOv(t);
+    if (!cur) return;
+    const n: Ov = { ...cur, vintage: vintage || undefined };
     setOv((p) => ({ ...p, [t.id]: n }));
     renderReal(t.id, n, 0);
   };
@@ -564,6 +575,20 @@ export function MockupPicker(props: {
                       className={"h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold disabled:opacity-50 " + ((ov[bigT.id]?.text ?? "yok") === k ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
                     >
                       {txtBusy === k ? "Hazırlanıyor…" : t}
+                    </button>
+                  ))}
+                  <span className="ml-2 mr-1 text-muted">Baskı:</span>
+                  {[
+                    [false, "Normal"],
+                    [true, "Vintage"],
+                  ].map(([v, t]) => (
+                    <button
+                      key={String(v)}
+                      type="button"
+                      onClick={() => pickPrint(v as boolean)}
+                      className={"h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold " + (!!ov[bigT.id]?.vintage === v ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
+                    >
+                      {t as string}
                     </button>
                   ))}
                   {err && <span className="text-xs font-semibold text-warn">{err}</span>}

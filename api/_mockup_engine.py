@@ -725,6 +725,32 @@ def _lighten_isolated_dark(rgb, a, L, fabL):
     return rgb, a, _lum(rgb)
 
 
+def _vintage(design):
+    """Vintage baski gorunumu (mockup basina secilir): soluk, hafif sicak tonlu, acik renkler koyulasir
+    (krem yazi acik tisortte okunur), yikanmis baskidaki gibi catlak ve asinma. Sabit tohum: hep ayni gorunur."""
+    d = design.convert("RGBA")
+    a = np.asarray(d).astype(np.float32)
+    rgb, al = a[..., :3], a[..., 3]
+    lum = rgb @ np.array([0.299, 0.587, 0.114], np.float32)
+    rgb = rgb * 0.72 + lum[..., None] * 0.28  # %28 soldur
+    rgb = rgb * np.array([0.99, 0.95, 0.89], np.float32)  # eskimis murekkep tonu
+    rgb = rgb * (1.0 - 0.22 * (lum / 255.0))[..., None]  # acik renkler daha cok koyulasir
+    h, w = al.shape
+    rs = np.random.RandomState(1717)
+    gh, gw = max(2, h // 70), max(2, w // 70)
+    blot = ndimage.zoom(rs.rand(gh, gw).astype(np.float32), (h / gh, w / gw), order=1)
+    blot = np.pad(blot, ((0, max(0, h - blot.shape[0])), (0, max(0, w - blot.shape[1]))), mode="edge")[:h, :w]
+    fine = ndimage.gaussian_filter(rs.rand(h, w).astype(np.float32), max(1.5, w / 450))
+    fine = (fine - fine.mean()) / (fine.std() + 1e-6)
+    crack = np.clip(1.0 - np.abs(fine) * 3.5, 0, 1)  # sifir gecisleri = catlak cizgileri
+    speck = ndimage.gaussian_filter(rs.rand(h, w).astype(np.float32), 1.0)
+    speck = np.clip((speck - 0.56) * 8.0, 0, 1)  # kucuk dokulmeler
+    wear = 1.0 - 0.25 * np.clip((blot - 0.4) * 2.0, 0, 1) - 0.55 * crack - 0.35 * speck
+    al = al * np.clip(wear, 0.12, 1.0) * 0.95
+    out = np.dstack([np.clip(rgb, 0, 255), np.clip(al, 0, 255)]).astype(np.uint8)
+    return Image.fromarray(out, "RGBA")
+
+
 def render(ctx, design, base=None):
     """Tek bir baski alanini isler. base: uzerine basilacak goruntu dizisi
     (coklu mockupta onceki alanlarin sonucu); yoksa orijinal mockup."""
@@ -734,6 +760,8 @@ def render(ctx, design, base=None):
             design = text_image(design, 1600, 1000)
     else:
         design = design.convert("RGBA")
+        if c.get("print_mode") == "vintage":
+            design = _vintage(design)
     bx0, by0, bx1, by1 = ctx["bbox"]
     m = ctx["m"]
     reg = m[by0:by1, bx0:bx1]

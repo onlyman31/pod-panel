@@ -4,7 +4,8 @@
  * bir kopyasına uygulanır, üretim bitince silinir.
  */
 /** text: bu mockupta yazı rengi (krem / beyaz / siyah); yoksa tasarımın kendi yazısı */
-export type TplOverride = { place: string; quads: number[][][]; stretch: boolean[]; text?: string };
+/** vintage: bu mockupta baskı eskitilmiş (yıkanmış, çatlak) görünür */
+export type TplOverride = { place: string; quads: number[][][]; stretch: boolean[]; text?: string; vintage?: boolean };
 
 const bbox = (c: number[][]) => {
   const xs = c.map((p) => p[0]),
@@ -17,6 +18,7 @@ export function applyOverride<T>(cfg: T, ov: TplOverride | null | undefined): T 
   if (!ov || !Array.isArray(ov.quads)) return cfg;
   const c = structuredClone(cfg) as { areas?: Record<string, unknown>[] };
   (c.areas ?? []).forEach((a, i) => {
+    if (ov.vintage) a.print_mode = "vintage";
     const q = ov.quads[i];
     if (!Array.isArray(q) || q.length !== 4) return;
     const s = !!ov.stretch?.[i];

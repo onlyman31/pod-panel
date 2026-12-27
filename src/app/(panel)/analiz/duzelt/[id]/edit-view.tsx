@@ -73,7 +73,7 @@ export function EditView({ initial }: { initial: EditData }) {
   const [showSugTitle, setShowSugTitle] = useState(false);
   const [fresh, setFresh] = useState<string[]>([]);
   type CoverMeta = { source: "drive" | "ai"; name?: string; checks?: { attempt: number; textSame: boolean; elementsSame: boolean; color: number; layout: number; pixel: number | null; differences: string[]; passed: boolean }[] };
-  type CoverOv = { quads: number[][][]; stretch: boolean[] };
+  type CoverOv = { quads: number[][][]; stretch: boolean[]; vintage?: boolean };
   const [cover, setCover] = useState<{ step: string | null; design?: string; meta?: CoverMeta; tpl?: { id: string; name: string; color: string; kind: string; areas?: { corners: number[][]; stretch: boolean }[] }; mock?: string; skip: string[]; error?: string; ov?: CoverOv } | null>(null);
   // önerilen kapağın büyütme penceresi + sadece bu kapak için baskı yeri ayarı
   const [coverBig, setCoverBig] = useState(false);
@@ -326,6 +326,13 @@ export function EditView({ initial }: { initial: EditData }) {
     };
     setCover((c) => (c ? { ...c, ov: n } : c));
     coverRender(n, 900);
+  };
+  const coverPrint = (vintage: boolean) => {
+    const cur = cover?.ov ?? coverBase();
+    if (!cur) return;
+    const n: CoverOv = { ...cur, vintage: vintage || undefined };
+    setCover((c) => (c ? { ...c, ov: n } : c));
+    coverRender(n, 0);
   };
   const coverReset = () => {
     setCover((c) => (c ? { ...c, ov: undefined } : c));
@@ -709,6 +716,20 @@ export function EditView({ initial }: { initial: EditData }) {
                             Oranı koru
                           </button>
                         )}
+                        <span className="ml-2 mr-1 text-muted">Baskı:</span>
+                        {[
+                          [false, "Normal"],
+                          [true, "Vintage"],
+                        ].map(([v, t]) => (
+                          <button
+                            key={String(v)}
+                            type="button"
+                            onClick={() => coverPrint(v as boolean)}
+                            className={"h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold " + (!!cover.ov?.vintage === v ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
+                          >
+                            {t as string}
+                          </button>
+                        ))}
                         {cover.ov && (
                           <button type="button" onClick={coverReset} className="ml-auto h-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs hover:border-warn">
                             ↺ Şablon ayarına dön
