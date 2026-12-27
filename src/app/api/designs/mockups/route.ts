@@ -3,7 +3,8 @@ import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
 import { applyOverride, TEXT_COLORS, textVariantPath, type TplOverride, resolveMetin } from "@/lib/tpl-override";
 import { DARK_SHIRTS, LIGHT_SHIRTS, cleanDesign, darkShirtVersion, fitToPrint, lightShirtVersion } from "@/lib/print-prep";
-import { accessToken, createFolder, deleteFile, uploadFile } from "@/lib/drive-oauth";
+import { accessToken, createFolder, deleteFile, uploadFile, uploadLarge } from "@/lib/drive-oauth";
+import { applyPrintStyle, PRINT_STYLE_TR, styleFromOverrides, type PrintStyle } from "@/lib/print-style";
 
 export const maxDuration = 300;
 
@@ -28,7 +29,7 @@ export async function POST(req: NextRequest) {
   const id = String(body?.id ?? "");
   const { data: d } = await supabase
     .from("designs")
-    .select("id, product_type, shop_id, print_path, print_status, prep_report, mock_tpls, ref_id, parent_id, dark_of")
+    .select("id, product_type, shop_id, print_path, print_status, prep_report, mock_tpls, ref_id, parent_id, dark_of, drive_print_id")
     .eq("id", id)
     .maybeSingle();
   // Mockup için Upscayl beklenmez: temizlenmiş (geçici büyütülmüş) dosya mockupta zaten küçültülüyor
@@ -334,11 +335,20 @@ export async function POST(req: NextRequest) {
     await runPool(failedIdx);
   }
 
+  // Baskı stili (Vintage / DTG 3 / DTG 4): mockupta ne seçildiyse baskı dosyası da öyle olur (müşteri gördüğünü alsın)
+  const prevStyle = ((d.prep_report as { print_style?: string } | null)?.print_style ?? null) as PrintStyle | null;
+  const style = Object.keys(overrides).length ? styleFromOverrides(overrides) : prevStyle;
+  let styleNote: string | undefined;
+  if (next === null && style !== prevStyle && d.print_status === "ready" && d.print_path) {
+    styleNote = await restylePrint(supabase, uid, d as unknown as StyleRow, style).catch((e) => `Baskı dosyası stili güncellenemedi (${e instanceof Error ? e.message : "hata"}).`);
+  }
   await supabase
     .from("designs")
     .update({
       prep_report: {
-        ...Object.fromEntries(Object.entries((d.prep_report as Record<string, unknown>) ?? {}).filter(([k]) => next !== null || k !== "tpl_override")),
+        ...Object.fromEntries(Object.entries((d.prep_report as Record<string, unknown>) ?? {}).filter(([k]) => (next !== null || k !== "tpl_override") && k !== "print_style")),
+        ...(style ? { print_style: style } : {}),
+        ...(styleNote ? { printStyleNote: styleNote } : {}),
         mockupFolder: driveFolder ?? undefined,
         mockupDrive: driveNote,
         mockupsAt: new Date().toISOString(),
@@ -348,4 +358,49 @@ export async function POST(req: NextRequest) {
 
   const ok = results.filter((r) => r.ok).length;
   return NextResponse.json({ ok: ok > 0 || next !== null, made: ok, total: tpls.length, next, all: allTpls.length, failed: results.filter((r) => !r.ok), drive: driveNote, error: ok ? undefined : results[0]?.error });
+}
+
+type StyleRow = { id: string; shop_id: string | null; print_path: string; drive_print_id: string | null; prep_report: Record<string, unknown> | null };
+/** Baskı dosyası hazırsa: Drive'daki baskı dosyası seçilen stille (ya da stil kaldırıldıysa orijinalle) yeniden konur.
+ *  Paneldeki print_path hep orijinal kalır; stil sadece Drive'a giden (basılacak) dosyaya uygulanır. */
+async function restylePrint(supabase: Awaited<ReturnType<typeof createClient>>, uid: string, d: StyleRow, style: PrintStyle | null): Promise<string> {
+  const { data: dw } = await supabase.from("drive_oauth").select("print_folder_id, shop_folders").maybeSingle();
+  if (!dw?.print_folder_id) return "Drive bağlı değil: baskı dosyasının stili Drive'a yazılamadı.";
+  const { data: f } = await supabase.storage.from("designs").download(d.print_path);
+  if (!f) return "Baskı dosyası okunamadı.";
+  const orig = Buffer.from(await f.arrayBuffer());
+  const png = style ? await applyPrintStyle(orig, style) : orig;
+  let shop = "Genel";
+  if (d.shop_id) {
+    const { data: sh } = await supabase.from("shops").select("name").eq("id", d.shop_id).maybeSingle();
+    shop = (sh?.name as string) || "Genel";
+  }
+  const token = await accessToken();
+  const folders = { ...((dw.shop_folders as Record<string, string>) ?? {}) };
+  let folderId = folders[shop];
+  if (!folderId) {
+    folderId = await createFolder(token, shop, dw.print_folder_id as string);
+    await supabase.rpc("drive_oauth_set_shop_folder", { p_shop: shop, p_folder: folderId });
+  }
+  if (d.drive_print_id) await deleteFile(token, d.drive_print_id).catch(() => null);
+  const tag = style ? `-${PRINT_STYLE_TR[style]}` : "";
+  const up = await uploadLarge(token, folderId, `${safeName(shop)}-${d.id.slice(0, 8)}${tag}.png`, png);
+  if (style) await supabase.storage.from("designs").upload(`${uid}/${d.id}-print-${style}.png`, png, { contentType: "image/png", upsert: true });
+  // koyu tişört dosyası da aynı stille
+  const dark = (d.prep_report?.dark ?? null) as { path?: string; driveId?: string | null } | null;
+  let darkId = dark?.driveId ?? null;
+  if (dark?.path) {
+    const { data: fd } = await supabase.storage.from("designs").download(dark.path);
+    if (fd) {
+      const db = Buffer.from(await fd.arrayBuffer());
+      const dpng = style ? await applyPrintStyle(db, style) : db;
+      if (darkId) await deleteFile(token, darkId).catch(() => null);
+      darkId = (await uploadLarge(token, folderId, `${safeName(shop)}-${d.id.slice(0, 8)}-KOYU${tag}.png`, dpng)).id;
+    }
+  }
+  await supabase
+    .from("designs")
+    .update({ drive_print_id: up.id, prep_report: { ...(d.prep_report ?? {}), print_style: style ?? undefined, ...(dark ? { dark: { ...dark, driveId: darkId } } : {}) } })
+    .eq("id", d.id);
+  return style ? `Baskı dosyası ${PRINT_STYLE_TR[style]} stiliyle Drive'a kondu.` : "Baskı dosyası orijinal haline döndü.";
 }

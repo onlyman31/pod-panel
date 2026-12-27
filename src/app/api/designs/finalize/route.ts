@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { darkShirtVersion, fitToPrint, PRINT_W, PRINT_H, PRINT_DPI } from "@/lib/print-prep";
 import { listImagesDeep, downloadFile, DriveError } from "@/lib/drive";
 import { accessToken, createFolder, deleteFile, uploadLarge, DriveWriteError } from "@/lib/drive-oauth";
+import { applyPrintStyle, isPrintStyle, PRINT_STYLE_TR } from "@/lib/print-style";
 
 export const maxDuration = 300;
 
@@ -118,7 +119,11 @@ export async function POST() {
       const keepAiDark = !!prevDarkObj?.ai; // yapay zekâ koyu sürümü varsa otomatik renk değişimi yapılmaz
       const oldDarkFirst = keepAiDark ? null : (prevDarkObj?.driveId ?? null);
       if (oldDarkFirst) await deleteFile(token, oldDarkFirst);
-      const up = await uploadLarge(token, folderId, `${safeName(shop)}-${row.id.slice(0, 8)}.png`, png);
+      // mockupta Vintage / DTG 3 / DTG 4 seçildiyse basılacak dosya da o stilde (panel kopyası orijinal kalır)
+      const pst = (row.prep_report as { print_style?: string } | null)?.print_style;
+      const style = isPrintStyle(pst) ? pst : null;
+      const tag = style ? `-${PRINT_STYLE_TR[style]}` : "";
+      const up = await uploadLarge(token, folderId, `${safeName(shop)}-${row.id.slice(0, 8)}${tag}.png`, style ? await applyPrintStyle(png, style) : png);
 
       const printPath = (row.print_path as string | null) ?? `${u.user.id}/${row.id}-print.png`;
       const st = await supabase.storage.from("designs").upload(printPath, png, { contentType: "image/png", upsert: true });
@@ -131,7 +136,7 @@ export async function POST() {
         await supabase.storage.from("designs").upload(darkPath, dv.png, { contentType: "image/png", upsert: true });
         let darkDrive: string | null = null;
         try {
-          darkDrive = (await uploadLarge(token, folderId, `${safeName(shop)}-${row.id.slice(0, 8)}-KOYU.png`, dv.png)).id;
+          darkDrive = (await uploadLarge(token, folderId, `${safeName(shop)}-${row.id.slice(0, 8)}-KOYU${tag}.png`, style ? await applyPrintStyle(dv.png, style) : dv.png)).id;
         } catch {
           darkDrive = null;
         }
