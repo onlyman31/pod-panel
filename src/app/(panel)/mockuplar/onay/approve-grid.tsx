@@ -414,6 +414,42 @@ function Card({
   // çok alanlı şablonda (renk tablosu): bir alanı ayarlamak bütün alanlara aynı oranda uygulanır
   const [allAreas, setAllAreas] = useState(false);
   const multi = amap.length > 1;
+  // "Tüm alanlara uygula": seçili alanın boyu, konumu ve kenarları her tişörte kendi kutusunda birebir kopyalanır.
+  // Kutu yeri: aynı sütundaki / satırdaki alanların ortanca sol-üst köşesi (tek tek oynanmış alan bozmaz).
+  const unified = (src: AreaMap[], from: number): AreaMap[] => {
+    const A = src[from]?.[place] as number[][] | undefined;
+    if (!A || A.length !== 4) return src;
+    const tl = src.map((m) => (m[place] as number[][] | undefined)?.[0] ?? null);
+    const w = Math.hypot(A[1][0] - A[0][0], A[1][1] - A[0][1]) || 1;
+    const h = Math.hypot(A[3][0] - A[0][0], A[3][1] - A[0][1]) || 1;
+    const med = (v: number[]) => { const a = [...v].sort((x, y) => x - y); return a[Math.floor(a.length / 2)]; };
+    const anchor = (i: number) => {
+      const p = tl[i];
+      if (!p) return null;
+      const col = tl.filter((q): q is number[] => !!q && Math.abs(q[0] - p[0]) < w / 2).map((q) => q[0]);
+      const row = tl.filter((q): q is number[] => !!q && Math.abs(q[1] - p[1]) < h / 2).map((q) => q[1]);
+      return [med(col), med(row)];
+    };
+    const a0 = anchor(from);
+    if (!a0) return src;
+    return src.map((m, i) => {
+      const ai2 = anchor(i);
+      if (i === from || !ai2) return m;
+      const dx = ai2[0] - a0[0], dy = ai2[1] - a0[1];
+      return { ...m, [place]: A.map(([x, y]) => [x + dx, y + dy]) };
+    });
+  };
+  const toggleAll = (on: boolean) => {
+    setAllAreas(on);
+    if (!on || !multi || !corners) return;
+    const next = unified(amap, ai);
+    nudges.current++;
+    setAmap(next);
+    setSmap((l) => { const c2 = [...l]; while (c2.length < amap.length) c2.push({}); const st = !!c2[ai]?.[place]; return c2.map((m) => ({ ...m, [place]: st })); });
+    setQuick(true);
+    loadOcc(next.map((m) => (m[place] ?? m.buyuk) as number[][]));
+    if (place === "buyuk" && it.approved) onApproved(it.id, false);
+  };
   const nudge = (op: string) => {
     if (!corners) return;
     const one = (c: number[][]) => {
@@ -443,10 +479,12 @@ function Card({
       return n;
     };
     const all = multi && allAreas;
-    const next = amap.map((m, i) => (i === ai || (all && m[place]) ? { ...m, [place]: one((i === ai ? corners : m[place]) as number[][]) } : m));
+    const base = all ? unified(amap, ai) : amap;
+    const next = base.map((m, i) => (i === ai || (all && m[place]) ? { ...m, [place]: one((i === ai ? corners : m[place]) as number[][]) } : m));
     nudges.current++;
     setAmap(next);
     if (op.startsWith("gen_") || op.startsWith("dar_")) setSmap((l) => { const c2 = [...l]; while (c2.length < amap.length) c2.push({}); return c2.map((m, i) => (i === ai || all ? { ...m, [place]: true } : m)); });
+    else if (all) setSmap((l) => { const c2 = [...l]; while (c2.length < amap.length) c2.push({}); const st = !!c2[ai]?.[place]; return c2.map((m) => ({ ...m, [place]: st })); });
     setQuick(true);
     loadOcc(next.map((m) => (m[place] ?? m.buyuk) as number[][]));
     if (place === "buyuk" && it.approved) onApproved(it.id, false); // ekranda; kaydedilmez, Kapat'ta geri gelir
@@ -536,8 +574,8 @@ function Card({
       </div>
       {multi && (
         <label className="flex cursor-pointer items-center gap-2 self-start rounded-md border border-line-strong bg-white px-2 py-1 text-[11px] font-semibold">
-          <input type="checkbox" checked={allAreas} onChange={(e) => setAllAreas(e.target.checked)} className="cursor-pointer accent-[#1f2937]" />
-          Tüm alanlara uygula ({amap.length} alan: boyut, konum, kenarlar)
+          <input type="checkbox" checked={allAreas} onChange={(e) => toggleAll(e.target.checked)} className="cursor-pointer accent-[#1f2937]" />
+          Tüm alanlara uygula — seçili alan ({ai + 1}) hepsine kopyalanır ({amap.length} alan)
         </label>
       )}
       <div className="flex flex-wrap items-center gap-1 text-[11px]">
