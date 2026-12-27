@@ -294,6 +294,27 @@ export async function saveApproveTemplate(id: string, corners: number[][], place
 }
 
 
+/** Çok alanlı şablon (renk tablosu): "Tüm alanlara uygula" açıkken bütün alanlar tek seferde kaydedilir */
+export async function saveApproveTemplateAll(id: string, list: { corners: number[][]; stretch: boolean }[], place: string = "buyuk"): Promise<{ ok: boolean }> {
+  const okQ = (c: unknown) => Array.isArray(c) && c.length === 4 && c.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite));
+  if (!Array.isArray(list) || !list.length || !list.every((x) => okQ(x?.corners))) return { ok: false };
+  const { supabase } = await sb();
+  const { data: t } = await supabase.from("mockup_templates").select("cfg").eq("id", id).maybeSingle();
+  const cfg = (t?.cfg ?? null) as { areas?: Record<string, unknown>[] } & Record<string, unknown>;
+  if (!cfg?.areas?.length || cfg.areas.length !== list.length) return { ok: false };
+  const areas = cfg.areas.map((a, i) => {
+    const n = list[i].corners.map(([x, y]) => [Math.round(x), Math.round(y)]);
+    const st = !!list[i].stretch;
+    if (place === "orta" || place === "cep" || place === "metin")
+      return { ...a, place_corners: { ...((a.place_corners as Record<string, number[][]> | undefined) ?? {}), [place]: n }, place_stretch: { ...((a.place_stretch as Record<string, boolean> | undefined) ?? {}), [place]: st } };
+    return { ...a, corners: n, rect: rectOf(n), stretch: st };
+  });
+  const extra = place === "orta" || place === "cep" || place === "metin" ? { approved_places: { ...((cfg.approved_places as Record<string, boolean> | undefined) ?? {}), [place]: true } } : { approved: true };
+  const { error } = await supabase.from("mockup_templates").update({ cfg: { ...cfg, areas, ...extra } }).eq("id", id);
+  revalidatePath("/mockuplar");
+  return { ok: !error };
+}
+
 /** Şablona ikinci/üçüncü baskı alanı ekle (ikili, önlü-arkalı mockuplar): ilk alanın kopyası, sağa kaydırılmış */
 export async function addTemplateArea(id: string): Promise<{ ok: boolean; corners?: number[][] }> {
   const { supabase } = await sb();

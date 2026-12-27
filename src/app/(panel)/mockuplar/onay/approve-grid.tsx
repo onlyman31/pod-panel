@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { addTemplateArea, applyPlaceSizeToAll, approveTemplate, quickDesignUrls, removeTemplateArea, saveApproveTemplate } from "../actions";
+import { addTemplateArea, applyPlaceSizeToAll, approveTemplate, quickDesignUrls, removeTemplateArea, saveApproveTemplate, saveApproveTemplateAll } from "../actions";
 import { previewFetch } from "@/lib/engine-client";
 
 export type ApproveItem = {
@@ -411,9 +411,12 @@ function Card({
   // önizleme yüklenirken ayar düğmesine basıldıysa, geç gelen eski önizleme ayar görünümünü kapatmasın
   const nudges = useRef(0);
   // ayar ekranda anında yapılır; kaydetme ve gerçek önizleme "Onayla"da
+  // çok alanlı şablonda (renk tablosu): bir alanı ayarlamak bütün alanlara aynı oranda uygulanır
+  const [allAreas, setAllAreas] = useState(false);
+  const multi = amap.length > 1;
   const nudge = (op: string) => {
     if (!corners) return;
-    const c = corners;
+    const one = (c: number[][]) => {
     const ux = c[1][0] - c[0][0], uy = c[1][1] - c[0][1];
     const vx = c[3][0] - c[0][0], vy = c[3][1] - c[0][1];
     const top = [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2];
@@ -437,11 +440,15 @@ function Card({
       op === "dar_alt" ? ext([2, 3], -vx * 0.03, -vy * 0.03) :
       op === "sol_don" ? rot(-1) : op === "sag_don" ? rot(1) :
       op === "buyut" ? sc(1.04) : op === "kucult" ? sc(1 / 1.04) : op === "yukari" ? mv(-vx * 0.02, -vy * 0.02) : op === "asagi" ? mv(vx * 0.02, vy * 0.02) : op === "sola" ? mv(-ux * 0.02, -uy * 0.02) : mv(ux * 0.02, uy * 0.02);
+      return n;
+    };
+    const all = multi && allAreas;
+    const next = amap.map((m, i) => (i === ai || (all && m[place]) ? { ...m, [place]: one((i === ai ? corners : m[place]) as number[][]) } : m));
     nudges.current++;
-    setCorners(n);
-    if (op.startsWith("gen_") || op.startsWith("dar_")) setSmap((l) => { const c2 = [...l]; while (c2.length <= ai) c2.push({}); c2[ai] = { ...c2[ai], [place]: true }; return c2; });
+    setAmap(next);
+    if (op.startsWith("gen_") || op.startsWith("dar_")) setSmap((l) => { const c2 = [...l]; while (c2.length < amap.length) c2.push({}); return c2.map((m, i) => (i === ai || all ? { ...m, [place]: true } : m)); });
     setQuick(true);
-    loadOcc(amap.map((m, i) => (i === ai ? n : (m[place] ?? m.buyuk)) as number[][]));
+    loadOcc(next.map((m) => (m[place] ?? m.buyuk) as number[][]));
     if (place === "buyuk" && it.approved) onApproved(it.id, false); // ekranda; kaydedilmez, Kapat'ta geri gelir
   };
   const showQuick = quick && corners && it.thumb && corners && it.thumb && it.size && (ds.light || ds.dark);
@@ -527,6 +534,12 @@ function Card({
           </button>
         )}
       </div>
+      {multi && (
+        <label className="flex cursor-pointer items-center gap-2 self-start rounded-md border border-line-strong bg-white px-2 py-1 text-[11px] font-semibold">
+          <input type="checkbox" checked={allAreas} onChange={(e) => setAllAreas(e.target.checked)} className="cursor-pointer accent-[#1f2937]" />
+          Tüm alanlara uygula ({amap.length} alan: boyut, konum, kenarlar)
+        </label>
+      )}
       <div className="flex flex-wrap items-center gap-1 text-[11px]">
         {big && <span className="w-14 text-muted">Boyut:</span>}
         <button type="button" className={big ? bigBtn : btn} onClick={() => nudge("buyut")} title="Oranı koruyarak büyüt">
@@ -552,7 +565,7 @@ function Card({
           title="Esnetmeyi kapat: tasarım kendi oranıyla sığar"
           onClick={() => {
             nudges.current++;
-            setSmap((l) => l.map((m, i) => (i === ai ? { ...m, [place]: false } : m)));
+            setSmap((l) => l.map((m, i) => (i === ai || (multi && allAreas) ? { ...m, [place]: false } : m)));
             setQuick(true);
           }}
         >
@@ -596,7 +609,10 @@ function Card({
               if (saved.current) saved.current = { ...saved.current, approved: false };
             }
           } else {
-            const r = corners ? await saveApproveTemplate(it.id, corners, place, ai, stretchNow) : { ok: false };
+            const list = amap.map((m, i) => ({ corners: m[place] as number[][], stretch: !!smap[i]?.[place] }));
+            const r = multi && allAreas && list.every((x) => x.corners?.length === 4)
+              ? await saveApproveTemplateAll(it.id, list, place)
+              : corners ? await saveApproveTemplate(it.id, corners, place, ai, stretchNow) : { ok: false };
             if (r.ok) {
               saved.current = { amap, smap, approved: place === "buyuk" ? true : (saved.current?.approved ?? it.approved) };
               if (place === "buyuk") onApproved(it.id, true);

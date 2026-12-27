@@ -345,6 +345,7 @@ class handler(BaseHTTPRequestHandler):
                 ctxs = engine.prepare_all(mock, cfg)
                 W, H = mock.size
                 alpha = np.zeros((H, W), np.uint8)
+                fab_any = np.zeros((H, W), np.float32)
                 for c in ctxs or []:
                     if not isinstance(c, dict) or "fabric" not in c:
                         continue
@@ -357,6 +358,10 @@ class handler(BaseHTTPRequestHandler):
                     a[:, :bw] = 0
                     a[:, -bw:] = 0
                     alpha[by0:by1, bx0:bx1] = np.maximum(alpha[by0:by1, bx0:bx1], a[: by1 - by0, : bx1 - bx0])
+                    fab_any[by0:by1, bx0:bx1] = np.maximum(fab_any[by0:by1, bx0:bx1], c["fabric"][: by1 - by0, : bx1 - bx0].astype(np.float32))
+                # cok alanli sablon (renk tablosu): bir alanin kumasi, baska alanin "tisort disi" sayilip ortulmesin
+                if len(ctxs or []) > 1:
+                    alpha = np.minimum(alpha, np.clip((1.0 - fab_any) * 255.0, 0, 255).astype(np.uint8))
                 out = mock.convert("RGBA")
                 out.putalpha(Image.fromarray(alpha))
                 s = 1400.0 / max(W, H)
