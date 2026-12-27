@@ -382,9 +382,47 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   await setState({ step: "Varyant ve fiyatlar" });
   await putInventory(lid, tpl, sku, inv);
 
+  await setState({ step: "Etsy'den kontrol" });
+  await verifyListing(lid, { title: form.title, tags, materials: mats, images: pushed.want, sku }, notes);
+
   return { listingId: lid, notes, cover: cover?.template_name, sku, section: sec.title ?? undefined };
 }
 
+
+/** "Göndermek bitti demek değil": yazılanlar Etsy'den geri okunur; tutmayan alan not olarak bildirilir (değişiklik yapılmaz) */
+async function verifyListing(lid: number, exp: { title: string; tags: string[]; materials?: string[]; images?: number[]; sku?: string }, notes: string[]) {
+  const norm = (x: string) => x.replace(/&amp;/g, "&").replace(/&#39;|&#039;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
+  const bad: string[] = [];
+  try {
+    await sleep(GAP);
+    const l = await etsyFetch<{ title?: string; tags?: string[]; materials?: string[] }>(`/listings/${lid}`);
+    if (norm(l.title ?? "") !== norm(exp.title)) bad.push("başlık");
+    const have = new Set((l.tags ?? []).map(norm));
+    const miss = exp.tags.filter((t) => !have.has(norm(t)));
+    if (miss.length) bad.push(`etiket (${miss.length} eksik: ${miss.slice(0, 3).join(", ")})`);
+    if (exp.materials?.length) {
+      const hm = new Set((l.materials ?? []).map(norm));
+      if (exp.materials.some((m) => !hm.has(norm(m)))) bad.push("malzeme");
+    }
+    if (exp.images?.length) {
+      await sleep(GAP);
+      const { results } = await etsyFetch<{ results: { listing_image_id: number; rank: number }[] }>(`/listings/${lid}/images`);
+      const got = [...results].sort((a, b) => a.rank - b.rank).map((i) => i.listing_image_id);
+      const want = exp.images.slice(0, 20);
+      if (want.some((id, k) => got[k] !== id)) bad.push("görsel sırası");
+    }
+    if (exp.sku) {
+      await sleep(GAP);
+      const inv = await etsyFetch<{ products?: { sku?: string }[] }>(`/listings/${lid}/inventory`);
+      if ((inv.products ?? []).some((p) => (p.sku ?? "") !== exp.sku)) bad.push("SKU");
+    }
+  } catch (e) {
+    notes.push(`Kontrol: Etsy'den geri okunamadı (${e instanceof Error ? e.message : "hata"}); ilanı Etsy'de bir kez kontrol et.`);
+    return false;
+  }
+  if (bad.length) notes.push(`Kontrol: Etsy'de tutmayan alan var: ${bad.join(", ")}. Gönderim tamam sayılmadı, ilanı kontrol et.`);
+  return !bad.length;
+}
 
 type Ordered = MockRow[];
 
@@ -478,7 +516,7 @@ async function pushMedia(
       notes.push(`Video eklenemedi (${e instanceof Error ? e.message : "hata"}).`);
     }
   }
-  return { notes, media };
+  return { notes, media, want };
 }
 
 /** Sadece TASLAK ilana dokunulur; yayındaysa (ya da satıştaysa) reddedilir */
@@ -622,6 +660,8 @@ export async function syncDraft(designId: string, setState: (s: Partial<EtsyStat
   await setState({ step: "Varyant ve fiyatlar" });
   const sku = st.sku ?? (await nextSku());
   await putInventory(lid, tpl, sku);
+  await setState({ step: "Etsy'den kontrol" });
+  await verifyListing(lid, { title: form.title, tags, materials: mats, images: want, sku }, notes);
   return { notes, cover: cover?.template_name, sku, media: next };
 }
 

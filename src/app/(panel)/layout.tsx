@@ -4,6 +4,8 @@ import { signOut } from "./actions";
 import { Nav } from "./nav";
 import { Warmup } from "./warmup";
 import { ThemeToggle } from "./theme-toggle";
+import { HealthStrip } from "./health-strip";
+import { Suspense } from "react";
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
   const user = await getAuth();
@@ -41,6 +43,9 @@ export default async function PanelLayout({ children }: { children: React.ReactN
         </form>
       </nav>
       <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-6 px-5 py-8 sm:px-10">
+        <Suspense fallback={null}>
+          <HealthStrip />
+        </Suspense>
         {children}
       </main>
     </div>
