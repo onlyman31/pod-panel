@@ -9,6 +9,27 @@ import { scoreListing } from "@/lib/shop-analysis";
 import { applyImageDelete, applyImageOrder, applyTextEdit, askErank, buildSuggest, prepareSuggest, type EditData, type EditImage, type Suggestion } from "../../edit-actions";
 
 const nf = new Intl.NumberFormat("tr-TR");
+/** Arama/rekabet oranı rengi (sadece gösterim): rakip ÷ aylık arama */
+type Fit = "iyi" | "orta" | "uzak" | "az" | null;
+const fitOf = (n: number | null | undefined, comp: number | null | undefined): Fit => {
+  if (n == null || comp == null) return null;
+  if (n < 50) return "az";
+  const r = comp / Math.max(1, n);
+  return r <= 10 ? "iyi" : r <= 50 ? "orta" : "uzak";
+};
+const FIT_CHIP: Record<Exclude<Fit, null>, string> = {
+  iyi: "border-[#bfe3cf] bg-ok-bg text-ok",
+  orta: "border-[#f1dc9a] bg-[#fdf6e0] text-[#8a6a00]",
+  uzak: "border-[#f3b8b8] bg-[#fdeeee] text-[#b42323]",
+  az: "border-line-strong bg-[#f3f4f6] text-muted",
+};
+const FIT_DOT: Record<Exclude<Fit, null>, string> = { iyi: "bg-[#22a06b]", orta: "bg-[#e0a800]", uzak: "bg-[#d64545]", az: "bg-[#9aa0a6]" };
+const FIT_TIP: Record<Exclude<Fit, null>, string> = {
+  iyi: "Girilir: rakip, aramanın en fazla 10 katı",
+  orta: "Orta: rakip, aramanın 10–50 katı",
+  uzak: "Uzak dur: rakip, aramanın 50 katından fazla",
+  az: "Az aranıyor: ayda 50'den az",
+};
 const norm = (s: string) => s.toLowerCase().trim().replace(/\s+/g, " ");
 const KIND: Record<string, string> = { metin: "Başlık / etiket", gorsel_sira: "Görsel sırası", gorsel_sil: "Görsel çıkarıldı", gorsel_ekle: "Görsel eklendi" };
 
@@ -613,7 +634,7 @@ export function EditView({ initial }: { initial: EditData }) {
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-base font-bold">🏷 Etiketler <span className="text-sm font-semibold text-muted">{tags.length}/13</span></h2>
-                <p className="text-xs text-muted">Her etiketin yanında eRank&apos;teki aylık aranma sayısı, parantez içinde rekabet (rakip ilan sayısı) yazar.</p>
+                <p className="text-xs text-muted">Her etiketin yanında eRank&apos;teki aylık aranma sayısı, parantez içinde rekabet (rakip ilan sayısı) yazar. Renk: yeşil girilir · sarı orta · kırmızı uzak dur · gri az aranıyor.</p>
               </div>
               <div className="flex flex-wrap gap-2">
               <button type="button" disabled={busy || erankRunning} title={erankRunning ? "eRank araması bitince açılır" : undefined} onClick={applySuggestedTags} className="h-9 cursor-pointer rounded-xl bg-gradient-to-r from-[#7c5cf0] to-[#4f7cf7] px-3.5 text-sm font-semibold text-white shadow-sm hover:brightness-105 disabled:opacity-60">
@@ -668,13 +689,14 @@ export function EditView({ initial }: { initial: EditData }) {
                 const idea = d.ideas.find((x) => norm(x.keyword) === norm(t));
                 const n = b?.searches ?? sg?.searches ?? idea?.searches;
                 const comp = b?.competition ?? sg?.competition ?? idea?.competition ?? null;
+                const fit = fitOf(n, comp);
                 return (
                   <span
                     key={t}
                     role={pick ? "button" : undefined}
                     onClick={pick ? () => swapTag(t) : undefined}
-                    title={pick ? `"${t}" yerine "${pick}" gelsin` : undefined}
-                    className={"inline-flex items-center gap-2 rounded-xl border py-1.5 pl-3 pr-1.5 text-[13px] font-semibold transition " + (pick ? "cursor-pointer ring-2 ring-[#c9b8f5] ring-offset-1 hover:ring-[#6d4ad8] hover:line-through " : "") + (isNew ? "border-[#c9b8f5] bg-[#f1ecfd] text-[#6d4ad8]" : n != null ? (n >= 20 ? "border-[#bfe3cf] bg-ok-bg text-ok" : "border-[#f3c7b1] bg-warn-bg text-warn") : "border-line-strong bg-white text-ink")}>
+                    title={pick ? `"${t}" yerine "${pick}" gelsin` : fit ? FIT_TIP[fit] : undefined}
+                    className={"inline-flex items-center gap-2 rounded-xl border py-1.5 pl-3 pr-1.5 text-[13px] font-semibold transition " + (pick ? "cursor-pointer ring-2 ring-[#c9b8f5] ring-offset-1 hover:ring-[#6d4ad8] hover:line-through " : "") + (isNew ? "border-[#c9b8f5] bg-[#f1ecfd] text-[#6d4ad8]" : fit ? FIT_CHIP[fit] : n != null ? (n >= 20 ? "border-[#bfe3cf] bg-ok-bg text-ok" : "border-[#f3c7b1] bg-warn-bg text-warn") : "border-line-strong bg-white text-ink")}>
                     {isNew && <span className="rounded-md bg-[#6d4ad8] px-1.5 py-0.5 text-[10px] font-bold text-white">YENİ</span>}
                     {t}
                     <span className="text-[11px] font-medium opacity-80">{n != null ? (n >= 20 ? `${nf.format(n)}/ay` : "<20/ay") + (comp != null ? ` (rek. ${nf.format(comp)})` : "") : wait ? "sırada" : "bakılmadı"}</span>
@@ -712,6 +734,10 @@ export function EditView({ initial }: { initial: EditData }) {
                         className={"inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-1.5 text-[13px] font-semibold disabled:cursor-not-allowed disabled:opacity-40 " + (pick === i.keyword ? "border-[#6d4ad8] bg-[#6d4ad8] text-white" : "border-dashed border-[#c9b8f5] bg-[#f6f2fe] text-[#6d4ad8] hover:bg-[#ede5fd]")}
                       >
                         {tags.length >= 13 ? "⇄" : "＋"} {i.keyword}
+                        {(() => {
+                          const f = fitOf(i.searches, i.competition);
+                          return f ? <span title={FIT_TIP[f]} className={"h-2 w-2 shrink-0 rounded-full " + FIT_DOT[f]} /> : null;
+                        })()}
                         <span className="text-[11px] font-medium opacity-80">
                           {nf.format(i.searches)}/ay{i.competition != null ? ` (rek. ${nf.format(i.competition)})` : ""}
                         </span>
