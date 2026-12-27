@@ -61,11 +61,14 @@ export default async function OrdersPage({ searchParams }: PageProps<"/siparisle
 
 async function OrdersBody({ yenile, durum, magaza }: { yenile: boolean; durum: string; magaza: string }) {
   const supabase = await createClient();
-  const [{ data: conn }, { data: rules }, { data: profile }] = await Promise.all([
+  const [{ data: conn }, { data: rules }, { data: profile }, { data: msgs }] = await Promise.all([
     supabase.from("podbul_connections").select("owner_id").maybeSingle(),
     supabase.from("mapping_aliases").select("id, store, keywords, alias, note, design_file_id, design_name"),
     supabase.from("profiles").select("company_name").maybeSingle(),
+    supabase.from("order_messages").select("order_id, kind").limit(5000),
   ]);
+  const sentMsgs: Record<string, string[]> = {};
+  for (const m of (msgs ?? []) as { order_id: string; kind: string }[]) (sentMsgs[m.order_id] ??= []).push(m.kind);
   // Bu hesap sadece kendi mağazasının siparişlerini görür (Podbul'a bağlı diğer mağazalar ayrı hesaplarda):
   // Hesabın adı (sol üstteki "Hesap", ör. SahinKayaStudio) Podbul'daki mağaza adıyla eşleşir.
   const key = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -100,6 +103,6 @@ async function OrdersBody({ yenile, durum, magaza }: { yenile: boolean; durum: s
       {errorText}
     </p>
   ) : (
-    <OrdersView rows={rows} rules={rules ?? []} truncated={truncated} fetchedAt={fetchedAt} initialStatus={durum} initialStore={magaza} />
+    <OrdersView rows={rows} sent={sentMsgs} rules={rules ?? []} truncated={truncated} fetchedAt={fetchedAt} initialStatus={durum} initialStore={magaza} />
   );
 }

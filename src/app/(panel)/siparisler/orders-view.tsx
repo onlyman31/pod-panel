@@ -1,9 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { findAlias, type AliasRule } from "@/lib/alias-match";
 import { PayBox } from "./pay-box";
+import { toggleOrderMessage, type MsgKind } from "./msg-actions";
+
+/** Müşteri mesajları: hangi aşamada hangi mesaj gitmeli (Podbul durumundan) */
+const MSG: { kind: MsgKind; label: string; tip: string }[] = [
+  { kind: "alindi", label: "Alındı", tip: "Sipariş alındı mesajı" },
+  { kind: "kargo", label: "Kargo", tip: "Kargoya verildi mesajı (Podbul: Kargoda)" },
+  { kind: "teslim", label: "Teslim", tip: "Teslim edildi mesajı (Podbul: Teslim edildi)" },
+];
+function msgDue(status: string): MsgKind[] {
+  if (status === "Canceled") return [];
+  if (status === "Delivered") return ["alindi", "kargo", "teslim"];
+  if (status === "Shipped") return ["alindi", "kargo"];
+  return ["alindi"];
+}
 
 export type OrderRow = {
   id: string;
@@ -63,6 +77,7 @@ const pill = (on: boolean) =>
 
 export function OrdersView({
   rows,
+  sent: sent0,
   rules,
   truncated,
   fetchedAt,
@@ -70,6 +85,7 @@ export function OrdersView({
   initialStore,
 }: {
   rows: OrderRow[];
+  sent: Record<string, string[]>;
   rules: AliasRule[];
   truncated: boolean;
   fetchedAt: number;
@@ -79,6 +95,19 @@ export function OrdersView({
   const [status, setStatus] = useState(FILTERS.some((f) => f.value === initialStatus) ? initialStatus : "");
   const [store, setStore] = useState(initialStore);
   const [page, setPage] = useState(1);
+  const [sent, setSent] = useState(sent0);
+  const [onlyMissing, setOnlyMissing] = useState(false);
+  const [, startMsg] = useTransition();
+  const missingOf = (r: OrderRow) => msgDue(r.status).filter((k) => !(sent[r.id] ?? []).includes(k));
+  const missingCount = rows.filter((r) => missingOf(r).length > 0).length;
+  const toggleMsg = (r: OrderRow, k: MsgKind) => {
+    const on = !(sent[r.id] ?? []).includes(k);
+    setSent((p) => ({ ...p, [r.id]: on ? [...(p[r.id] ?? []), k] : (p[r.id] ?? []).filter((x) => x !== k) }));
+    startMsg(async () => {
+      const res = await toggleOrderMessage(r.id, k, on);
+      if (!res.ok) setSent((p) => ({ ...p, [r.id]: on ? (p[r.id] ?? []).filter((x) => x !== k) : [...(p[r.id] ?? []), k] }));
+    });
+  };
 
   // Seçimi adres çubuğuna da yaz (sayfa yenilenince filtre kalsın), sunucuya gitmeden
   function syncUrl(s: string, m: string) {
@@ -101,7 +130,10 @@ export function OrdersView({
     for (const r of byStatus) m.set(r.store, (m.get(r.store) ?? 0) + 1);
     return [...m.entries()].sort((a, b) => b[1] - a[1]);
   }, [byStatus]);
-  const filtered = useMemo(() => (store ? byStatus.filter((r) => r.store === store) : byStatus), [byStatus, store]);
+  const filtered = useMemo(() => {
+    const a = store ? byStatus.filter((r) => r.store === store) : byStatus;
+    return onlyMissing ? a.filter((r) => msgDue(r.status).some((k) => !(sent[r.id] ?? []).includes(k))) : a;
+  }, [byStatus, store, onlyMissing, sent]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, totalPages);
@@ -128,6 +160,18 @@ export function OrdersView({
   return (
     <>
       <div className="flex flex-wrap items-center justify-end gap-3 text-xs text-muted">
+        <button
+          type="button"
+          onClick={() => (setOnlyMissing(!onlyMissing), setPage(1))}
+          aria-pressed={onlyMissing}
+          title="Gönderilmesi gereken ama işaretlenmemiş müşteri mesajı olan siparişler"
+          className={
+            "mr-auto flex h-11 cursor-pointer items-center gap-2 rounded-lg border px-4 text-sm font-semibold " +
+            (onlyMissing ? "border-warn bg-warn text-white" : missingCount ? "border-warn bg-white text-warn hover:bg-warn-bg" : "border-line-strong bg-white text-ink")
+          }
+        >
+          ✉ Mesajı eksik <span className="text-xs opacity-80">{missingCount}</span>
+        </button>
         {fetchedAt > 0 && <span>Son güncelleme: {timeFmt.format(new Date(fetchedAt))}</span>}
         <a
           href={refreshHref}
@@ -178,7 +222,7 @@ export function OrdersView({
         <div className="rounded-xl border border-line bg-white p-8 text-center text-muted">Bu filtrede sipariş yok.</div>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-line bg-white">
-          <table className="ptable w-full min-w-[900px] text-left text-sm">
+          <table className="ptable w-full min-w-[1080px] text-left text-sm">
             <thead className="border-b border-line text-xs text-muted">
               <tr>
                 <th className="px-4 py-3 font-semibold">Sipariş</th>
@@ -186,6 +230,7 @@ export function OrdersView({
                 <th className="px-4 py-3 font-semibold">Tarih</th>
                 <th className="px-4 py-3 font-semibold">Ürün</th>
                 <th className="px-4 py-3 font-semibold">Durum</th>
+                <th className="px-4 py-3 font-semibold">Müşteri mesajı</th>
                 <th className="px-4 py-3 text-right font-semibold">Podbul maliyeti</th>
                 <th className="px-4 py-3 font-semibold">Kargo takip</th>
               </tr>
@@ -217,6 +262,30 @@ export function OrdersView({
                     <span className={"whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold " + chipClass(o.status)}>
                       {o.statusLabel}
                     </span>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap gap-1">
+                      {MSG.map((m) => {
+                        const due = msgDue(o.status).includes(m.kind);
+                        const done = (sent[o.id] ?? []).includes(m.kind);
+                        const cls = done
+                          ? "border-[#bfe3cf] bg-ok-bg text-ok"
+                          : due
+                            ? "border-[#f3b8b8] bg-[#fdeeee] text-[#b42323]"
+                            : "border-line bg-white text-muted opacity-60";
+                        return (
+                          <button
+                            type="button"
+                            key={m.kind}
+                            onClick={() => toggleMsg(o, m.kind)}
+                            title={`${m.tip} · ${done ? "gönderildi (geri almak için tıkla)" : due ? "gönderilmedi, gönderince tıkla" : "henüz zamanı gelmedi"}`}
+                            className={"inline-flex h-7 cursor-pointer items-center gap-1 whitespace-nowrap rounded-md border px-2 text-[11.5px] font-semibold " + cls}
+                          >
+                            {done ? "✓" : due ? "!" : "·"} {m.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right">
                     <div className="font-semibold">{usd.format(o.cost)}</div>
