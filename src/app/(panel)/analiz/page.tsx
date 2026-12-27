@@ -108,7 +108,7 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const rows = await fetchAll<ListingRow & { synced_at: string }>((a, b) =>
     supabase
       .from("shop_listings")
-      .select("listing_id, state, title, tags, views, favorites, price, sku, image_url, url, etsy_created_at, synced_at")
+      .select("listing_id, state, title, tags, views, favorites, price, sku, image_url, url, etsy_created_at, ends_at, synced_at")
       .in("state", ["active", "draft"])
       .order("listing_id")
       .range(a, b),

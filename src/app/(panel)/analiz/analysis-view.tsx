@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
-import { unEntity, ageDays, diagnose, isDead, statusHelp, scoreListing, statusOf, swapSuggestions, tagPool, toCsv, type ListingRow, type Row, type Stat, type TagStat } from "@/lib/shop-analysis";
+import { unEntity, ageDays, daysLeft, diagnose, isDead, statusHelp, scoreListing, statusOf, swapSuggestions, tagPool, toCsv, type ListingRow, type Row, type Stat, type TagStat } from "@/lib/shop-analysis";
 import { coverCat, COVER_CATS, type CoverCat } from "@/lib/cover-check";
 import { checkCovers, familyOf, finishSync, setBadges, syncListingsPage, syncSalesTx, type CoverCheck, type FamilyMember } from "./actions";
 import { applySwap, checkSwap, type SwapCheck } from "./swap-actions";
@@ -510,7 +510,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                         <tr>
                           <th className="px-4 py-3 text-left text-[11px] font-semibold uppercase tracking-wide text-muted">İlan</th>
                           <th className="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted">Düzeltme</th>
-                          {sortTh("age", "Yaş (gün)")}
+                          {sortTh("age", "Yaş · son satış")}
                           {sortTh("views", "Görüntülenme")}
                           {sortTh("favorites", "Favori")}
                           {sortTh("orders", "Sipariş")}
@@ -566,7 +566,7 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                                   <span className="text-[#c4c9d2]">—</span>
                                 )}
                               </td>
-                              <td className="border-b border-line px-3 text-right"><span className={"inline-block whitespace-nowrap rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums " + ageTone(r.age)}>{r.age}</span></td>
+                              <td className="border-b border-line px-3 text-right"><AgeCell r={r} /></td>
                               <td className="border-b border-line px-3 text-right tabular-nums"><Num n={v} /></td>
                               <td className="border-b border-line px-3 text-right tabular-nums"><Num n={f} /></td>
                               {r.st ? (
@@ -721,6 +721,12 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel, onEdit, badges, onBa
                 {st.label}
               </span>
               <span className={"rounded-full px-2.5 py-1 font-semibold " + ageTone(r.age)}>🕒 {r.age} gündür yayında</span>
+              {r.last_sale_days != null && <span className="rounded-full bg-ok-bg px-2.5 py-1 font-semibold text-ok">💰 Son satış {r.last_sale_days === 0 ? "bugün" : `${r.last_sale_days} gün önce`}</span>}
+              {r.state === "active" && daysLeft(r.ends_at) != null && (
+                <span className={"rounded-full px-2.5 py-1 font-semibold " + (daysLeft(r.ends_at)! <= 14 ? "bg-[#fdeeee] text-[#b42323]" : "bg-[#f3f4f6] text-muted")}>
+                  ⏳ {daysLeft(r.ends_at)! <= 0 ? "Süresi doldu" : `4 ayın bitmesine ${daysLeft(r.ends_at)} gün`}
+                </span>
+              )}
               {r.sku && <span className="rounded-full bg-[#f1ecfd] px-2.5 py-1 font-mono text-[11px] font-semibold text-[#6d4ad8]"># {r.sku}</span>}
             </div>
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
@@ -890,6 +896,29 @@ function Drawer({ r, pool, swaps, tab, setTab, periodLabel, onEdit, badges, onBa
 }
 
 /** Yaşa göre renk: yeni yeşil, 1-3 ay mavi, 3-6 ay sarı, 6+ ay turuncu */
+/** Liste hücresi: satış yoksa yaşı, satış varsa son satışı; 4 ayın bitmesine 14 gün veya daha az kaldıysa kırmızı uyarı */
+function AgeCell({ r }: { r: Row }) {
+  const dl = r.state === "active" ? daysLeft(r.ends_at) : null;
+  return (
+    <div className="flex flex-col items-end gap-0.5 whitespace-nowrap">
+      {r.last_sale_days != null ? (
+        <span title={`${r.age} gündür yayında`} className="inline-block rounded-md bg-ok-bg px-2 py-0.5 text-xs font-semibold text-ok">
+          💰 {r.last_sale_days === 0 ? "bugün" : `${r.last_sale_days} g önce`}
+        </span>
+      ) : (
+        <span title="Henüz satış yok · gündür yayında" className={"inline-block rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums " + ageTone(r.age)}>
+          {r.age} gün
+        </span>
+      )}
+      {dl != null && dl <= 14 && (
+        <span title={`Etsy'deki bitiş: ${new Date(r.ends_at!).toLocaleDateString("tr-TR")} · otomatik yenileme kapalı`} className="rounded-md bg-[#fdeeee] px-1.5 py-0.5 text-[10.5px] font-bold text-[#b42323]">
+          ⏳ {dl <= 0 ? "süresi doldu" : `${dl} gün kaldı`}
+        </span>
+      )}
+    </div>
+  );
+}
+
 function ageTone(age: number) {
   return age < 30 ? "bg-[#e6f6ee] text-[#0f7a4a]" : age < 90 ? "bg-[#e8f0fe] text-[#2f6fdb]" : age < 180 ? "bg-[#fff4d6] text-[#a16207]" : "bg-[#ffece3] text-[#c2410c]";
 }

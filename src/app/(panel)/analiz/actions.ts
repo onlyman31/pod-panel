@@ -21,6 +21,7 @@ type EtsyListing = {
   original_creation_timestamp?: number;
   created_timestamp?: number;
   updated_timestamp?: number;
+  ending_timestamp?: number;
   images?: { url_170x135?: string; url_570xN?: string }[];
 };
 
@@ -51,6 +52,7 @@ export async function syncListingsPage(state: "active" | "draft", offset: number
       url: l.url ?? null,
       etsy_created_at: new Date(((l.original_creation_timestamp ?? l.created_timestamp ?? 0) as number) * 1000).toISOString(),
       etsy_updated_at: l.updated_timestamp ? new Date(l.updated_timestamp * 1000).toISOString() : null,
+      ends_at: l.ending_timestamp ? new Date(l.ending_timestamp * 1000).toISOString() : null,
       synced_at: now,
     }));
     if (rows.length) {

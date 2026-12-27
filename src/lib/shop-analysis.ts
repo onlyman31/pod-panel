@@ -13,6 +13,8 @@ export type ListingRow = {
   image_url: string | null;
   url: string | null;
   etsy_created_at: string | null;
+  /** Etsy'deki bitiş (yenileme) tarihi; otomatik yenileme kapalıyken 4 ay dolunca ilan düşer */
+  ends_at?: string | null;
   /** son satıştan bu yana geçen gün (Etsy sipariş kayıtlarından); hiç satış yoksa null */
   last_sale_days?: number | null;
   /** Düzelt sayfasından yapılan son değişikliğin takibi */
@@ -238,3 +240,6 @@ export function toCsv(head: string[], rows: (string | number | null)[][]) {
   };
   return "\uFEFF" + [head, ...rows].map((r) => r.map(esc).join(";")).join("\r\n");
 }
+
+/** 4 aylık süre bitimine kalan gün (bitiş tarihi bilinmiyorsa null) */
+export const daysLeft = (iso: string | null | undefined) => (iso ? Math.ceil((new Date(iso).getTime() - Date.now()) / DAY) : null);
