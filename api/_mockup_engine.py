@@ -726,27 +726,32 @@ def _lighten_isolated_dark(rgb, a, L, fabL):
 
 
 def _vintage(design):
-    """Vintage baski gorunumu (mockup basina secilir): soluk, hafif sicak tonlu, acik renkler koyulasir
-    (krem yazi acik tisortte okunur), yikanmis baskidaki gibi catlak ve asinma. Sabit tohum: hep ayni gorunur."""
+    """Vintage baski gorunumu (mockup basina secilir): belirgin soluk ve sicak tonlu (yikanmis retro baski),
+    kontrast duser, acik renkler koyulasir, catlak agi ve asinma net gorunur. Sabit tohum: hep ayni gorunur."""
     d = design.convert("RGBA")
     a = np.asarray(d).astype(np.float32)
     rgb, al = a[..., :3], a[..., 3]
     lum = rgb @ np.array([0.299, 0.587, 0.114], np.float32)
-    rgb = rgb * 0.72 + lum[..., None] * 0.28  # %28 soldur
-    rgb = rgb * np.array([0.99, 0.95, 0.89], np.float32)  # eskimis murekkep tonu
-    rgb = rgb * (1.0 - 0.22 * (lum / 255.0))[..., None]  # acik renkler daha cok koyulasir
+    rgb = rgb * 0.55 + lum[..., None] * 0.45  # %45 soldur
+    rgb = rgb * np.array([1.0, 0.93, 0.80], np.float32)  # sepya / eskimis murekkep
+    m = rgb.mean()
+    rgb = (rgb - m) * 0.82 + m  # kontrast duser (yikanmis)
+    rgb = rgb * (1.0 - 0.18 * (lum / 255.0))[..., None]  # acik renkler koyulasir
     h, w = al.shape
     rs = np.random.RandomState(1717)
-    gh, gw = max(2, h // 70), max(2, w // 70)
+    gh, gw = max(2, h // 60), max(2, w // 60)
     blot = ndimage.zoom(rs.rand(gh, gw).astype(np.float32), (h / gh, w / gw), order=1)
     blot = np.pad(blot, ((0, max(0, h - blot.shape[0])), (0, max(0, w - blot.shape[1]))), mode="edge")[:h, :w]
-    fine = ndimage.gaussian_filter(rs.rand(h, w).astype(np.float32), max(1.5, w / 450))
-    fine = (fine - fine.mean()) / (fine.std() + 1e-6)
-    crack = np.clip(1.0 - np.abs(fine) * 3.5, 0, 1)  # sifir gecisleri = catlak cizgileri
+    # catlak agi: iki olcekte sifir gecisleri (kalin + ince catlaklar)
+    def cracks(sig, width):
+        f = ndimage.gaussian_filter(rs.rand(h, w).astype(np.float32), sig)
+        f = (f - f.mean()) / (f.std() + 1e-6)
+        return np.clip(1.0 - np.abs(f) * width, 0, 1)
+    crack = np.maximum(cracks(max(1.5, w / 320), 4.5), cracks(max(1.0, w / 700), 4.0) * 0.8)
     speck = ndimage.gaussian_filter(rs.rand(h, w).astype(np.float32), 1.0)
-    speck = np.clip((speck - 0.56) * 8.0, 0, 1)  # kucuk dokulmeler
-    wear = 1.0 - 0.25 * np.clip((blot - 0.4) * 2.0, 0, 1) - 0.55 * crack - 0.35 * speck
-    al = al * np.clip(wear, 0.12, 1.0) * 0.95
+    speck = np.clip((speck - 0.55) * 7.0, 0, 1)
+    wear = 1.0 - 0.25 * np.clip((blot - 0.4) * 2.0, 0, 1) - 0.6 * crack - 0.3 * speck
+    al = al * np.clip(wear, 0.15, 1.0) * 0.93
     out = np.dstack([np.clip(rgb, 0, 255), np.clip(al, 0, 255)]).astype(np.uint8)
     return Image.fromarray(out, "RGBA")
 
