@@ -1186,7 +1186,11 @@ function SourcesView({ rows, sources }: { rows: Row[]; sources: Record<number, "
     const f = old.reduce((s, r) => s + (r.all?.favorites ?? r.favorites), 0);
     const o = old.reduce((s, r) => s + (r.all?.orders ?? 0), 0);
     const sold = old.filter((r) => (r.all?.orders ?? 0) > 0).length;
-    return { total: list.length, old: old.length, v: v / n, f: f / n, o, soldPct: old.length ? (sold / old.length) * 100 : 0 };
+    // durum: yeşil = satış almış, sarı = 30 günü geçmiş ve hiç satmamış, mavi = henüz satmamış ama 30 günden genç
+    const green = list.filter((r) => (r.all?.orders ?? 0) > 0).length;
+    const yellow = list.filter((r) => (r.all?.orders ?? 0) === 0 && r.age >= 30).length;
+    const blue = list.length - green - yellow;
+    return { total: list.length, old: old.length, v: v / n, f: f / n, o, soldPct: old.length ? (sold / old.length) * 100 : 0, green, yellow, blue };
   };
   const all = groups.map((g) => ({ ...g, s: stat(rows.filter(g.test)) }));
   const best = Math.max(...all.map((g) => g.s.soldPct));
@@ -1198,6 +1202,11 @@ function SourcesView({ rows, sources }: { rows: Row[]; sources: Record<number, "
           <div key={g.id} className={"rounded-2xl border bg-white p-4 " + (g.s.old && g.s.soldPct === best ? "border-[#bfe3cf] shadow-[0_0_0_3px_#e9f7ef]" : "border-line")}>
             <div className="flex items-center gap-2 text-[15px] font-bold">
               <span className="text-xl">{g.emoji}</span> {g.label}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5 text-[12px] font-semibold">
+              <span title="İlanda, henüz satış yok (30 günden genç)" className="rounded-lg border border-[#c9dafe] bg-[#eaf1ff] px-2 py-0.5 text-[#1d4ed8]">{g.s.blue} ilanda</span>
+              <span title="Satış almaya başlayan ilanlar" className="rounded-lg border border-[#bfe3cf] bg-ok-bg px-2 py-0.5 text-ok">{g.s.green} satıyor</span>
+              <span title="30 günü geçti, hiç satış almadı" className="rounded-lg border border-[#f1dc9a] bg-[#fdf6e0] px-2 py-0.5 text-[#8a6a00]">{g.s.yellow} 30+ gün satışsız</span>
             </div>
             <div className="mt-1 text-xs text-muted">{g.s.total} ilan · {g.s.old} tanesi 14+ günlük</div>
             <div className="mt-3 grid grid-cols-2 gap-2 text-[13px]">
