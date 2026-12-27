@@ -78,7 +78,7 @@ export async function loadListingForEdit(lid: number): Promise<Result<EditData>>
             .gte("avg_searches", 5)
             .lte("chars", 20)
             .order("avg_searches", { ascending: false })
-            .limit(60)
+            .limit(200)
         : Promise.resolve({ data: [] as unknown[] }),
       editEffects(supabase, lid, ((hist ?? []) as { kind: string; created_at: string; before: unknown; after: unknown }[])),
     ]);
@@ -93,6 +93,8 @@ export async function loadListingForEdit(lid: number): Promise<Result<EditData>>
       .filter((r) => /\b(shirt|shirts|tee|tees|tshirt|t shirt|gift|gifts)\b/.test(norm(r.keyword)) && !/\b(sweatshirt|hoodie|svg|png|sticker|mug|decal)\b/.test(norm(r.keyword)))
       // unisex: cinsiyet kelimesi önerilmez; mevcut bir etiketle aynı anlamdaki (hiking gift = hiking gifts) önerilmez
       .filter((r) => !GENDER.test(r.keyword) && !mineKeys.has(dupKey(norm(r.keyword))))
+      // zayıflar önerilmez (havuzda kalır): ayda 50'den az aranan ya da rakibi aramanın 300 katını geçen
+      .filter((r) => r.competition == null || (r.avg_searches >= 50 && r.competition / Math.max(1, r.avg_searches) <= 300))
       .slice(0, 24)
       .map((r) => ({ keyword: r.keyword, searches: r.avg_searches, competition: r.competition }));
 

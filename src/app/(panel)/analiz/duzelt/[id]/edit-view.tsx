@@ -15,7 +15,7 @@ const fitOf = (n: number | null | undefined, comp: number | null | undefined): F
   if (n == null || comp == null) return null;
   if (n < 50) return "az";
   const r = comp / Math.max(1, n);
-  return r <= 10 ? "iyi" : r <= 50 ? "orta" : "uzak";
+  return r <= 100 ? "iyi" : r <= 300 ? "orta" : "uzak";
 };
 const FIT_CHIP: Record<Exclude<Fit, null>, string> = {
   iyi: "border-[#bfe3cf] bg-ok-bg text-ok",
@@ -25,9 +25,9 @@ const FIT_CHIP: Record<Exclude<Fit, null>, string> = {
 };
 const FIT_DOT: Record<Exclude<Fit, null>, string> = { iyi: "bg-[#22a06b]", orta: "bg-[#e0a800]", uzak: "bg-[#d64545]", az: "bg-[#9aa0a6]" };
 const FIT_TIP: Record<Exclude<Fit, null>, string> = {
-  iyi: "Girilir: rakip, aramanın en fazla 10 katı",
-  orta: "Orta: rakip, aramanın 10–50 katı",
-  uzak: "Uzak dur: rakip, aramanın 50 katından fazla",
+  iyi: "Girilir: rakip, aramanın en fazla 100 katı",
+  orta: "Orta: rakip, aramanın 100–300 katı",
+  uzak: "Uzak dur: rakip, aramanın 300 katından fazla",
   az: "Az aranıyor: ayda 50'den az",
 };
 const norm = (s: string) => s.toLowerCase().trim().replace(/\s+/g, " ");
@@ -722,7 +722,10 @@ export function EditView({ initial }: { initial: EditData }) {
               </div>
               {(sug ? sug.tags.length : d.ideas.length) ? (
                 <div className="flex flex-wrap gap-2">
-                  {(sug ? sug.tags.map((x) => ({ keyword: x.k, searches: x.searches, competition: x.competition })) : d.ideas).map((i) => {
+                  {(sug ? sug.tags.map((x) => ({ keyword: x.k, searches: x.searches, competition: x.competition })) : d.ideas)
+                    // kırmızı (uzak dur) ve gri (az aranıyor) öneriler gösterilmez; havuzdan silinmez
+                    .filter((i) => { const f = fitOf(i.searches, i.competition); return f !== "uzak" && f !== "az"; })
+                    .map((i) => {
                     const used = tags.some((t) => norm(t) === norm(i.keyword));
                     return (
                       <button
@@ -745,7 +748,15 @@ export function EditView({ initial }: { initial: EditData }) {
                     );
                   })}
                 </div>
-              ) : (
+              ) : null}
+              {(() => {
+                const all = sug ? sug.tags.map((x) => ({ searches: x.searches, competition: x.competition })) : d.ideas;
+                const hid = all.filter((i) => { const f = fitOf(i.searches, i.competition); return f === "uzak" || f === "az"; }).length;
+                return all.length && hid ? (
+                  <p className="mt-2 text-[11px] text-muted">{hid === all.length ? "Önerilerin hepsi zayıf (kırmızı/gri) olduğu için gizlendi." : `${hid} zayıf öneri (kırmızı/gri) gizlendi.`} Kelimeler havuzda duruyor.</p>
+                ) : null;
+              })()}
+              {(sug ? sug.tags.length : d.ideas.length) ? null : (
                 <p className="text-[13px] text-muted">Henüz öneri yok. &quot;✨ Önerilen etiketleri kullan&quot;a bas: eRank&apos;te şimdi arar ve bu tasarıma uygun etiketleri getirir.</p>
               )}
             </div>
