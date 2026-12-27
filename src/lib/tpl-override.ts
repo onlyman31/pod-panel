@@ -4,8 +4,9 @@
  * bir kopyasına uygulanır, üretim bitince silinir.
  */
 /** text: bu mockupta yazı rengi (krem / beyaz / siyah); yoksa tasarımın kendi yazısı */
+/** strength: baskı stilinin gücü (1 normal, 0.1–1.5) */
 /** print: bu mockupta baskı stili (vintage / dtg2 / dtg3 / dtg4; yoksa DTG 1 standart). vintage: eski kayıtlar için */
-export type TplOverride = { place: string; quads: number[][][]; stretch: boolean[]; text?: string; vintage?: boolean; opacity?: number; print?: string };
+export type TplOverride = { place: string; quads: number[][][]; stretch: boolean[]; text?: string; vintage?: boolean; opacity?: number; print?: string; strength?: number };
 
 const bbox = (c: number[][]) => {
   const xs = c.map((p) => p[0]),
@@ -20,6 +21,7 @@ export function applyOverride<T>(cfg: T, ov: TplOverride | null | undefined): T 
   (c.areas ?? []).forEach((a, i) => {
     const pm = ov.print && ["vintage", "dtg2", "dtg3", "dtg4"].includes(ov.print) ? ov.print : ov.vintage ? "vintage" : null;
     if (pm) a.print_mode = pm;
+    if (pm && typeof ov.strength === "number" && Number.isFinite(ov.strength)) a.print_strength = Math.min(1.5, Math.max(0.1, ov.strength));
     if (typeof ov.opacity === "number" && Number.isFinite(ov.opacity)) a.opacity = Math.min(1, Math.max(0.3, ov.opacity));
     const q = ov.quads[i];
     if (!Array.isArray(q) || q.length !== 4) return;

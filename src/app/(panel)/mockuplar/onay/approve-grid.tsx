@@ -156,7 +156,7 @@ const DARK = ["Black", "Pepper", "Graphite", "Navy", "Espresso", "Blue Spruce", 
 
 /** Anında görünüm: şablon fotoğrafı + tasarım çerçevenin içine düz yerleştirilmiş (gerçek önizleme gelene kadar) */
 /** Anlık önizlemede baskı stili ve opaklık (gerçek motorun Vintage / DTG 2-4 / opaklık ayarının tarayıcıdaki karşılığı) */
-export type QuickLook = { print?: string; opacity?: number };
+export type QuickLook = { print?: string; opacity?: number; strength?: number };
 const LOOK_FILTER: Record<string, { sat: number; tint: [number, number, number]; slope: number; holes: number; freq: string; alpha: number; lift: number; ms: number; mi: number }> = {
   // ms/mi: gerçek motorun çıktısına göre ölçülüp ayarlandı (önizleme kaydedilenle aynı tonda görünsün)
   dtg1: { sat: 1, tint: [1, 1, 1], slope: 1, holes: 0, freq: "1", alpha: 1, lift: 0, ms: 1.1, mi: -0.15 },
@@ -165,9 +165,14 @@ const LOOK_FILTER: Record<string, { sat: number; tint: [number, number, number];
   dtg3: { sat: 1.18, tint: [1, 1, 1], slope: 1.08, holes: 0, freq: "1", alpha: 1, lift: 0, ms: 1.1, mi: -0.15 },
   dtg4: { sat: 0.8, tint: [1, 1, 1], slope: 0.94, holes: 0, freq: "1", alpha: 0.86, lift: 0.04, ms: 1.1, mi: -0.15 },
 };
-function LookFilter({ id, mode }: { id: string; mode: string }) {
-  const f = LOOK_FILTER[mode];
-  if (!f) return null;
+function LookFilter({ id, mode, strength }: { id: string; mode: string; strength?: number }) {
+  const m = LOOK_FILTER[mode];
+  if (!m) return null;
+  // stil gücü: DTG 1 ile seçili stil arasında (1 = normal, >1 daha belirgin) — motordaki karışımla aynı mantık
+  const k = typeof strength === "number" && mode !== "dtg1" ? Math.min(1.5, Math.max(0, strength)) : 1;
+  const b0 = LOOK_FILTER.dtg1;
+  const L = (a: number, b: number) => a + (b - a) * k;
+  const f = { ...m, sat: Math.max(0, L(b0.sat, m.sat)), tint: m.tint.map((t, i) => L(b0.tint[i], t)) as [number, number, number], slope: L(b0.slope, m.slope), holes: Math.max(0, L(b0.holes, m.holes)), alpha: Math.min(1, L(b0.alpha, m.alpha)), lift: L(b0.lift, m.lift), ms: L(b0.ms, m.ms), mi: L(b0.mi, m.mi) };
   const [r, g, b] = f.tint;
   const S = f.slope * f.ms;
   const off = ((1 - f.slope) / 2 + f.lift) * f.ms + f.mi;
@@ -238,7 +243,7 @@ function QuickOne({ q, k, src, place, stretch, thumb, w, h, shade, trim, look }:
   return (
     <g transform={m}>
       <defs>
-        {lookMode && <LookFilter id={fid} mode={lookMode} />}
+        {lookMode && <LookFilter id={fid} mode={lookMode} strength={look?.strength} />}
         <mask id={mid} maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" style={{ maskType: "alpha" }}>
           <svg x={ox} y={0} width={dw} height={dh} viewBox={trim ? `${trim.x} ${trim.y} ${trim.w} ${trim.h}` : undefined} preserveAspectRatio={par} overflow="hidden">
             {trim ? <image href={src} x={0} y={0} width={trim.W} height={trim.H} /> : <image href={src} x={0} y={0} width={dw} height={dh} preserveAspectRatio={par} />}

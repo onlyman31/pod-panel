@@ -756,6 +756,21 @@ def _vintage(design):
     return Image.fromarray(out, "RGBA")
 
 
+def _style_strength(orig, styled, k):
+    """Baski stilinin gucu: 1 = normal, <1 hafif (orijinale yakin), >1 daha belirgin (en fazla 1.5)."""
+    try:
+        k = float(k)
+    except (TypeError, ValueError):
+        return styled
+    k = max(0.0, min(1.5, k))
+    if abs(k - 1.0) < 0.01 or styled.size != orig.size:
+        return styled
+    a = np.asarray(orig.convert("RGBA"), dtype=np.float32)
+    b = np.asarray(styled.convert("RGBA"), dtype=np.float32)
+    out = np.clip(a + (b - a) * k, 0, 255).astype(np.uint8)
+    return Image.fromarray(out, "RGBA")
+
+
 def _dtg_style(design, mode):
     """MockupListing'deki DTG karakterleri: dtg2 = garment-dyed yuksek lif dokusu, dtg3 = cift beyaz astarli tok
     (canli, dolu), dtg4 = yikanmis hafif soluk mat. dtg1 = standart (degisiklik yok). Sabit tohum."""
@@ -799,10 +814,10 @@ def render(ctx, design, base=None):
     else:
         design = design.convert("RGBA")
         pm = c.get("print_mode")
-        if pm == "vintage":
-            design = _vintage(design)
-        elif pm in ("dtg2", "dtg3", "dtg4"):
-            design = _dtg_style(design, pm)
+        if pm in ("vintage", "dtg2", "dtg3", "dtg4"):
+            orig = design
+            design = _vintage(design) if pm == "vintage" else _dtg_style(design, pm)
+            design = _style_strength(orig, design, c.get("print_strength"))
     bx0, by0, bx1, by1 = ctx["bbox"]
     m = ctx["m"]
     reg = m[by0:by1, bx0:bx1]

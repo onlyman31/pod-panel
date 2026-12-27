@@ -75,8 +75,9 @@ export function EditView({ initial }: { initial: EditData }) {
   const [showSugTitle, setShowSugTitle] = useState(false);
   const [fresh, setFresh] = useState<string[]>([]);
   type CoverMeta = { source: "drive" | "ai"; name?: string; checks?: { attempt: number; textSame: boolean; elementsSame: boolean; color: number; layout: number; pixel: number | null; differences: string[]; passed: boolean }[] };
-  type CoverOv = { quads: number[][][]; stretch: boolean[]; print?: string; opacity?: number };
+  type CoverOv = { quads: number[][][]; stretch: boolean[]; print?: string; opacity?: number; strength?: number };
   const [coverOpOpen, setCoverOpOpen] = useState(false);
+  const [coverStOpen, setCoverStOpen] = useState(false);
   const [cover, setCover] = useState<{ step: string | null; design?: string; meta?: CoverMeta; tpl?: { id: string; name: string; color: string; kind: string; url?: string | null; size?: number[] | null; areas?: { corners: number[][]; stretch: boolean }[] }; mock?: string; skip: string[]; error?: string; ov?: CoverOv; draft?: boolean; real?: boolean } | null>(null);
   // önerilen kapağın büyütme penceresi + sadece bu kapak için baskı yeri ayarı
   const [coverBig, setCoverBig] = useState(false);
@@ -341,6 +342,13 @@ export function EditView({ initial }: { initial: EditData }) {
     const cur = cover?.ov ?? coverBase();
     if (!cur) return;
     const n: CoverOv = { ...cur, opacity: v ?? undefined };
+    setCover((c) => (c ? { ...c, ov: n, draft: true, real: false } : c));
+    coverRefresh(n);
+  };
+  const coverStrength = (v: number | null) => {
+    const cur = cover?.ov ?? coverBase();
+    if (!cur) return;
+    const n: CoverOv = { ...cur, strength: v == null || Math.abs(v - 1) < 0.005 ? undefined : v };
     setCover((c) => (c ? { ...c, ov: n, draft: true, real: false } : c));
     coverRefresh(n);
   };
@@ -688,7 +696,7 @@ export function EditView({ initial }: { initial: EditData }) {
                           place="buyuk"
                           active={coverAi}
                           stretch={cover.ov.stretch}
-                          look={{ print: cover.ov.print, opacity: cover.ov.opacity }}
+                          look={{ print: cover.ov.print, opacity: cover.ov.opacity, strength: cover.ov.strength }}
                         />
                       </div>
                     )}
@@ -759,7 +767,28 @@ export function EditView({ initial }: { initial: EditData }) {
                             {t}
                           </button>
                         ))}
-                  <button
+                        {(cover.ov?.print ?? "dtg1") !== "dtg1" && (
+                          <button
+                            type="button"
+                            onClick={() => setCoverStOpen((x) => !x)}
+                            title="Seçili baskı stilinin etkisini azalt / artır"
+                            className={"ml-2 h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold " + (coverStOpen || cover.ov?.strength != null ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
+                          >
+                            Etki{cover.ov?.strength != null ? ` %${Math.round(cover.ov!.strength! * 100)}` : ""}
+                          </button>
+                        )}
+                        {coverStOpen && (cover.ov?.print ?? "dtg1") !== "dtg1" && (
+                          <span className="flex items-center gap-2 rounded-md border border-line-strong bg-white px-2 py-1">
+                            <input type="range" min={10} max={150} step={5} value={Math.round((cover.ov?.strength ?? 1) * 100)} onChange={(e) => coverStrength(Number(e.target.value) / 100)} className="w-40 cursor-pointer accent-[#1f2937]" aria-label="Stil etkisi" />
+                            <span className="w-10 text-right tabular-nums">%{Math.round((cover.ov?.strength ?? 1) * 100)}</span>
+                            {cover.ov?.strength != null && (
+                              <button type="button" onClick={() => coverStrength(null)} className="cursor-pointer text-muted hover:text-ink" title="Normal etkiye dön">
+                                ↺
+                              </button>
+                            )}
+                          </span>
+                        )}
+                        <button
                           type="button"
                           onClick={() => setCoverOpOpen((x) => !x)}
                           className={"ml-2 h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold " + (coverOpOpen || cover.ov?.opacity != null ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}

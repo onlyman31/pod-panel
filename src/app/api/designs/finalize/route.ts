@@ -122,8 +122,9 @@ export async function POST() {
       // mockupta Vintage / DTG 3 / DTG 4 seçildiyse basılacak dosya da o stilde (panel kopyası orijinal kalır)
       const pst = (row.prep_report as { print_style?: string } | null)?.print_style;
       const style = isPrintStyle(pst) ? pst : null;
+      const pstr = Number((row.prep_report as { print_strength?: number } | null)?.print_strength ?? 1) || 1;
       const tag = style ? `-${PRINT_STYLE_TR[style]}` : "";
-      const up = await uploadLarge(token, folderId, `${safeName(shop)}-${row.id.slice(0, 8)}${tag}.png`, style ? await applyPrintStyle(png, style) : png);
+      const up = await uploadLarge(token, folderId, `${safeName(shop)}-${row.id.slice(0, 8)}${tag}.png`, style ? await applyPrintStyle(png, style, pstr) : png);
 
       const printPath = (row.print_path as string | null) ?? `${u.user.id}/${row.id}-print.png`;
       const st = await supabase.storage.from("designs").upload(printPath, png, { contentType: "image/png", upsert: true });
@@ -136,7 +137,7 @@ export async function POST() {
         await supabase.storage.from("designs").upload(darkPath, dv.png, { contentType: "image/png", upsert: true });
         let darkDrive: string | null = null;
         try {
-          darkDrive = (await uploadLarge(token, folderId, `${safeName(shop)}-${row.id.slice(0, 8)}-KOYU${tag}.png`, style ? await applyPrintStyle(dv.png, style) : dv.png)).id;
+          darkDrive = (await uploadLarge(token, folderId, `${safeName(shop)}-${row.id.slice(0, 8)}-KOYU${tag}.png`, style ? await applyPrintStyle(dv.png, style, pstr) : dv.png)).id;
         } catch {
           darkDrive = null;
         }

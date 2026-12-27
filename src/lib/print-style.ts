@@ -43,11 +43,14 @@ async function noiseField(w: number, h: number, down: number, sigma: number, see
   return f;
 }
 
-export async function applyPrintStyle(input: Buffer, style: PrintStyle): Promise<Buffer> {
+export async function applyPrintStyle(input: Buffer, style: PrintStyle, strength = 1): Promise<Buffer> {
   const { data, info } = await sharp(input).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
   const w = info.width,
     h = info.height;
   const px = new Uint8ClampedArray(data.buffer, data.byteOffset, data.length);
+  // stil gücü (motordaki _style_strength ile aynı): orijinal ile stilli arasında karışım, >1 daha belirgin
+  const k = Number.isFinite(strength) ? Math.min(1.5, Math.max(0, strength)) : 1;
+  const orig = Math.abs(k - 1) >= 0.01 ? Uint8Array.from(px) : null;
 
   if (style === "vintage") {
     // aşınma: geniş lekeler + iki ölçekte çatlak ağı + küçük dökülmeler (motordakiyle aynı oranlar)
@@ -93,6 +96,7 @@ export async function applyPrintStyle(input: Buffer, style: PrintStyle): Promise
       px[p + 3] = px[p + 3] * 0.86;
     }
   }
+  if (orig) for (let i = 0; i < px.length; i++) px[i] = orig[i] + (px[i] - orig[i]) * k;
   const meta = await sharp(input).metadata();
   return sharp(Buffer.from(px.buffer, px.byteOffset, px.length), { raw: { width: w, height: h, channels: 4 } })
     .png({ compressionLevel: 6 })
@@ -110,4 +114,12 @@ export function styleFromOverrides(ov: Record<string, { print?: string; vintage?
   let best: PrintStyle | null = null;
   for (const [s, n] of count) if (!best || n > (count.get(best) ?? 0)) best = s;
   return best;
+}
+
+/** Seçilen stildeki mockup ayarlarının ortalama etki gücü (yoksa 1 = normal) */
+export function strengthFromOverrides(ov: Record<string, { print?: string; vintage?: boolean; strength?: number }> | null | undefined, style: PrintStyle | null): number {
+  if (!style) return 1;
+  const v = Object.values(ov ?? {}).filter((o) => (o?.print ?? (o?.vintage ? "vintage" : null)) === style).map((o) => (typeof o.strength === "number" && Number.isFinite(o.strength) ? Math.min(1.5, Math.max(0.1, o.strength)) : 1));
+  if (!v.length) return 1;
+  return Math.round((v.reduce((a, b) => a + b, 0) / v.length) * 100) / 100;
 }

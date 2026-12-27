@@ -24,7 +24,7 @@ export const PRINT_MODES: [string, string, string][] = [
   ["dtg4", "DTG 4", "Yıkanmış hafif soluk mat pamuk"],
   ["vintage", "Vintage", "Eskitilmiş, yıkanmış retro baskı (çatlaklı)"],
 ];
-type Ov = { quads: number[][][]; stretch: boolean[]; text?: string; opacity?: number; print?: string };
+type Ov = { quads: number[][][]; stretch: boolean[]; text?: string; opacity?: number; print?: string; strength?: number };
 
 const KIND_TR: Record<string, string> = { katli: "Katlı", manken: "Manken", model: "Modelli", duz: "Düz" };
 
@@ -302,6 +302,19 @@ export function MockupPicker(props: {
     setQuickOn(true);
     renderReal(t.id, n, 1200);
   };
+  // baskı stilinin gücü (Vintage / DTG 2-4): düğmeyle çubuk açılır; 1 = normal, null = normal
+  const [stOpen, setStOpen] = useState(false);
+  const pickStrength = (v: number | null) => {
+    if (!big) return;
+    const t = (tpls ?? []).find((x) => x.id === big.id);
+    if (!t) return;
+    const cur = ov[t.id] ?? baseOv(t);
+    if (!cur) return;
+    const n: Ov = { ...cur, strength: v == null || Math.abs(v - 1) < 0.005 ? undefined : v };
+    setOv((p) => ({ ...p, [t.id]: n }));
+    setQuickOn(true);
+    renderReal(t.id, n, 1200);
+  };
   // bu mockupta baskı görünümü: normal ya da vintage (eskitilmiş, yıkanmış)
   const pickPrint = (mode: string) => {
     if (!big) return;
@@ -524,7 +537,7 @@ export function MockupPicker(props: {
                     place={place}
                     active={ai}
                     stretch={ov[bigT.id].stretch}
-                    look={{ print: ov[bigT.id].print, opacity: ov[bigT.id].opacity }}
+                    look={{ print: ov[bigT.id].print, opacity: ov[bigT.id].opacity, strength: ov[bigT.id].strength }}
                   />
                 </div>
               )}
@@ -614,6 +627,27 @@ export function MockupPicker(props: {
                       {t}
                     </button>
                   ))}
+                  {(ov[bigT.id]?.print ?? "dtg1") !== "dtg1" && (
+                    <button
+                      type="button"
+                      onClick={() => setStOpen((x) => !x)}
+                      title="Seçili baskı stilinin etkisini azalt / artır"
+                      className={"ml-2 h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold " + (stOpen || ov[bigT.id]?.strength != null ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
+                    >
+                      Etki{ov[bigT.id]?.strength != null ? ` %${Math.round(ov[bigT.id]!.strength! * 100)}` : ""}
+                    </button>
+                  )}
+                  {stOpen && (ov[bigT.id]?.print ?? "dtg1") !== "dtg1" && (
+                    <span className="flex items-center gap-2 rounded-md border border-line-strong bg-white px-2 py-1">
+                      <input type="range" min={10} max={150} step={5} value={Math.round((ov[bigT.id]?.strength ?? 1) * 100)} onChange={(e) => pickStrength(Number(e.target.value) / 100)} className="w-40 cursor-pointer accent-[#1f2937]" aria-label="Stil etkisi" />
+                      <span className="w-10 text-right tabular-nums">%{Math.round((ov[bigT.id]?.strength ?? 1) * 100)}</span>
+                      {ov[bigT.id]?.strength != null && (
+                        <button type="button" onClick={() => pickStrength(null)} className="cursor-pointer text-muted hover:text-ink" title="Normal etkiye dön">
+                          ↺
+                        </button>
+                      )}
+                    </span>
+                  )}
                   <button
                     type="button"
                     onClick={() => setOpOpen((x) => !x)}
