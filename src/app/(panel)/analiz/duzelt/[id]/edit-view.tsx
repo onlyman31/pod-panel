@@ -7,6 +7,8 @@ import { kopruSend, runErankNow, type ErankState } from "@/lib/kopru-client";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { repeatedWords } from "@/lib/seo-score";
 import { nudgeQuad } from "@/lib/tpl-override";
+import { Quick, type ApproveItem } from "../../../mockuplar/onay/approve-grid";
+import { PRINT_MODES } from "../../../trendler/mockup-picker";
 import { scoreListing } from "@/lib/shop-analysis";
 import { applyImageDelete, applyImageOrder, applyTextEdit, askErank, buildSuggest, prepareSuggest, type EditData, type EditImage, type Suggestion } from "../../edit-actions";
 
@@ -73,15 +75,13 @@ export function EditView({ initial }: { initial: EditData }) {
   const [showSugTitle, setShowSugTitle] = useState(false);
   const [fresh, setFresh] = useState<string[]>([]);
   type CoverMeta = { source: "drive" | "ai"; name?: string; checks?: { attempt: number; textSame: boolean; elementsSame: boolean; color: number; layout: number; pixel: number | null; differences: string[]; passed: boolean }[] };
-  type CoverOv = { quads: number[][][]; stretch: boolean[]; vintage?: boolean; opacity?: number };
+  type CoverOv = { quads: number[][][]; stretch: boolean[]; print?: string; opacity?: number };
   const [coverOpOpen, setCoverOpOpen] = useState(false);
-  const [cover, setCover] = useState<{ step: string | null; design?: string; meta?: CoverMeta; tpl?: { id: string; name: string; color: string; kind: string; areas?: { corners: number[][]; stretch: boolean }[] }; mock?: string; skip: string[]; error?: string; ov?: CoverOv; draft?: boolean } | null>(null);
+  const [cover, setCover] = useState<{ step: string | null; design?: string; meta?: CoverMeta; tpl?: { id: string; name: string; color: string; kind: string; url?: string | null; size?: number[] | null; areas?: { corners: number[][]; stretch: boolean }[] }; mock?: string; skip: string[]; error?: string; ov?: CoverOv; draft?: boolean } | null>(null);
   // önerilen kapağın büyütme penceresi + sadece bu kapak için baskı yeri ayarı
   const [coverBig, setCoverBig] = useState(false);
   const [coverAi, setCoverAi] = useState(0);
   const [coverRendering, setCoverRendering] = useState(false);
-  const coverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const coverSeq = useRef(0);
 
   // "Sonraki ilan": mağaza analizindeki filtrenin sırası (listeye dönmeden arka arkaya düzeltmek için)
   const queueRaw = useSyncExternalStore(
@@ -290,7 +290,7 @@ export function EditView({ initial }: { initial: EditData }) {
       cur = { ...cur, design: s1.url, meta: s1.meta };
     }
     setCover({ ...cur, step: "Şablon kütüphanesinden kapak seçiliyor…" });
-    const s2 = await coverApi<{ template?: { id: string; name: string; color: string; kind: string; areas?: { corners: number[][]; stretch: boolean }[] } }>({ action: "suggest", skip });
+    const s2 = await coverApi<{ template?: { id: string; name: string; color: string; kind: string; url?: string | null; size?: number[] | null; areas?: { corners: number[][]; stretch: boolean }[] } }>({ action: "suggest", skip });
     if (!s2.ok || !s2.template) return setCover({ ...cur, step: null, error: s2.error ?? "Şablon bulunamadı." });
     cur = { ...cur, tpl: s2.template };
     setCover({ ...cur, step: "Mockup çiziliyor…" });
@@ -303,21 +303,6 @@ export function EditView({ initial }: { initial: EditData }) {
     if (!a.some((x) => x.corners.length === 4)) return null;
     return { quads: a.map((x) => x.corners), stretch: a.map((x) => x.stretch) };
   };
-  const coverRender = (ov: CoverOv | null, delay: number) => {
-    if (!cover?.tpl) return;
-    const tid = cover.tpl.id;
-    if (coverTimer.current) clearTimeout(coverTimer.current);
-    coverTimer.current = setTimeout(async () => {
-      const seq = ++coverSeq.current;
-      setCoverRendering(true);
-      // ayar yaparken hızlı taslak çizilir; tam boy "Kapak yap"ta
-      const r = await coverApi<{ url?: string }>({ action: "render", templateId: tid, draft: true, ...(ov ? { override: { place: "buyuk", ...ov } } : {}) });
-      if (seq !== coverSeq.current) return;
-      setCoverRendering(false);
-      if (r.ok && r.url) setCover((c) => (c && c.tpl?.id === tid ? { ...c, mock: r.url, draft: true, error: undefined } : c));
-      else setCover((c) => (c ? { ...c, error: r.error ?? "Mockup çizilemedi." } : c));
-    }, delay);
-  };
   const coverNudge = (op: string) => {
     const cur = cover?.ov ?? coverBase();
     const q = cur?.quads[coverAi];
@@ -326,26 +311,24 @@ export function EditView({ initial }: { initial: EditData }) {
       quads: cur.quads.map((x, i) => (i === coverAi && op !== "oran" ? nudgeQuad(x, op) : x)),
       stretch: cur.stretch.map((x, i) => (i === coverAi && (op.startsWith("gen_") || op.startsWith("dar_")) ? true : op === "oran" && i === coverAi ? false : x)),
     };
-    setCover((c) => (c ? { ...c, ov: n } : c));
-    coverRender(n, 500);
+    // anlık önizleme (tarayıcıda); gerçek çizim "Kapak yap"ta
+    setCover((c) => (c ? { ...c, ov: n, draft: true } : c));
   };
-  const coverPrint = (vintage: boolean) => {
+  const coverPrint = (mode: string) => {
     const cur = cover?.ov ?? coverBase();
     if (!cur) return;
-    const n: CoverOv = { ...cur, vintage: vintage || undefined };
-    setCover((c) => (c ? { ...c, ov: n } : c));
-    coverRender(n, 0);
+    const n: CoverOv = { ...cur, print: mode === "dtg1" ? undefined : mode };
+    setCover((c) => (c ? { ...c, ov: n, draft: true } : c));
   };
   const coverOpacity = (v: number | null) => {
     const cur = cover?.ov ?? coverBase();
     if (!cur) return;
     const n: CoverOv = { ...cur, opacity: v ?? undefined };
-    setCover((c) => (c ? { ...c, ov: n } : c));
-    coverRender(n, 600);
+    setCover((c) => (c ? { ...c, ov: n, draft: true } : c));
   };
   const coverReset = () => {
-    setCover((c) => (c ? { ...c, ov: undefined } : c));
-    coverRender(null, 0);
+    // şablon ayarındaki kapak zaten çizili: yeniden çizim gerekmez
+    setCover((c) => (c ? { ...c, ov: undefined, draft: false } : c));
   };
   const askCover = async () => {
     if (!cover?.mock) return;
@@ -647,7 +630,6 @@ export function EditView({ initial }: { initial: EditData }) {
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={cover.mock} alt="" className="h-56 w-56 rounded-xl object-cover shadow" />
                           <span className="absolute right-2 top-2 flex h-8 w-8 items-center justify-center rounded-full bg-white/95 text-lg font-bold leading-none text-ink shadow transition group-hover/zoom:scale-110">+</span>
-                          {coverRendering && <span className="absolute inset-x-2 bottom-2 rounded bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-ink">⏳ Yeniden çiziliyor…</span>}
                         </button>
                         {cover.tpl?.name}
                         {cover.ov && <span className="ml-1 text-[#c2410c]">· bu kapağa özel ayar</span>}
@@ -678,7 +660,19 @@ export function EditView({ initial }: { initial: EditData }) {
                   <div className="relative self-center">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={cover.mock} alt="" className="max-h-[calc(100vh-300px)] w-auto rounded-lg object-contain" />
-                    {coverRendering && <span className="absolute left-2 top-2 rounded bg-white/90 px-2 py-0.5 text-[11px] font-semibold">⏳ Gerçek görünüm hazırlanıyor…</span>}
+                    {cover.ov && cover.draft && cover.tpl?.url && cover.tpl.size && cover.design && (
+                      <div className="absolute inset-0 overflow-hidden rounded-lg">
+                        <Quick
+                          it={{ id: cover.tpl.id, name: cover.tpl.name, color: cover.tpl.color, kind: cover.tpl.kind, approved: true, thumb: cover.tpl.url, size: cover.tpl.size as [number, number], corners: null, placeCorners: {}, areas: [], approvedPlaces: {} } as unknown as ApproveItem}
+                          quads={cover.ov.quads.filter((q) => q.length === 4)}
+                          ds={{ light: cover.design, dark: cover.design }}
+                          place="buyuk"
+                          active={coverAi}
+                          stretch={cover.ov.stretch}
+                          look={{ print: cover.ov.print, opacity: cover.ov.opacity }}
+                        />
+                      </div>
+                    )}
                   </div>
                   {coverBase() && (
                     <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-[#fafbfc] p-2 text-[11px]">
@@ -735,17 +729,15 @@ export function EditView({ initial }: { initial: EditData }) {
                           </button>
                         )}
                         <span className="ml-2 mr-1 text-muted">Baskı:</span>
-                        {[
-                          [false, "Normal"],
-                          [true, "Vintage"],
-                        ].map(([v, t]) => (
+                        {PRINT_MODES.map(([v, t, d]) => (
                           <button
-                            key={String(v)}
+                            key={v}
                             type="button"
-                            onClick={() => coverPrint(v as boolean)}
-                            className={"h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold " + (!!cover.ov?.vintage === v ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
+                            title={d}
+                            onClick={() => coverPrint(v)}
+                            className={"h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold " + ((cover.ov?.print ?? "dtg1") === v ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
                           >
-                            {t as string}
+                            {t}
                           </button>
                         ))}
                   <button

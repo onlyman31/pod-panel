@@ -756,6 +756,39 @@ def _vintage(design):
     return Image.fromarray(out, "RGBA")
 
 
+def _dtg_style(design, mode):
+    """MockupListing'deki DTG karakterleri: dtg2 = garment-dyed yuksek lif dokusu, dtg3 = cift beyaz astarli tok
+    (canli, dolu), dtg4 = yikanmis hafif soluk mat. dtg1 = standart (degisiklik yok). Sabit tohum."""
+    d = design.convert("RGBA")
+    if mode not in ("dtg2", "dtg3", "dtg4"):
+        return d
+    a = np.asarray(d).astype(np.float32)
+    rgb, al = a[..., :3], a[..., 3]
+    lum = (rgb @ np.array([0.299, 0.587, 0.114], np.float32))[..., None]
+    h, w = al.shape
+    rs = np.random.RandomState(6014)
+    if mode == "dtg2":
+        # lif dokusu: baski kumasin ipliklerine yer yer daha az oturur (ince, yatay-dikey lif deseni)
+        rgb = rgb * 0.92 + lum * 0.08
+        n = rs.rand(h, w).astype(np.float32)
+        fib = 0.5 * ndimage.gaussian_filter(n, (0.6, 2.2)) + 0.5 * ndimage.gaussian_filter(rs.rand(h, w).astype(np.float32), (2.2, 0.6))
+        fib = (fib - fib.mean()) / (fib.std() + 1e-6)
+        al = al * np.clip(0.9 + 0.1 * fib, 0.68, 1.0)
+        rgb = rgb * np.clip(0.97 + 0.04 * fib, 0.9, 1.02)[..., None]
+    elif mode == "dtg3":
+        # beyaz astar: renkler canli ve dolu, kumas alttan az gorunur
+        rgb = lum + (rgb - lum) * 1.18
+        rgb = (rgb - 128.0) * 1.06 + 128.0
+        al = np.clip(al * 1.05, 0, 255)
+    else:
+        # yikanmis: renkler geri cekilir, hafif acilir, baski kumasa daha cok emilir
+        rgb = rgb * 0.8 + lum * 0.2
+        rgb = rgb * 0.94 + 255.0 * 0.04
+        al = al * 0.86
+    out = np.dstack([np.clip(rgb, 0, 255), np.clip(al, 0, 255)]).astype(np.uint8)
+    return Image.fromarray(out, "RGBA")
+
+
 def render(ctx, design, base=None):
     """Tek bir baski alanini isler. base: uzerine basilacak goruntu dizisi
     (coklu mockupta onceki alanlarin sonucu); yoksa orijinal mockup."""
@@ -765,8 +798,11 @@ def render(ctx, design, base=None):
             design = text_image(design, 1600, 1000)
     else:
         design = design.convert("RGBA")
-        if c.get("print_mode") == "vintage":
+        pm = c.get("print_mode")
+        if pm == "vintage":
             design = _vintage(design)
+        elif pm in ("dtg2", "dtg3", "dtg4"):
+            design = _dtg_style(design, pm)
     bx0, by0, bx1, by1 = ctx["bbox"]
     m = ctx["m"]
     reg = m[by0:by1, bx0:bx1]
@@ -1036,7 +1072,7 @@ def render(ctx, design, base=None):
             if conv_w is not None:
                 por = por * (1 - conv_w) + np.maximum(por, 0.92) * conv_w
             a = a * por
-            op = min(float(c["opacity"]), 0.95) if not S else max(min(float(c["opacity"]), 0.98), 0.97)
+            op = (min(float(c["opacity"]) + (0.04 if c.get("print_mode") == "dtg3" else 0.0), 0.99 if c.get("print_mode") == "dtg3" else 0.95)) if not S else max(min(float(c["opacity"]), 0.98), 0.97)
         else:
             rgb = rgb * ctx["shade"][..., None]
             if ctx["light"]:

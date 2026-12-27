@@ -177,7 +177,8 @@ export async function POST(req: NextRequest) {
     const url = (await supabase.storage.from("mockups").createSignedUrl(pick.storage_path as string, 900)).data?.signedUrl ?? null;
     // büyütme penceresindeki "sadece bu kapak için ayarla" düğmeleri şablonun baskı alanından başlar
     const areas = (((pick.cfg as { areas?: { corners?: number[][]; stretch?: boolean }[] } | null)?.areas) ?? []).map((a) => ({ corners: Array.isArray(a.corners) && a.corners.length === 4 ? a.corners : [], stretch: !!a.stretch }));
-    return { ok: true, template: { id: pick.id, name: pick.name, color: pick.color, kind: pick.kind, url, areas }, left: ok.length - 1 };
+    const size = ((pick.cfg as { size?: number[] } | null)?.size ?? null) as number[] | null;
+    return { ok: true, template: { id: pick.id, name: pick.name, color: pick.color, kind: pick.kind, url, areas, size }, left: ok.length - 1 };
   }
 
   /* ---------- 3) Mockup çizimi (sunucu motoru) ---------- */

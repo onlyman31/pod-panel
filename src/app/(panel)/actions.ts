@@ -776,16 +776,16 @@ export async function setDesignsSaved(ids: string[], saved: boolean): Promise<{ 
 }
 
 /** "Mockup seç": bu tasarıma özel, tek seferlik şablon ayarları (üretim bitince kendiliğinden silinir; şablona yazılmaz) */
-export async function setMockOverride(id: string, ov: Record<string, { place: string; quads: number[][][]; stretch: boolean[]; text?: string; vintage?: boolean; opacity?: number }> | null): Promise<{ ok: boolean }> {
+export async function setMockOverride(id: string, ov: Record<string, { place: string; quads: number[][][]; stretch: boolean[]; text?: string; vintage?: boolean; opacity?: number; print?: string }> | null): Promise<{ ok: boolean }> {
   const { supabase } = await requireUser();
   const { data: d } = await supabase.from("designs").select("prep_report").eq("id", id).maybeSingle();
   if (!d) return { ok: false };
   const pr = { ...((d.prep_report as Record<string, unknown>) ?? {}) };
-  const clean: Record<string, { place: string; quads: number[][][]; stretch: boolean[]; text?: string; vintage?: boolean; opacity?: number }> = {};
+  const clean: Record<string, { place: string; quads: number[][][]; stretch: boolean[]; text?: string; vintage?: boolean; opacity?: number; print?: string }> = {};
   for (const [k, v] of Object.entries(ov ?? {})) {
     if (!v || !["buyuk", "orta", "cep", "metin"].includes(v.place) || !Array.isArray(v.quads)) continue;
     const quads = v.quads.map((q) => (Array.isArray(q) && q.length === 4 && q.every((p) => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite)) ? q.map(([x, y]) => [Math.round(x), Math.round(y)]) : []));
-    clean[k] = { place: v.place, quads, stretch: (v.stretch ?? []).map(Boolean), ...(["krem", "beyaz", "siyah"].includes(String(v.text)) ? { text: String(v.text) } : {}), ...(v.vintage ? { vintage: true } : {}), ...(typeof v.opacity === "number" && Number.isFinite(v.opacity) ? { opacity: Math.min(1, Math.max(0.3, v.opacity)) } : {}) };
+    clean[k] = { place: v.place, quads, stretch: (v.stretch ?? []).map(Boolean), ...(["krem", "beyaz", "siyah"].includes(String(v.text)) ? { text: String(v.text) } : {}), ...(v.vintage ? { vintage: true } : {}), ...(["vintage", "dtg2", "dtg3", "dtg4"].includes(String(v.print)) ? { print: String(v.print) } : {}), ...(typeof v.opacity === "number" && Number.isFinite(v.opacity) ? { opacity: Math.min(1, Math.max(0.3, v.opacity)) } : {}) };
   }
   if (Object.keys(clean).length) pr.tpl_override = clean;
   else delete pr.tpl_override;

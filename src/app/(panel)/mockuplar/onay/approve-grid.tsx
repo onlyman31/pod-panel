@@ -155,7 +155,40 @@ function useShade(url: string | null) {
 const DARK = ["Black", "Pepper", "Graphite", "Navy", "Espresso", "Blue Spruce", "Moss", "Midnight", "Hemp", "Grey", "Brown", "Crimson"];
 
 /** Anında görünüm: şablon fotoğrafı + tasarım çerçevenin içine düz yerleştirilmiş (gerçek önizleme gelene kadar) */
-export function Quick({ it, quads, ds, place, active, occ, stretch }: { it: ApproveItem; quads: number[][][]; ds: { light: string | null; dark: string | null }; place?: string; active?: number; occ?: string | null; stretch?: boolean[] }) {
+/** Anlık önizlemede baskı stili ve opaklık (gerçek motorun Vintage / DTG 2-4 / opaklık ayarının tarayıcıdaki karşılığı) */
+export type QuickLook = { print?: string; opacity?: number };
+const LOOK_FILTER: Record<string, { sat: number; tint: [number, number, number]; slope: number; holes: number; freq: string; alpha: number; lift: number }> = {
+  vintage: { sat: 0.55, tint: [1, 0.93, 0.8], slope: 0.82, holes: 0.6, freq: "0.9", alpha: 0.93, lift: 0.02 },
+  dtg2: { sat: 0.92, tint: [1, 1, 1], slope: 1, holes: 0.3, freq: "1.4 0.35", alpha: 1, lift: 0 },
+  dtg3: { sat: 1.18, tint: [1, 1, 1], slope: 1.08, holes: 0, freq: "1", alpha: 1, lift: 0 },
+  dtg4: { sat: 0.8, tint: [1, 1, 1], slope: 0.94, holes: 0, freq: "1", alpha: 0.86, lift: 0.04 },
+};
+function LookFilter({ id, mode }: { id: string; mode: string }) {
+  const f = LOOK_FILTER[mode];
+  if (!f) return null;
+  const [r, g, b] = f.tint;
+  const off = (1 - f.slope) / 2 + f.lift;
+  return (
+    <filter id={id} x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+      <feColorMatrix in="SourceGraphic" type="saturate" values={String(f.sat)} result="s" />
+      <feColorMatrix in="s" type="matrix" values={`${r} 0 0 0 0  0 ${g} 0 0 0  0 0 ${b} 0 0  0 0 0 ${f.alpha} 0`} result="t" />
+      <feComponentTransfer in="t" result="c">
+        <feFuncR type="linear" slope={f.slope} intercept={off} />
+        <feFuncG type="linear" slope={f.slope} intercept={off} />
+        <feFuncB type="linear" slope={f.slope} intercept={off} />
+      </feComponentTransfer>
+      {f.holes > 0 ? (
+        <>
+          <feTurbulence type="fractalNoise" baseFrequency={f.freq} numOctaves={2} seed={7} result="n" />
+          <feColorMatrix in="n" type="matrix" values={`0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  ${-f.holes * 3.2} 0 0 0 ${1 + f.holes * 1.35}`} result="h" />
+          <feComposite in="c" in2="h" operator="in" />
+        </>
+      ) : null}
+    </filter>
+  );
+}
+
+export function Quick({ it, quads, ds, place, active, occ, stretch, look }: { it: ApproveItem; quads: number[][][]; ds: { light: string | null; dark: string | null }; place?: string; active?: number; occ?: string | null; stretch?: boolean[]; look?: QuickLook }) {
   const shade = useShade(it.thumb);
   const srcEarly = (DARK.some((d) => it.color.includes(d)) && ds.dark) || ds.light;
   const trim = useTrim(srcEarly);
@@ -170,15 +203,17 @@ export function Quick({ it, quads, ds, place, active, occ, stretch }: { it: Appr
     <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
       <image href={it.thumb} x={0} y={0} width={w} height={h} />
       {quads.map((q, i) => (
-        <QuickOne key={i} q={q} k={k} src={src} place={place} mark={quads.length > 1 && i === active} stretch={!!stretch?.[i]} thumb={it.thumb!} w={w} h={h} shade={shade} trim={trim} />
+        <QuickOne key={i} q={q} k={k} src={src} place={place} mark={quads.length > 1 && i === active} stretch={!!stretch?.[i]} thumb={it.thumb!} w={w} h={h} shade={shade} trim={trim} look={look} />
       ))}
       {/* kolye, saç, takı: tasarımın ÜSTÜNDE kalır (gerçek önizlemedeki gibi) */}
       {occ && <image href={occ} x={0} y={0} width={w} height={h} preserveAspectRatio="none" />}
     </svg>
   );
 }
-function QuickOne({ q, k, src, place, stretch, thumb, w, h, shade, trim }: { q: number[][]; k: number; src: string; place?: string; mark?: boolean; stretch?: boolean; thumb: string; w: number; h: number; shade?: { dark: string; light: string } | null; trim?: { x: number; y: number; w: number; h: number; W: number; H: number } | null }) {
+function QuickOne({ q, k, src, place, stretch, thumb, w, h, shade, trim, look }: { q: number[][]; k: number; src: string; place?: string; mark?: boolean; stretch?: boolean; thumb: string; w: number; h: number; shade?: { dark: string; light: string } | null; trim?: { x: number; y: number; w: number; h: number; W: number; H: number } | null; look?: QuickLook }) {
   const mid = useId().replace(/:/g, "");
+  const fid = `${mid}f`;
+  const lookMode = look?.print && LOOK_FILTER[look.print] ? look.print : null;
   const c = q.map(([x, y]) => [x * k, y * k]);
   const ux = c[1][0] - c[0][0], uy = c[1][1] - c[0][1];
   const vx = c[3][0] - c[0][0], vy = c[3][1] - c[0][1];
@@ -199,6 +234,7 @@ function QuickOne({ q, k, src, place, stretch, thumb, w, h, shade, trim }: { q: 
   return (
     <g transform={m}>
       <defs>
+        {lookMode && <LookFilter id={fid} mode={lookMode} />}
         <mask id={mid} maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" style={{ maskType: "alpha" }}>
           <svg x={ox} y={0} width={dw} height={dh} viewBox={trim ? `${trim.x} ${trim.y} ${trim.w} ${trim.h}` : undefined} preserveAspectRatio={par} overflow="hidden">
             {trim ? <image href={src} x={0} y={0} width={trim.W} height={trim.H} /> : <image href={src} x={0} y={0} width={dw} height={dh} preserveAspectRatio={par} />}
@@ -207,7 +243,7 @@ function QuickOne({ q, k, src, place, stretch, thumb, w, h, shade, trim }: { q: 
       </defs>
       {/* kumaş dokusu: kırışık gölgeleri ve ışık tasarımın üstüne işlenir (gerçek baskı gibi);
           tasarım + doku aynı grupta karışır, grup tasarımın şekliyle kırpılır */}
-      <g mask={`url(#${mid})`} style={{ isolation: "isolate" }}>
+      <g mask={`url(#${mid})`} style={{ isolation: "isolate" }} filter={lookMode ? `url(#${fid})` : undefined} opacity={typeof look?.opacity === "number" ? look.opacity : undefined}>
         <svg x={ox} y={0} width={dw} height={dh} viewBox={trim ? `${trim.x} ${trim.y} ${trim.w} ${trim.h}` : undefined} preserveAspectRatio={par} overflow="hidden">
             {trim ? <image href={src} x={0} y={0} width={trim.W} height={trim.H} /> : <image href={src} x={0} y={0} width={dw} height={dh} preserveAspectRatio={par} />}
           </svg>

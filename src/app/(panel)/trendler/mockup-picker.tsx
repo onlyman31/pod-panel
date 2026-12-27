@@ -16,7 +16,15 @@ const PLACES: { id: string; label: string; hint: string }[] = [
 type Area = { fill: boolean; corners: number[][] | null; rect: number[] | null; angle: number; print_scale: number };
 type TArea = { corners: number[][] | null; place_corners: Record<string, number[][]> | null; stretch: boolean; place_stretch: Record<string, boolean> | null };
 type Tpl = { id: string; name: string; color: string; kind: string; url: string | null; area: Area; areas?: TArea[]; size?: number[] | null; lists?: string[] };
-type Ov = { quads: number[][][]; stretch: boolean[]; text?: string; vintage?: boolean; opacity?: number };
+/** Baskı stilleri (MockupListing'deki gibi): DTG 1 standart, 2 lif dokusu, 3 tok/canlı, 4 yıkanmış, Vintage */
+export const PRINT_MODES: [string, string, string][] = [
+  ["dtg1", "DTG 1", "Standart su bazlı mat pamuk"],
+  ["dtg2", "DTG 2", "Garment-dyed yüksek lif dokusu"],
+  ["dtg3", "DTG 3", "Çift beyaz astarlı tok mat pamuk (canlı)"],
+  ["dtg4", "DTG 4", "Yıkanmış hafif soluk mat pamuk"],
+  ["vintage", "Vintage", "Eskitilmiş, yıkanmış retro baskı (çatlaklı)"],
+];
+type Ov = { quads: number[][][]; stretch: boolean[]; text?: string; opacity?: number; print?: string };
 
 const KIND_TR: Record<string, string> = { katli: "Katlı", manken: "Manken", model: "Modelli", duz: "Düz" };
 
@@ -135,7 +143,7 @@ export function MockupPicker(props: {
   const [ov, setOv] = useState<Record<string, Ov>>({});
   const [ai, setAi] = useState(0);
   const [quickOn, setQuickOn] = useState(false);
-  const [rendering, setRendering] = useState(false);
+  const [, setRendering] = useState(false);
   const [txtBusy, setTxtBusy] = useState("");
   const [tsize, setTsize] = useState<Record<string, number[]>>({});
   const renderTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -255,8 +263,8 @@ export function MockupPicker(props: {
     if (!q || q.length !== 4) return;
     const n: Ov = { quads: cur.quads.map((x, i) => (i === ai && op !== "oran" ? nudgeQuad(x, op) : x)), stretch: cur.stretch.map((x, i) => (i === ai && (op.startsWith("gen_") || op.startsWith("dar_")) ? true : op === "oran" && i === ai ? false : x)) };
     setOv((p) => ({ ...p, [t.id]: n }));
+    // anlık önizleme (tarayıcıda); gerçek motor mockuplar üretilirken çizer
     setQuickOn(true);
-    renderReal(t.id, n, 900);
   };
   // bu mockupta yazı rengi (krem / beyaz / siyah): yazısı boyanmış kopya hazırlanır, sadece bu mockupta kullanılır
   const pickText = async (k: string) => {
@@ -288,18 +296,18 @@ export function MockupPicker(props: {
     if (!cur) return;
     const n: Ov = { ...cur, opacity: v ?? undefined };
     setOv((p) => ({ ...p, [t.id]: n }));
-    renderReal(t.id, n, 600);
+    setQuickOn(true);
   };
   // bu mockupta baskı görünümü: normal ya da vintage (eskitilmiş, yıkanmış)
-  const pickPrint = (vintage: boolean) => {
+  const pickPrint = (mode: string) => {
     if (!big) return;
     const t = (tpls ?? []).find((x) => x.id === big.id);
     if (!t) return;
     const cur = ov[t.id] ?? baseOv(t);
     if (!cur) return;
-    const n: Ov = { ...cur, vintage: vintage || undefined };
+    const n: Ov = { ...cur, print: mode === "dtg1" ? undefined : mode };
     setOv((p) => ({ ...p, [t.id]: n }));
-    renderReal(t.id, n, 0);
+    setQuickOn(true);
   };
   const resetOv = () => {
     if (!big) return;
@@ -511,10 +519,10 @@ export function MockupPicker(props: {
                     place={place}
                     active={ai}
                     stretch={ov[bigT.id].stretch}
+                    look={{ print: ov[bigT.id].print, opacity: ov[bigT.id].opacity }}
                   />
                 </div>
               )}
-              {rendering && <span className="absolute left-2 top-2 rounded bg-white/90 px-2 py-0.5 text-[11px] font-semibold">⏳ Gerçek görünüm hazırlanıyor…</span>}
             </div>
             {bigT && baseOv(bigT) && (
               <div className="flex flex-col gap-1.5 rounded-lg border border-line bg-[#fafbfc] p-2 text-[11px]">
@@ -590,17 +598,15 @@ export function MockupPicker(props: {
                     </button>
                   ))}
                   <span className="ml-2 mr-1 text-muted">Baskı:</span>
-                  {[
-                    [false, "Normal"],
-                    [true, "Vintage"],
-                  ].map(([v, t]) => (
+                  {PRINT_MODES.map(([v, t, d]) => (
                     <button
-                      key={String(v)}
+                      key={v}
                       type="button"
-                      onClick={() => pickPrint(v as boolean)}
-                      className={"h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold " + (!!ov[bigT.id]?.vintage === v ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
+                      title={d}
+                      onClick={() => pickPrint(v)}
+                      className={"h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold " + ((ov[bigT.id]?.print ?? "dtg1") === v ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
                     >
-                      {t as string}
+                      {t}
                     </button>
                   ))}
                   <button
