@@ -77,7 +77,7 @@ export function EditView({ initial }: { initial: EditData }) {
   type CoverMeta = { source: "drive" | "ai"; name?: string; checks?: { attempt: number; textSame: boolean; elementsSame: boolean; color: number; layout: number; pixel: number | null; differences: string[]; passed: boolean }[] };
   type CoverOv = { quads: number[][][]; stretch: boolean[]; print?: string; opacity?: number };
   const [coverOpOpen, setCoverOpOpen] = useState(false);
-  const [cover, setCover] = useState<{ step: string | null; design?: string; meta?: CoverMeta; tpl?: { id: string; name: string; color: string; kind: string; url?: string | null; size?: number[] | null; areas?: { corners: number[][]; stretch: boolean }[] }; mock?: string; skip: string[]; error?: string; ov?: CoverOv; draft?: boolean } | null>(null);
+  const [cover, setCover] = useState<{ step: string | null; design?: string; meta?: CoverMeta; tpl?: { id: string; name: string; color: string; kind: string; url?: string | null; size?: number[] | null; areas?: { corners: number[][]; stretch: boolean }[] }; mock?: string; skip: string[]; error?: string; ov?: CoverOv; draft?: boolean; real?: boolean } | null>(null);
   // önerilen kapağın büyütme penceresi + sadece bu kapak için baskı yeri ayarı
   const [coverBig, setCoverBig] = useState(false);
   const [coverAi, setCoverAi] = useState(0);
@@ -303,6 +303,21 @@ export function EditView({ initial }: { initial: EditData }) {
     if (!a.some((x) => x.corners.length === 4)) return null;
     return { quads: a.map((x) => x.corners), stretch: a.map((x) => x.stretch) };
   };
+  // ayar durunca gerçek motor sessizce küçük boy çizer ve önizlemenin yerine koyar (bekleme yazısı yok)
+  const coverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const coverSeq = useRef(0);
+  const coverRefresh = (ov: CoverOv) => {
+    if (!cover?.tpl) return;
+    const tid = cover.tpl.id;
+    if (coverTimer.current) clearTimeout(coverTimer.current);
+    const seq = ++coverSeq.current;
+    coverTimer.current = setTimeout(async () => {
+      if (seq !== coverSeq.current) return;
+      const r = await coverApi<{ url?: string }>({ action: "render", templateId: tid, draft: true, override: { place: "buyuk", ...ov } });
+      if (seq !== coverSeq.current || !r.ok || !r.url) return;
+      setCover((c) => (c && c.tpl?.id === tid ? { ...c, mock: r.url, real: true } : c));
+    }, 1200);
+  };
   const coverNudge = (op: string) => {
     const cur = cover?.ov ?? coverBase();
     const q = cur?.quads[coverAi];
@@ -311,24 +326,28 @@ export function EditView({ initial }: { initial: EditData }) {
       quads: cur.quads.map((x, i) => (i === coverAi && op !== "oran" ? nudgeQuad(x, op) : x)),
       stretch: cur.stretch.map((x, i) => (i === coverAi && (op.startsWith("gen_") || op.startsWith("dar_")) ? true : op === "oran" && i === coverAi ? false : x)),
     };
-    // anlık önizleme (tarayıcıda); gerçek çizim "Kapak yap"ta
-    setCover((c) => (c ? { ...c, ov: n, draft: true } : c));
+    // anlık önizleme (tarayıcıda); durunca gerçek motor sessizce çizer, tam boy "Kapak yap"ta
+    setCover((c) => (c ? { ...c, ov: n, draft: true, real: false } : c));
+    coverRefresh(n);
   };
   const coverPrint = (mode: string) => {
     const cur = cover?.ov ?? coverBase();
     if (!cur) return;
     const n: CoverOv = { ...cur, print: mode === "dtg1" ? undefined : mode };
-    setCover((c) => (c ? { ...c, ov: n, draft: true } : c));
+    setCover((c) => (c ? { ...c, ov: n, draft: true, real: false } : c));
+    coverRefresh(n);
   };
   const coverOpacity = (v: number | null) => {
     const cur = cover?.ov ?? coverBase();
     if (!cur) return;
     const n: CoverOv = { ...cur, opacity: v ?? undefined };
-    setCover((c) => (c ? { ...c, ov: n, draft: true } : c));
+    setCover((c) => (c ? { ...c, ov: n, draft: true, real: false } : c));
+    coverRefresh(n);
   };
   const coverReset = () => {
     // şablon ayarındaki kapak zaten çizili: yeniden çizim gerekmez
-    setCover((c) => (c ? { ...c, ov: undefined, draft: false } : c));
+    coverSeq.current++;
+    setCover((c) => (c ? { ...c, ov: undefined, draft: false, real: false } : c));
   };
   const askCover = async () => {
     if (!cover?.mock) return;
@@ -660,7 +679,7 @@ export function EditView({ initial }: { initial: EditData }) {
                   <div className="relative self-center">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={cover.mock} alt="" className="max-h-[calc(100vh-300px)] w-auto rounded-lg object-contain" />
-                    {cover.ov && cover.draft && cover.tpl?.url && cover.tpl.size && cover.design && (
+                    {cover.ov && cover.draft && !cover.real && cover.tpl?.url && cover.tpl.size && cover.design && (
                       <div className="absolute inset-0 overflow-hidden rounded-lg">
                         <Quick
                           it={{ id: cover.tpl.id, name: cover.tpl.name, color: cover.tpl.color, kind: cover.tpl.kind, approved: true, thumb: cover.tpl.url, size: cover.tpl.size as [number, number], corners: null, placeCorners: {}, areas: [], approvedPlaces: {} } as unknown as ApproveItem}

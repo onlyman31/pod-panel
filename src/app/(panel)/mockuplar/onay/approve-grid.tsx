@@ -157,25 +157,28 @@ const DARK = ["Black", "Pepper", "Graphite", "Navy", "Espresso", "Blue Spruce", 
 /** Anında görünüm: şablon fotoğrafı + tasarım çerçevenin içine düz yerleştirilmiş (gerçek önizleme gelene kadar) */
 /** Anlık önizlemede baskı stili ve opaklık (gerçek motorun Vintage / DTG 2-4 / opaklık ayarının tarayıcıdaki karşılığı) */
 export type QuickLook = { print?: string; opacity?: number };
-const LOOK_FILTER: Record<string, { sat: number; tint: [number, number, number]; slope: number; holes: number; freq: string; alpha: number; lift: number }> = {
-  vintage: { sat: 0.55, tint: [1, 0.93, 0.8], slope: 0.82, holes: 0.6, freq: "0.9", alpha: 0.93, lift: 0.02 },
-  dtg2: { sat: 0.92, tint: [1, 1, 1], slope: 1, holes: 0.3, freq: "1.4 0.35", alpha: 1, lift: 0 },
-  dtg3: { sat: 1.18, tint: [1, 1, 1], slope: 1.08, holes: 0, freq: "1", alpha: 1, lift: 0 },
-  dtg4: { sat: 0.8, tint: [1, 1, 1], slope: 0.94, holes: 0, freq: "1", alpha: 0.86, lift: 0.04 },
+const LOOK_FILTER: Record<string, { sat: number; tint: [number, number, number]; slope: number; holes: number; freq: string; alpha: number; lift: number; ms: number; mi: number }> = {
+  // ms/mi: gerçek motorun çıktısına göre ölçülüp ayarlandı (önizleme kaydedilenle aynı tonda görünsün)
+  dtg1: { sat: 1, tint: [1, 1, 1], slope: 1, holes: 0, freq: "1", alpha: 1, lift: 0, ms: 1.1, mi: -0.15 },
+  vintage: { sat: 0.55, tint: [1, 0.94, 0.86], slope: 0.82, holes: 0.6, freq: "0.9", alpha: 0.93, lift: 0.02, ms: 1.05, mi: -0.22 },
+  dtg2: { sat: 0.92, tint: [1, 1, 1], slope: 1, holes: 0.3, freq: "1.4 0.35", alpha: 1, lift: 0, ms: 1.1, mi: -0.15 },
+  dtg3: { sat: 1.18, tint: [1, 1, 1], slope: 1.08, holes: 0, freq: "1", alpha: 1, lift: 0, ms: 1.1, mi: -0.15 },
+  dtg4: { sat: 0.8, tint: [1, 1, 1], slope: 0.94, holes: 0, freq: "1", alpha: 0.86, lift: 0.04, ms: 1.1, mi: -0.15 },
 };
 function LookFilter({ id, mode }: { id: string; mode: string }) {
   const f = LOOK_FILTER[mode];
   if (!f) return null;
   const [r, g, b] = f.tint;
-  const off = (1 - f.slope) / 2 + f.lift;
+  const S = f.slope * f.ms;
+  const off = ((1 - f.slope) / 2 + f.lift) * f.ms + f.mi;
   return (
     <filter id={id} x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
       <feColorMatrix in="SourceGraphic" type="saturate" values={String(f.sat)} result="s" />
       <feColorMatrix in="s" type="matrix" values={`${r} 0 0 0 0  0 ${g} 0 0 0  0 0 ${b} 0 0  0 0 0 ${f.alpha} 0`} result="t" />
       <feComponentTransfer in="t" result="c">
-        <feFuncR type="linear" slope={f.slope} intercept={off} />
-        <feFuncG type="linear" slope={f.slope} intercept={off} />
-        <feFuncB type="linear" slope={f.slope} intercept={off} />
+        <feFuncR type="linear" slope={S} intercept={off} />
+        <feFuncG type="linear" slope={S} intercept={off} />
+        <feFuncB type="linear" slope={S} intercept={off} />
       </feComponentTransfer>
       {f.holes > 0 ? (
         <>
@@ -213,7 +216,8 @@ export function Quick({ it, quads, ds, place, active, occ, stretch, look }: { it
 function QuickOne({ q, k, src, place, stretch, thumb, w, h, shade, trim, look }: { q: number[][]; k: number; src: string; place?: string; mark?: boolean; stretch?: boolean; thumb: string; w: number; h: number; shade?: { dark: string; light: string } | null; trim?: { x: number; y: number; w: number; h: number; W: number; H: number } | null; look?: QuickLook }) {
   const mid = useId().replace(/:/g, "");
   const fid = `${mid}f`;
-  const lookMode = look?.print && LOOK_FILTER[look.print] ? look.print : null;
+  // look verilince (ayar pencereleri) önizleme motora göre ayarlı karışımla çizilir; stil yoksa DTG 1
+  const lookMode = look ? (look.print && LOOK_FILTER[look.print] ? look.print : "dtg1") : null;
   const c = q.map(([x, y]) => [x * k, y * k]);
   const ux = c[1][0] - c[0][0], uy = c[1][1] - c[0][1];
   const vx = c[3][0] - c[0][0], vy = c[3][1] - c[0][1];
@@ -248,7 +252,7 @@ function QuickOne({ q, k, src, place, stretch, thumb, w, h, shade, trim, look }:
             {trim ? <image href={src} x={0} y={0} width={trim.W} height={trim.H} /> : <image href={src} x={0} y={0} width={dw} height={dh} preserveAspectRatio={par} />}
           </svg>
         <g transform={inv}>
-          {shade ? (
+          {shade && !lookMode ? (
             <>
               {/* kırışık gölgesi + ışığı (gerçek baskı gibi) ve hafif kumaş dokusu */}
               <image href={shade.dark} x={0} y={0} width={w} height={h} preserveAspectRatio="none" style={{ mixBlendMode: "multiply" }} />

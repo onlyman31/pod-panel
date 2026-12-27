@@ -235,8 +235,10 @@ export function MockupPicker(props: {
   };
   const renderReal = (id: string, o: Ov | null, delay: number) => {
     if (renderTimer.current) clearTimeout(renderTimer.current);
+    // her yeni ayar eski (yoldaki) çizimi geçersiz kılar: eski sonuç gelip yeni ayarın üstüne yazmaz
+    const seq = ++renderSeq.current;
     renderTimer.current = setTimeout(async () => {
-      const seq = ++renderSeq.current;
+      if (seq !== renderSeq.current) return;
       setRendering(true);
       const r = await previewFetch({
         method: "POST",
@@ -263,8 +265,9 @@ export function MockupPicker(props: {
     if (!q || q.length !== 4) return;
     const n: Ov = { quads: cur.quads.map((x, i) => (i === ai && op !== "oran" ? nudgeQuad(x, op) : x)), stretch: cur.stretch.map((x, i) => (i === ai && (op.startsWith("gen_") || op.startsWith("dar_")) ? true : op === "oran" && i === ai ? false : x)) };
     setOv((p) => ({ ...p, [t.id]: n }));
-    // anlık önizleme (tarayıcıda); gerçek motor mockuplar üretilirken çizer
+    // anlık önizleme (tarayıcıda); durunca gerçek motor sessizce çizip yerine koyar (bekleme yazısı yok)
     setQuickOn(true);
+    renderReal(t.id, n, 1200);
   };
   // bu mockupta yazı rengi (krem / beyaz / siyah): yazısı boyanmış kopya hazırlanır, sadece bu mockupta kullanılır
   const pickText = async (k: string) => {
@@ -297,6 +300,7 @@ export function MockupPicker(props: {
     const n: Ov = { ...cur, opacity: v ?? undefined };
     setOv((p) => ({ ...p, [t.id]: n }));
     setQuickOn(true);
+    renderReal(t.id, n, 1200);
   };
   // bu mockupta baskı görünümü: normal ya da vintage (eskitilmiş, yıkanmış)
   const pickPrint = (mode: string) => {
@@ -308,6 +312,7 @@ export function MockupPicker(props: {
     const n: Ov = { ...cur, print: mode === "dtg1" ? undefined : mode };
     setOv((p) => ({ ...p, [t.id]: n }));
     setQuickOn(true);
+    renderReal(t.id, n, 1200);
   };
   const resetOv = () => {
     if (!big) return;
