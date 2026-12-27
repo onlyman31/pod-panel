@@ -1,6 +1,6 @@
 import "server-only";
 import { createClient, getAuth } from "@/lib/supabase/server";
-import { pickCover, type EtsyState } from "@/lib/etsy-draft";
+import { galleryOrder, pickCover, type EtsyState } from "@/lib/etsy-draft";
 import { makeSlideshow } from "@/lib/slideshow";
 
 export type VideoInfo = { path: string; at: string; seconds: number; size: number };
@@ -18,7 +18,7 @@ export async function buildDesignVideo(id: string): Promise<VideoInfo> {
   const { data: trows } = await supabase.from("mockup_templates").select("name, color, kind");
   const { count } = await supabase.from("designs").select("id", { count: "exact", head: true }).not("etsy->listingId", "is", null);
   const cover = pickCover(mocks, (trows ?? []) as { name: string; color: string; kind: string }[], count ?? 0, (d.etsy as EtsyState | null)?.cover);
-  const ordered = cover ? [cover, ...mocks.filter((m) => m !== cover)] : mocks;
+  const ordered = galleryOrder(mocks, (trows ?? []) as { name: string; color: string }[], cover);
   const bufs: Buffer[] = [];
   for (const m of ordered) {
     const { data: blob } = await supabase.storage.from("mockups").download(m.storage_path);

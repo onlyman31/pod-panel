@@ -115,7 +115,18 @@ type TplRow = { name: string; color: string; kind: string };
  * Kapak kuralı (tisort-analizden-uretime / rakip-magaza-uretim):
  * çoğu Ivory katlı, ikinci sıklıkta Ivory manken, birkaçı farklı (yam kapak olmaz). Seçilen elle değiştirilebilir.
  */
-export function pickCover(mocks: MockRow[], tpls: TplRow[], n: number, chosen?: string | null): MockRow | null {
+/** Chart şablonları (renk/beden tablosu vb., renk "Chart"): kapak olmaz, galeride hep en sonda durur */
+export const isChartTpl = (name: string, tpls: { name: string; color: string }[]) =>
+  (tpls.find((t) => t.name === name)?.color ?? "") === "Chart" || /^Chart \d+ - /.test(name);
+/** Kapak önde, mockuplar arada, chart şablonları sıralarıyla (Chart 1, 2, 3…) en sonda */
+export function galleryOrder<T extends { template_name: string }>(mocks: T[], tpls: { name: string; color: string }[], cover: T | null): T[] {
+  const ch = mocks.filter((m) => isChartTpl(m.template_name, tpls)).sort((a, b) => a.template_name.localeCompare(b.template_name, "tr", { numeric: true }));
+  const rest = mocks.filter((m) => !isChartTpl(m.template_name, tpls));
+  return [...(cover && !ch.includes(cover) ? [cover, ...rest.filter((m) => m !== cover)] : rest), ...ch];
+}
+
+export function pickCover(allMocks: MockRow[], tpls: TplRow[], n: number, chosen?: string | null): MockRow | null {
+  const mocks = allMocks.filter((m) => !isChartTpl(m.template_name, tpls));
   if (!mocks.length) return null;
   if (chosen) {
     const c = mocks.find((m) => m.template_name === chosen);
@@ -283,7 +294,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   if (!mocks.length) throw new EtsyError("Mockup yok.", "api");
   const { data: trows } = await supabase.from("mockup_templates").select("name, color, kind");
   const cover = pickCover(mocks, (trows ?? []) as TplRow[], n, prev?.cover ?? rakipCover(mocks, (trows ?? []) as TplRow[], mk));
-  const ordered = cover ? [cover, ...mocks.filter((m) => m !== cover)] : mocks;
+  const ordered = galleryOrder(mocks, (trows ?? []) as TplRow[], cover);
   const notes: string[] = [];
   // rakip indirim kuralı: sadece bu ilanda fiyatlar %X indirime göre yükseltilir (indirimden sonra normal fiyatımız)
   const { applyDiscount } = await import("@/lib/rakip-market");
@@ -448,7 +459,9 @@ async function pushMedia(
     await sleep(GAP);
   }
   await setState({ step: "Chartlar" });
-  const charts = await libraryChartIds(shop, lid, tpl, notes);
+  // chart şablonları mockup olarak geldiyse (sonda duruyorlar) şablon ilanın eski chartları eklenmez; panelde kalan sabit görseller en sona
+  const chartMocks = ordered.some((m) => colorOf(m.template_name) === "Chart" || /^Chart \d+ - /.test(m.template_name));
+  const charts = await libraryChartIds(shop, lid, tpl, notes, chartMocks);
   const want = [...ordered.map((m) => media.mocks[m.template_name]?.img).filter((x): x is number => !!x), ...charts];
   const alts = chartAlts(tpl);
   ordered.forEach((m, k) => {
@@ -510,7 +523,7 @@ export async function syncDraft(designId: string, setState: (s: Partial<EtsyStat
   const mocks = (mrows ?? []) as MockRow[];
   const { data: trows } = await supabase.from("mockup_templates").select("name, color, kind");
   const cover = pickCover(mocks, (trows ?? []) as TplRow[], 0, st.cover);
-  const ordered = cover ? [cover, ...mocks.filter((m) => m !== cover)] : mocks;
+  const ordered = galleryOrder(mocks, (trows ?? []) as TplRow[], cover);
 
   // eski gönderimlerde kayıt yok: Etsy'deki mockup görsellerini sırayla eşleştir (sayılar tutarsa)
   let media: EtsyMedia = st.media ?? { mocks: {}, videoAt: null };
@@ -545,7 +558,9 @@ export async function syncDraft(designId: string, setState: (s: Partial<EtsyStat
   // chartlar: önce ilanda gereksiz duranlar (eski chartlar vb.) çıkarılır — Etsy 20 görsel sınırı; ilanda mockup kaldığı için boş kalmaz
   const mockKeep = new Set(Object.values(next.mocks).map((x) => x.img));
   // kopya modunda yalnızca şablon ilanın chartları korunur; daha önce yüklenmiş (AI etiketli) kütüphane chartları kalkar
-  const libKnown = new Set(tpl.chartImageIds.length ? tpl.chartImageIds : (tpl.chartLib ?? []).map((c) => c.img));
+  // chart şablonları mockup olarak geldiyse eski sabit chartlar korunmaz (yenileri sonda)
+  const chartMocks = ordered.some((m) => isChartTpl(m.template_name, (trows ?? []) as TplRow[]));
+  const libKnown = new Set(chartMocks ? (tpl.chartLib ?? []).map((c) => c.img) : tpl.chartImageIds.length ? tpl.chartImageIds : (tpl.chartLib ?? []).map((c) => c.img));
   if (mockKeep.size) {
     const { results: curP } = await etsyFetch<{ results: { listing_image_id: number }[] }>(`/listings/${lid}/images`);
     for (const i of curP) {
@@ -557,7 +572,7 @@ export async function syncDraft(designId: string, setState: (s: Partial<EtsyStat
   }
   // kütüphane chartları (gerekirse bir kez yüklenir)
   await setState({ step: "Chartlar" });
-  const libIds = await libraryChartIds(shop, lid, tpl, notes);
+  const libIds = await libraryChartIds(shop, lid, tpl, notes, chartMocks);
   const keepAll = new Set([...Object.values(next.mocks).map((x) => x.img), ...libIds]);
   const { results: curC } = await etsyFetch<{ results: { listing_image_id: number }[] }>(`/listings/${lid}/images`);
   for (const i of curC) if (!keepAll.has(i.listing_image_id)) toDelete.push(i.listing_image_id);
@@ -634,15 +649,16 @@ const chartAlt = (name: string) =>
 export const chartAlts = (tpl: EtsyTemplate) => new Map((tpl.chartLib ?? []).map((c) => [c.img, chartAlt(c.name).slice(0, 250)] as [number, string]));
 
 /** Kütüphanedeki chartların Etsy görsel numaraları (sırayla). Yeni/değişen chart bu ilana yüklenir ve kaydedilir. */
-export async function libraryChartIds(shop: number, lid: number, tpl: EtsyTemplate, notes: string[]): Promise<number[]> {
+export async function libraryChartIds(shop: number, lid: number, tpl: EtsyTemplate, notes: string[], libOnly = false): Promise<number[]> {
   // Chartlar şablon ilandan KOPYALANIR (yeniden yüklenmez): Etsy yeni yüklenen chart dosyalarına
   // "Uses AI" etiketi koyuyor; mağazadaki eski chart görselleri etiketsiz. Şablon ilanda chart varsa onlar kullanılır.
-  if (tpl.chartImageIds.length) return tpl.chartImageIds.slice(0, 10);
+  // libOnly: chart şablonları mockup olarak geldiğinde şablon ilanın eski chartları alınmaz, sadece panelde kalan sabit görseller (ör. 6014 beden tablosu)
+  if (tpl.chartImageIds.length && !libOnly) return tpl.chartImageIds.slice(0, 10);
   const supabase = await createClient();
   const me = await getAuth();
-  if (!me) return tpl.chartImageIds;
+  if (!me) return libOnly ? [] : tpl.chartImageIds;
   const lib = await listCharts(supabase, me.id);
-  if (!lib.length) return tpl.chartImageIds;
+  if (!lib.length) return libOnly ? [] : tpl.chartImageIds;
   const cache = tpl.chartLib ?? [];
   const out: { name: string; updated: string; img: number }[] = [];
   let changed = false;
