@@ -166,7 +166,7 @@ export async function POST(req: NextRequest) {
   async function suggest() {
     const { data: rows } = await supabase.from("mockup_templates").select("id, name, color, kind, storage_path, cfg").eq("product", "tshirt").eq("enabled", true);
     const skip = new Set(body?.skip ?? []);
-    const ok = (rows ?? []).filter((t) => !!(t.cfg as { approved?: boolean } | null)?.approved && !DARK_SHIRTS.includes(String(t.color)) && !skip.has(t.id as string));
+    const ok = (rows ?? []).filter((t) => !!(t.cfg as { approved?: boolean } | null)?.approved && !DARK_SHIRTS.includes(String(t.color)) && String(t.color) !== "Chart" && !/^Chart \d+ - /.test(String(t.name)) && !skip.has(t.id as string)); // chart şablonları asla kapak önerilmez
     const rank = (t: { color: unknown; kind: unknown }) => (String(t.color) === "Ivory" ? 0 : 2) + (t.kind === "katli" ? 0 : 1);
     // aynı sıradakiler arasında rastgele: mağaza kopyala-yapıştır gibi görünmesin
     ok.sort((a, b) => rank(a) - rank(b) || Math.random() - 0.5);
