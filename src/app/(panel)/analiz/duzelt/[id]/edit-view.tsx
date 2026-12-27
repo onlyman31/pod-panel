@@ -73,7 +73,8 @@ export function EditView({ initial }: { initial: EditData }) {
   const [showSugTitle, setShowSugTitle] = useState(false);
   const [fresh, setFresh] = useState<string[]>([]);
   type CoverMeta = { source: "drive" | "ai"; name?: string; checks?: { attempt: number; textSame: boolean; elementsSame: boolean; color: number; layout: number; pixel: number | null; differences: string[]; passed: boolean }[] };
-  type CoverOv = { quads: number[][][]; stretch: boolean[]; vintage?: boolean };
+  type CoverOv = { quads: number[][][]; stretch: boolean[]; vintage?: boolean; opacity?: number };
+  const [coverOpOpen, setCoverOpOpen] = useState(false);
   const [cover, setCover] = useState<{ step: string | null; design?: string; meta?: CoverMeta; tpl?: { id: string; name: string; color: string; kind: string; areas?: { corners: number[][]; stretch: boolean }[] }; mock?: string; skip: string[]; error?: string; ov?: CoverOv; draft?: boolean } | null>(null);
   // önerilen kapağın büyütme penceresi + sadece bu kapak için baskı yeri ayarı
   const [coverBig, setCoverBig] = useState(false);
@@ -334,6 +335,13 @@ export function EditView({ initial }: { initial: EditData }) {
     const n: CoverOv = { ...cur, vintage: vintage || undefined };
     setCover((c) => (c ? { ...c, ov: n } : c));
     coverRender(n, 0);
+  };
+  const coverOpacity = (v: number | null) => {
+    const cur = cover?.ov ?? coverBase();
+    if (!cur) return;
+    const n: CoverOv = { ...cur, opacity: v ?? undefined };
+    setCover((c) => (c ? { ...c, ov: n } : c));
+    coverRender(n, 600);
   };
   const coverReset = () => {
     setCover((c) => (c ? { ...c, ov: undefined } : c));
@@ -740,6 +748,24 @@ export function EditView({ initial }: { initial: EditData }) {
                             {t as string}
                           </button>
                         ))}
+                  <button
+                          type="button"
+                          onClick={() => setCoverOpOpen((x) => !x)}
+                          className={"ml-2 h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold " + (coverOpOpen || cover.ov?.opacity != null ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
+                        >
+                          Opaklık{cover.ov?.opacity != null ? ` %${Math.round(cover.ov!.opacity! * 100)}` : ""}
+                        </button>
+                        {coverOpOpen && (
+                          <span className="flex items-center gap-2 rounded-md border border-line-strong bg-white px-2 py-1">
+                            <input type="range" min={40} max={100} step={1} value={Math.round((cover.ov?.opacity ?? 0.94) * 100)} onChange={(e) => coverOpacity(Number(e.target.value) / 100)} className="w-40 cursor-pointer accent-[#1f2937]" aria-label="Opaklık" />
+                            <span className="w-9 text-right tabular-nums">%{Math.round((cover.ov?.opacity ?? 0.94) * 100)}</span>
+                            {cover.ov?.opacity != null && (
+                              <button type="button" onClick={() => coverOpacity(null)} className="cursor-pointer text-muted hover:text-ink" title="Şablon ayarına dön">
+                                ↺
+                              </button>
+                            )}
+                          </span>
+                        )}
                         {cover.ov && (
                           <button type="button" onClick={coverReset} className="ml-auto h-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs hover:border-warn">
                             ↺ Şablon ayarına dön

@@ -16,7 +16,7 @@ const PLACES: { id: string; label: string; hint: string }[] = [
 type Area = { fill: boolean; corners: number[][] | null; rect: number[] | null; angle: number; print_scale: number };
 type TArea = { corners: number[][] | null; place_corners: Record<string, number[][]> | null; stretch: boolean; place_stretch: Record<string, boolean> | null };
 type Tpl = { id: string; name: string; color: string; kind: string; url: string | null; area: Area; areas?: TArea[]; size?: number[] | null; lists?: string[] };
-type Ov = { quads: number[][][]; stretch: boolean[]; text?: string; vintage?: boolean };
+type Ov = { quads: number[][][]; stretch: boolean[]; text?: string; vintage?: boolean; opacity?: number };
 
 const KIND_TR: Record<string, string> = { katli: "Katlı", manken: "Manken", model: "Modelli", duz: "Düz" };
 
@@ -277,6 +277,18 @@ export function MockupPicker(props: {
     const n: Ov = { ...cur, text: k === "yok" ? undefined : k };
     setOv((p) => ({ ...p, [t.id]: n }));
     renderReal(t.id, n, 0);
+  };
+  // bu mockupta opaklık: düğmeyle çubuk açılır, çekince yeniden çizilir (null = şablon ayarı)
+  const [opOpen, setOpOpen] = useState(false);
+  const pickOpacity = (v: number | null) => {
+    if (!big) return;
+    const t = (tpls ?? []).find((x) => x.id === big.id);
+    if (!t) return;
+    const cur = ov[t.id] ?? baseOv(t);
+    if (!cur) return;
+    const n: Ov = { ...cur, opacity: v ?? undefined };
+    setOv((p) => ({ ...p, [t.id]: n }));
+    renderReal(t.id, n, 600);
   };
   // bu mockupta baskı görünümü: normal ya da vintage (eskitilmiş, yıkanmış)
   const pickPrint = (vintage: boolean) => {
@@ -591,6 +603,24 @@ export function MockupPicker(props: {
                       {t as string}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={() => setOpOpen((x) => !x)}
+                    className={"ml-2 h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold " + (opOpen || ov[bigT.id]?.opacity != null ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
+                  >
+                    Opaklık{ov[bigT.id]?.opacity != null ? ` %${Math.round(ov[bigT.id]!.opacity! * 100)}` : ""}
+                  </button>
+                  {opOpen && (
+                    <span className="flex items-center gap-2 rounded-md border border-line-strong bg-white px-2 py-1">
+                      <input type="range" min={40} max={100} step={1} value={Math.round((ov[bigT.id]?.opacity ?? 0.94) * 100)} onChange={(e) => pickOpacity(Number(e.target.value) / 100)} className="w-40 cursor-pointer accent-[#1f2937]" aria-label="Opaklık" />
+                      <span className="w-9 text-right tabular-nums">%{Math.round((ov[bigT.id]?.opacity ?? 0.94) * 100)}</span>
+                      {ov[bigT.id]?.opacity != null && (
+                        <button type="button" onClick={() => pickOpacity(null)} className="cursor-pointer text-muted hover:text-ink" title="Şablon ayarına dön">
+                          ↺
+                        </button>
+                      )}
+                    </span>
+                  )}
                   {err && <span className="text-xs font-semibold text-warn">{err}</span>}
                   {ov[bigT.id] && (
                     <button type="button" onClick={resetOv} className="ml-auto h-8 cursor-pointer rounded-md border border-line-strong bg-white px-2 text-xs hover:border-warn">
