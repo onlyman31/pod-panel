@@ -75,7 +75,7 @@ export function EditView({ initial }: { initial: EditData }) {
   const [showSugTitle, setShowSugTitle] = useState(false);
   const [fresh, setFresh] = useState<string[]>([]);
   type CoverMeta = { source: "drive" | "ai"; name?: string; checks?: { attempt: number; textSame: boolean; elementsSame: boolean; color: number; layout: number; pixel: number | null; differences: string[]; passed: boolean }[] };
-  type CoverOv = { quads: number[][][]; stretch: boolean[]; print?: string; opacity?: number; strength?: number };
+  type CoverOv = { quads: number[][][]; stretch: boolean[]; print?: string; opacity?: number; strength?: number; text?: string; outline?: string };
   const [coverOpOpen, setCoverOpOpen] = useState(false);
   const [coverStOpen, setCoverStOpen] = useState(false);
   const [cover, setCover] = useState<{ step: string | null; design?: string; meta?: CoverMeta; tpl?: { id: string; name: string; color: string; kind: string; url?: string | null; size?: number[] | null; areas?: { corners: number[][]; stretch: boolean }[] }; mock?: string; skip: string[]; error?: string; ov?: CoverOv; draft?: boolean; real?: boolean } | null>(null);
@@ -307,7 +307,7 @@ export function EditView({ initial }: { initial: EditData }) {
   // ayar durunca gerçek motor sessizce küçük boy çizer ve önizlemenin yerine koyar (bekleme yazısı yok)
   const coverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const coverSeq = useRef(0);
-  const coverRefresh = (ov: CoverOv) => {
+  const coverRefresh = (ov: CoverOv, delay = 1200) => {
     if (!cover?.tpl) return;
     const tid = cover.tpl.id;
     if (coverTimer.current) clearTimeout(coverTimer.current);
@@ -315,15 +315,21 @@ export function EditView({ initial }: { initial: EditData }) {
     coverTimer.current = setTimeout(async () => {
       if (seq !== coverSeq.current) return;
       const r = await coverApi<{ url?: string }>({ action: "render", templateId: tid, draft: true, override: { place: "buyuk", ...ov } });
-      if (seq !== coverSeq.current || !r.ok || !r.url) return;
-      setCover((c) => (c && c.tpl?.id === tid ? { ...c, mock: r.url, real: true } : c));
-    }, 1200);
+      if (seq !== coverSeq.current) return;
+      if (!r.ok || !r.url) {
+        // yazı rengi / kontür hazırlanamadıysa sebebi görünsün
+        if (r.error) setCover((c) => (c && c.tpl?.id === tid ? { ...c, error: r.error } : c));
+        return;
+      }
+      setCover((c) => (c && c.tpl?.id === tid ? { ...c, mock: r.url, real: true, error: undefined } : c));
+    }, delay);
   };
   const coverNudge = (op: string) => {
     const cur = cover?.ov ?? coverBase();
     const q = cur?.quads[coverAi];
     if (!cur || !q || q.length !== 4) return;
     const n: CoverOv = {
+      ...cur,
       quads: cur.quads.map((x, i) => (i === coverAi && op !== "oran" ? nudgeQuad(x, op) : x)),
       stretch: cur.stretch.map((x, i) => (i === coverAi && (op.startsWith("gen_") || op.startsWith("dar_")) ? true : op === "oran" && i === coverAi ? false : x)),
     };
@@ -344,6 +350,16 @@ export function EditView({ initial }: { initial: EditData }) {
     const n: CoverOv = { ...cur, opacity: v ?? undefined };
     setCover((c) => (c ? { ...c, ov: n, draft: true, real: false } : c));
     coverRefresh(n);
+  };
+  // bu kapakta yazı rengi / kontür (tasarımın ayarlı kopyasıyla çizilir)
+  const coverVariant = (patch: { text?: string | null; outline?: string | null }) => {
+    const cur = cover?.ov ?? coverBase();
+    if (!cur) return;
+    const n: CoverOv = { ...cur };
+    if ("text" in patch) n.text = patch.text ?? undefined;
+    if ("outline" in patch) n.outline = patch.outline ?? undefined;
+    setCover((c) => (c ? { ...c, ov: n, draft: true, real: false } : c));
+    coverRefresh(n, 0);
   };
   const coverStrength = (v: number | null) => {
     const cur = cover?.ov ?? coverBase();
@@ -755,6 +771,40 @@ export function EditView({ initial }: { initial: EditData }) {
                             Oranı koru
                           </button>
                         )}
+                        <span className="basis-full" aria-hidden />
+                        <span className="mr-1 text-muted">Yazı rengi:</span>
+                        {[
+                          ["yok", "Aynı"],
+                          ["krem", "Krem"],
+                          ["beyaz", "Beyaz"],
+                          ["siyah", "Siyah"],
+                        ].map(([k, t]) => (
+                          <button
+                            key={"t" + k}
+                            type="button"
+                            onClick={() => coverVariant({ text: k === "yok" ? null : k })}
+                            className={"h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold " + ((cover.ov?.text ?? "yok") === k ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
+                          >
+                            {t}
+                          </button>
+                        ))}
+                        <span className="ml-2 mr-1 text-muted">Kontür:</span>
+                        {[
+                          ["yok", "Yok"],
+                          ["ince", "İnce"],
+                          ["orta", "Orta"],
+                          ["kalin", "Kalın"],
+                        ].map(([k, t]) => (
+                          <button
+                            key={"o" + k}
+                            type="button"
+                            title="Tasarımın koyu parçalarının dışına krem kontür (sadece bu kapak)"
+                            onClick={() => coverVariant({ outline: k === "yok" ? null : k })}
+                            className={"h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold " + ((cover.ov?.outline ?? "yok") === k ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
+                          >
+                            {t}
+                          </button>
+                        ))}
                         <span className="ml-2 mr-1 text-muted">Baskı:</span>
                         {PRINT_MODES.map(([v, t, d]) => (
                           <button

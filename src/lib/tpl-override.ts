@@ -6,7 +6,7 @@
 /** text: bu mockupta yazı rengi (krem / beyaz / siyah); yoksa tasarımın kendi yazısı */
 /** strength: baskı stilinin gücü (1 normal, 0.1–1.5) */
 /** print: bu mockupta baskı stili (vintage / dtg2 / dtg3 / dtg4; yoksa DTG 1 standart). vintage: eski kayıtlar için */
-export type TplOverride = { place: string; quads: number[][][]; stretch: boolean[]; text?: string; vintage?: boolean; opacity?: number; print?: string; strength?: number };
+export type TplOverride = { place: string; quads: number[][][]; stretch: boolean[]; text?: string; vintage?: boolean; opacity?: number; print?: string; strength?: number; outline?: string };
 
 const bbox = (c: number[][]) => {
   const xs = c.map((p) => p[0]),
@@ -107,5 +107,12 @@ export function resolveMetin(cfg: { areas?: Record<string, unknown>[] } | null |
 }
 
 export const TEXT_COLORS = ["krem", "beyaz", "siyah"];
-/** Yazı rengi değiştirilmiş tasarım kopyası (sadece yazı pikselleri değişir) */
-export const textVariantPath = (uid: string, designId: string, text: string) => `${uid}/${designId}-txt-${text}.png`;
+export const OUTLINES = ["ince", "orta", "kalin"];
+/** Tek mockupluk tasarım kopyasının anahtarı: yazı rengi + kontür (ikisi de yoksa null) */
+export function variantKey(ov: { text?: string; outline?: string } | null | undefined): string | null {
+  const t = ov?.text && TEXT_COLORS.includes(ov.text) ? ov.text : null;
+  const o = ov?.outline && OUTLINES.includes(ov.outline) ? ov.outline : null;
+  return t || o ? `${t ?? "ayni"}-${o ?? "yok"}` : null;
+}
+/** Yazı rengi / kontür uygulanmış tasarım kopyası (key: variantKey) */
+export const textVariantPath = (uid: string, designId: string, key: string) => `${uid}/${designId}-txt2-${key}.png`;

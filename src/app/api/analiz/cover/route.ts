@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
 import { DARK_SHIRTS } from "@/lib/print-prep";
-import { applyOverride, type TplOverride } from "@/lib/tpl-override";
+import { applyOverride, variantKey, type TplOverride } from "@/lib/tpl-override";
+import { makeVariant } from "@/lib/design-variant";
 
 export const maxDuration = 300;
 
@@ -185,11 +186,28 @@ export async function POST(req: NextRequest) {
   async function render() {
     const { data: t } = await supabase.from("mockup_templates").select("id, storage_path, cfg").eq("id", String(body?.templateId ?? "")).maybeSingle();
     if (!t) return { ok: false, error: "Şablon bulunamadı." };
-    const ds = await sign(`${base}.png`);
+    let ds = await sign(`${base}.png`);
     const ts = (await supabase.storage.from("mockups").createSignedUrl(t.storage_path as string, 900)).data?.signedUrl ?? null;
     if (!ds || !ts) return { ok: false, error: "Önce tasarım dosyası hazırlanmalı." };
     // override: sadece bu kapak için baskı yeri ayarı (şablon kütüphanesine yazılmaz)
     const ov = body?.override && Array.isArray(body.override.quads) ? { ...body.override, place: "buyuk" } : null;
+    // bu kapakta yazı rengi / kontür: tasarımın o ayarlı kopyası (bir kez hazırlanır, sonra hazırdan)
+    const vk = variantKey(ov);
+    if (vk) {
+      const vp = `${base}-v-${vk}.png`;
+      let vu = await sign(vp);
+      if (vu && !(await fetch(vu, { method: "HEAD" }).then((r) => r.ok).catch(() => false))) vu = null;
+      if (!vu) {
+        const { data: sess0 } = await supabase.auth.getSession();
+        const { data: f } = await supabase.storage.from("designs").download(`${base}.png`);
+        if (!f || !sess0.session?.access_token) return { ok: false, error: "Tasarım dosyası okunamadı." };
+        const v = await makeVariant(req.nextUrl.origin, sess0.session.access_token, ds, Buffer.from(await f.arrayBuffer()), ov?.text ?? null, ov?.outline ?? null);
+        if (!v.ok) return { ok: false, error: v.error };
+        await supabase.storage.from("designs").upload(vp, v.png, { contentType: "image/png", upsert: true });
+        vu = await sign(vp);
+      }
+      if (vu) ds = vu;
+    }
     const cfg = applyOverride(structuredClone((t.cfg ?? {}) as { areas?: Record<string, unknown>[] }), ov);
     for (const a of cfg.areas ?? []) a.placement = "buyuk";
     const { data: sess } = await supabase.auth.getSession();
@@ -206,7 +224,7 @@ export async function POST(req: NextRequest) {
       return { ok: false, error: e?.error ?? "Mockup motoru cevap vermedi, tekrar dene." };
     }
     const jpg = Buffer.from(await res.arrayBuffer());
-    const path = `${base}-kapak-${t.id}${ov ? "-ayar" : ""}${body?.draft ? "-taslak" : ""}.jpg`;
+    const path = `${base}-kapak-${t.id}${ov ? "-ayar" : ""}${vk ? "-" + vk : ""}${body?.draft ? "-taslak" : ""}.jpg`;
     await supabase.storage.from("designs").upload(path, jpg, { contentType: "image/jpeg", upsert: true });
     return { ok: true, url: await sign(path), bytes: jpg.length };
   }

@@ -24,7 +24,7 @@ export const PRINT_MODES: [string, string, string][] = [
   ["dtg4", "DTG 4", "Yıkanmış hafif soluk mat pamuk"],
   ["vintage", "Vintage", "Eskitilmiş, yıkanmış retro baskı (çatlaklı)"],
 ];
-type Ov = { quads: number[][][]; stretch: boolean[]; text?: string; opacity?: number; print?: string; strength?: number };
+type Ov = { quads: number[][][]; stretch: boolean[]; text?: string; opacity?: number; print?: string; strength?: number; outline?: string };
 
 const KIND_TR: Record<string, string> = { katli: "Katlı", manken: "Manken", model: "Modelli", duz: "Düz" };
 
@@ -270,24 +270,33 @@ export function MockupPicker(props: {
     renderReal(t.id, n, 1200);
   };
   // bu mockupta yazı rengi (krem / beyaz / siyah): yazısı boyanmış kopya hazırlanır, sadece bu mockupta kullanılır
-  const pickText = async (k: string) => {
+  const pickVariant = async (text: string | undefined, outline: string | undefined, busy: string) => {
     if (!big) return;
     const t = (tpls ?? []).find((x) => x.id === big.id);
     if (!t) return;
     const cur = ov[t.id] ?? baseOv(t);
     if (!cur) return;
     setErr("");
-    if (k !== "yok") {
-      setTxtBusy(k);
-      const r = await fetch("/api/designs/outline", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: props.id, action: "variant", text: k }) })
+    if (text || outline) {
+      setTxtBusy(busy);
+      const r = await fetch("/api/designs/outline", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: props.id, action: "variant", text, outline }) })
         .then((x) => x.json())
         .catch(() => null);
       setTxtBusy("");
-      if (!r?.ok) return setErr(r?.error ?? "Yazı rengi hazırlanamadı.");
+      if (!r?.ok) return setErr(r?.error ?? "Hazırlanamadı.");
     }
-    const n: Ov = { ...cur, text: k === "yok" ? undefined : k };
+    const n: Ov = { ...cur, text, outline };
     setOv((p) => ({ ...p, [t.id]: n }));
     renderReal(t.id, n, 0);
+  };
+  const pickText = (k: string) => {
+    const cur = big ? ov[big.id] : undefined;
+    return pickVariant(k === "yok" ? undefined : k, cur?.outline, k);
+  };
+  // bu mockupta kontür: tasarımın koyu parçalarının dışına krem çizgi (koyu tişörtte okunsun)
+  const pickOutline = (k: string) => {
+    const cur = big ? ov[big.id] : undefined;
+    return pickVariant(cur?.text, k === "yok" ? undefined : k, "o-" + k);
   };
   // bu mockupta opaklık: düğmeyle çubuk açılır, çekince yeniden çizilir (null = şablon ayarı)
   const [opOpen, setOpOpen] = useState(false);
@@ -613,6 +622,24 @@ export function MockupPicker(props: {
                       className={"h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold disabled:opacity-50 " + ((ov[bigT.id]?.text ?? "yok") === k ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
                     >
                       {txtBusy === k ? "Hazırlanıyor…" : t}
+                    </button>
+                  ))}
+                  <span className="ml-2 mr-1 text-muted">Kontür:</span>
+                  {[
+                    ["yok", "Yok"],
+                    ["ince", "İnce"],
+                    ["orta", "Orta"],
+                    ["kalin", "Kalın"],
+                  ].map(([k, t]) => (
+                    <button
+                      key={"o" + k}
+                      type="button"
+                      disabled={!!txtBusy}
+                      title="Tasarımın koyu parçalarının dışına krem kontür (sadece bu mockup)"
+                      onClick={() => void pickOutline(k)}
+                      className={"h-8 cursor-pointer rounded-md border px-2 text-xs font-semibold disabled:opacity-50 " + ((ov[bigT.id]?.outline ?? "yok") === k ? "border-ink bg-ink text-white" : "border-line-strong bg-white hover:border-ink")}
+                    >
+                      {txtBusy === "o-" + k ? "Hazırlanıyor…" : t}
                     </button>
                   ))}
                   <span className="ml-2 mr-1 text-muted">Baskı:</span>

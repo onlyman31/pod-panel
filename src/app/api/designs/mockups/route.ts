@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
-import { applyOverride, TEXT_COLORS, textVariantPath, type TplOverride, resolveMetin } from "@/lib/tpl-override";
+import { applyOverride, textVariantPath, variantKey, type TplOverride, resolveMetin } from "@/lib/tpl-override";
 import { DARK_SHIRTS, LIGHT_SHIRTS, cleanDesign, darkShirtVersion, fitToPrint, lightShirtVersion } from "@/lib/print-prep";
 import { accessToken, createFolder, deleteFile, uploadFile, uploadLarge } from "@/lib/drive-oauth";
 import { applyPrintStyle, PRINT_STYLE_TR, strengthFromOverrides, styleFromOverrides, type PrintStyle } from "@/lib/print-style";
@@ -255,13 +255,15 @@ export async function POST(req: NextRequest) {
   // özel ayar: bazı mockuplarda yazı rengi değişmiş kopya kullanılır
   const variantUrl = new Map<string, string>();
   for (const ov of Object.values(overrides)) {
-    if (!ov?.text || !TEXT_COLORS.includes(ov.text) || variantUrl.has(ov.text)) continue;
-    const u = (await supabase.storage.from("designs").createSignedUrl(textVariantPath(uid, d.id as string, ov.text), 900)).data?.signedUrl;
-    if (u) variantUrl.set(ov.text, u);
+    const key = variantKey(ov);
+    if (!key || variantUrl.has(key)) continue;
+    const u = (await supabase.storage.from("designs").createSignedUrl(textVariantPath(uid, d.id as string, key), 900)).data?.signedUrl;
+    if (u) variantUrl.set(key, u);
   }
   const designFor = (t: Tpl) => {
     const ov = overrides[t.id];
-    const v = ov && ov.place === placement && ov.text ? variantUrl.get(ov.text) : undefined;
+    const vk = ov && ov.place === placement ? variantKey(ov) : null;
+    const v = vk ? variantUrl.get(vk) : undefined;
     return v ?? (darkUrl && DARK_SHIRTS.includes(t.color) ? darkUrl : lightUrl && LIGHT_SHIRTS.includes(t.color) ? lightUrl : ds!.signedUrl);
   };
   const results: { name: string; idx: number; ok: boolean; error?: string }[] = [];

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
 import { DARK_SHIRTS, LIGHT_SHIRTS } from "@/lib/print-prep";
-import { applyOverride, TEXT_COLORS, textVariantPath, type TplOverride, resolveMetin } from "@/lib/tpl-override";
+import { applyOverride, textVariantPath, variantKey, type TplOverride, resolveMetin } from "@/lib/tpl-override";
 
 export const maxDuration = 120;
 
@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
     ds = (await supabase.storage.from("designs").createSignedUrl(mockPath, 600)).data?.signedUrl ?? null;
   }
   // özel ayar: bu mockupta yazı rengi değişmiş kopya (önceden "variant" ile hazırlanır)
-  const ovText = !body?.cache && body?.override?.text && TEXT_COLORS.includes(body.override.text) ? body.override.text : null;
+  const ovText = !body?.cache ? variantKey(body?.override) : null;
   if (ovText) {
     const vu = (await supabase.storage.from("designs").createSignedUrl(textVariantPath(uid, d.id as string, ovText), 600)).data?.signedUrl ?? null;
     if (vu) ds = vu;

@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import sharp from "sharp";
 import { createClient } from "@/lib/supabase/server";
-import { TEXT_COLORS, textVariantPath } from "@/lib/tpl-override";
+import { OUTLINES, TEXT_COLORS, textVariantPath, variantKey } from "@/lib/tpl-override";
+import { makeVariant } from "@/lib/design-variant";
 
 export const maxDuration = 120;
 
@@ -24,7 +25,7 @@ export async function POST(req: NextRequest) {
   const { data: u } = await supabase.auth.getUser();
   if (!u.user) return NextResponse.json({ ok: false, error: "Giriş yapılmamış." }, { status: 401 });
   const uid = u.user.id;
-  const body = (await req.json().catch(() => null)) as { id?: string; action?: string; thick?: string; text?: string; side?: string } | null;
+  const body = (await req.json().catch(() => null)) as { id?: string; action?: string; thick?: string; text?: string; side?: string; outline?: string } | null;
   const { data: d } = await supabase
     .from("designs")
     .select("id, storage_path, clean_path, print_path, print_status, prep_report")
@@ -53,8 +54,10 @@ export async function POST(req: NextRequest) {
   // "Mockup seç" özel ayarı: tek mockupta yazı rengi için yazısı boyanmış kopya (yoksa üretilir; uygulanmaz)
   if (action === "variant") {
     const text = TEXT_COLORS.includes(String(body?.text)) ? String(body?.text) : null;
-    if (!text) return NextResponse.json({ ok: false, error: "Renk seç." });
-    const vp = textVariantPath(uid, d.id as string, text);
+    const outline = OUTLINES.includes(String(body?.outline)) ? String(body?.outline) : null;
+    const key = variantKey({ text: text ?? undefined, outline: outline ?? undefined });
+    if (!key) return NextResponse.json({ ok: false, error: "Renk ya da kontür seç." });
+    const vp = textVariantPath(uid, d.id as string, key);
     const have = await sign(vp);
     if (have && (await fetch(have, { method: "HEAD" }).then((r) => r.ok).catch(() => false))) return NextResponse.json({ ok: true, path: vp });
     const { data: sess } = await supabase.auth.getSession();
@@ -64,17 +67,9 @@ export async function POST(req: NextRequest) {
     const { data: f } = await supabase.storage.from("designs").download(src);
     const srcUrl = await sign(src);
     if (!f || !srcUrl) return NextResponse.json({ ok: false, error: "Tasarım dosyası okunamadı." });
-    const res = await fetch(`${req.nextUrl.origin}/api/mockup`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-      body: JSON.stringify({ outline: true, design_url: srcUrl, width: 0, text }),
-      signal: AbortSignal.timeout(110000),
-    }).catch(() => null);
-    const j = res && res.ok ? ((await res.json().catch(() => null)) as { ok?: boolean; text?: string } | null) : null;
-    if (!j?.ok) return NextResponse.json({ ok: false, error: "Çizilemedi, bir daha dene." });
-    if (!j.text) return NextResponse.json({ ok: false, error: text === "siyah" ? "Bu tasarımda beyaz / açık yazı bulunamadı." : "Bu tasarımda koyu yazı bulunamadı." });
-    const out = await sharp(Buffer.from(await f.arrayBuffer())).composite([{ input: Buffer.from(j.text, "base64"), blend: "atop" }]).png({ compressionLevel: 6 }).toBuffer();
-    const up = await supabase.storage.from("designs").upload(vp, out, { contentType: "image/png", upsert: true });
+    const v = await makeVariant(req.nextUrl.origin, jwt, srcUrl, Buffer.from(await f.arrayBuffer()), text, outline);
+    if (!v.ok) return NextResponse.json({ ok: false, error: v.error });
+    const up = await supabase.storage.from("designs").upload(vp, v.png, { contentType: "image/png", upsert: true });
     if (up.error) return NextResponse.json({ ok: false, error: "Kaydedilemedi." });
     return NextResponse.json({ ok: true, path: vp });
   }

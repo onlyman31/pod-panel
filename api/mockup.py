@@ -105,7 +105,8 @@ def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
         dark = solid & (lum > 0.60) & (chroma < 0.32)
     else:
         dark = solid & (lum < 0.36)
-    lightfill = solid & ~dark
+    # yazinin kendi orta tonlu dokusu (gravur, eskitme) "acik dolgu" sayilmaz; sadece belirgin acik alanlar (goz, figur dolgusu)
+    lightfill = solid & ~dark if light_mode else solid & (lum > 0.55)
     if light_mode:
         # harf kenarindaki biraz koyu (yari ton) pikseller baska bir dolgu sayilmaz; sadece belirgin koyu figurler
         lightfill = solid & (lum < 0.42)
@@ -114,10 +115,12 @@ def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
         return None, None
     ch = float(ys.max() - ys.min() + 1)
     target = dark
+    # eskitilmis/gravur harfler parca parca olabilir: kucuk bosluklar kapatilip harf butun sayilir
+    it = max(1, int(round(max(sm.size) * 0.002)))
     if light_mode:
-        # eskitilmis/gravur harfler parca parca olabilir: kucuk bosluklar kapatilip harf butun sayilir
-        it = max(1, int(round(max(sm.size) * 0.002)))
         dark = ndimage.binary_closing(dark, structure=np.ones((3, 3)), iterations=it) & ndimage.binary_dilation(solid, iterations=it)
+    else:
+        dark = ndimage.binary_closing(dark, structure=np.ones((3, 3)), iterations=it) & solid
     lab, n = ndimage.label(dark, structure=np.ones((3, 3)))
     if not n:
         return None, None
@@ -130,14 +133,14 @@ def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
         hgt = sl[0].stop - sl[0].start
         comp = lab[sl] == i
         area = int(comp.sum())
-        if area < minpx or hgt > ch * 0.16:
+        if area < minpx or hgt > ch * (0.16 if light_mode else 0.26):
             continue
         if light_mode and (sl[1].stop - sl[1].start) > 2.2 * hgt:
             continue   # uzun ince parca (dalga, cizgi) harf degildir
         # cevresindeki 2 px bant: acik renkli dolguya degiyorsa (goz, kontur cizgisi) yazi degildir
         y0, y1 = max(0, sl[0].start - 3), min(lab.shape[0], sl[0].stop + 3)
         x0, x1 = max(0, sl[1].start - 3), min(lab.shape[1], sl[1].stop + 3)
-        cm = lab[y0:y1, x0:x1] == i
+        cm = ndimage.binary_fill_holes(lab[y0:y1, x0:x1] == i)   # ic bosluklar (gravur delikleri) halka sayilmaz
         ring = ndimage.binary_dilation(cm, iterations=2) & ~cm
         rn = int(ring.sum())
         if rn and float((lightfill[y0:y1, x0:x1] & ring).sum()) / rn < 0.25:
