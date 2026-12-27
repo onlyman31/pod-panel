@@ -23,7 +23,7 @@ export type Props = {
   lastKopru: string | null;
   soldCount?: number | null;
   badges?: Record<number, string[]>;
-  sources?: Record<number, "trend" | "referans" | "aile">;
+  sources?: Record<number, "trend" | "referans" | "aile" | "grup">;
   ads?: AdRow[];
   adKeywords?: AdKw[];
   covers?: Record<number, CoverCheck>;
@@ -1013,7 +1013,7 @@ function PoolView({ pool, groups, showListings }: { pool: Map<string, TagStat>; 
   );
 }
 
-/** Satan ilan: Esra hocanın kuralıyla ürün ailesi ve grup sürümü türet (Tasarım Stüdyosu'na referans olarak gider) */
+/** Satan ilan: Esra hocanın kuralıyla ürün ailesi türet (Tasarım Stüdyosu'na referans olarak gider); grup sürümü Stüdyo'daki tasarım kartından yapılır */
 function WinnerBox({ r }: { r: Row }) {
   const [busy, start] = useTransition();
   const [mode, setMode] = useState<"aile" | "grup" | null>(null);
@@ -1029,7 +1029,7 @@ function WinnerBox({ r }: { r: Row }) {
     });
   const [fam, setFam] = useState<FamilyMember[] | null>(null);
   const loadFam = () => start(async () => setFam(await familyOf(r.listing_id)));
-  const LBL: Record<string, string> = mode === "grup" ? { style: "Ekip sürümü", free: "Aile / gezi sürümü", fresh: "İş yeri / okul sürümü" } : { style: "Aynı stil · yeni konu", free: "Aynı konu · çok satan stil", fresh: "Grup sürümü" };
+  const LBL: Record<string, string> = mode === "grup" ? { style: "Ekip sürümü", free: "Aile / gezi sürümü", fresh: "İş yeri / okul sürümü" } : { style: "Aynı stil · yeni konu", free: "Aynı konu · çok satan stil", fresh: "Yakın niş / yeni vesile" };
   return (
     <div className="rounded-xl border border-[#f2d48a] bg-gradient-to-br from-[#fffaeb] to-[#fff3d6] p-3">
       <div className="mb-1 text-[13px] font-bold">🏆 Kazanan ilan · büyütelim</div>
@@ -1039,9 +1039,6 @@ function WinnerBox({ r }: { r: Row }) {
       <div className="flex flex-wrap gap-2">
         <button type="button" disabled={busy} onClick={() => run("aile")} className="h-9 cursor-pointer rounded-lg bg-gradient-to-r from-[#d97706] to-[#ea580c] px-3 text-[13px] font-semibold text-white hover:brightness-110 disabled:opacity-60">
           {busy && mode === "aile" ? "⏳ Aile hazırlanıyor…" : "🧬 Ürün ailesi türet"}
-        </button>
-        <button type="button" disabled={busy} onClick={() => run("grup")} className="h-9 cursor-pointer rounded-lg bg-gradient-to-r from-[#7c5cf0] to-[#4f7cf7] px-3 text-[13px] font-semibold text-white hover:brightness-110 disabled:opacity-60">
-          {busy && mode === "grup" ? "⏳ Grup fikirleri hazırlanıyor…" : "👥 Grup sürümü türet"}
         </button>
       </div>
       {res && !res.ok && <p className="mt-2 text-xs font-semibold text-warn">{res.error}</p>}
@@ -1171,11 +1168,12 @@ function AdsView({ ads, kws }: { ads: AdRow[]; kws: AdKw[] }) {
 }
 
 /** Kaynaklar: panelden çıkan ilanlar nereden geldi ve hangisi işe yarıyor (30+ günlük ilanlar karşılaştırılır) */
-function SourcesView({ rows, sources }: { rows: Row[]; sources: Record<number, "trend" | "referans" | "aile"> }) {
+function SourcesView({ rows, sources }: { rows: Row[]; sources: Record<number, "trend" | "referans" | "aile" | "grup"> }) {
   const groups: { id: string; label: string; emoji: string; test: (r: Row) => boolean }[] = [
     { id: "trend", label: "Trend raporundan", emoji: "📈", test: (r) => sources[r.listing_id] === "trend" },
     { id: "referans", label: "Referans görselden", emoji: "🖼", test: (r) => sources[r.listing_id] === "referans" },
-    { id: "aile", label: "Ürün ailesi / grup", emoji: "🧬", test: (r) => sources[r.listing_id] === "aile" },
+    { id: "aile", label: "Ürün ailesi", emoji: "🧬", test: (r) => sources[r.listing_id] === "aile" },
+    { id: "grup", label: "Grup sürümü", emoji: "👥", test: (r) => sources[r.listing_id] === "grup" },
     { id: "diger", label: "Panel dışı (elle / eski)", emoji: "📁", test: (r) => !sources[r.listing_id] },
   ];
   const stat = (list: Row[]) => {
@@ -1197,7 +1195,7 @@ function SourcesView({ rows, sources }: { rows: Row[]; sources: Record<number, "
   return (
     <div className="flex flex-col gap-3">
       <p className="text-[13px] text-muted">Panelden çıkan ilanlar hangi yolla üretildi ve 14 günü geçenler ne kadar iş yaptı. İşe yaramayan kaynaktan uzak durmak ya da o sistemi değiştirmek için.</p>
-      <div className="grid gap-3 md:grid-cols-2 2xl:grid-cols-4">
+      <div className="grid gap-3 md:grid-cols-3 2xl:grid-cols-5">
         {all.map((g) => (
           <div key={g.id} className={"rounded-2xl border bg-white p-4 " + (g.s.old && g.s.soldPct === best ? "border-[#bfe3cf] shadow-[0_0_0_3px_#e9f7ef]" : "border-line")}>
             <div className="flex items-center gap-2 text-[15px] font-bold">

@@ -3,11 +3,11 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-/** Tasarım kartındaki "✏️ Düzenle" ve "🎨 Renk sürümü" (koyu/açık tişörtte kaybolan yazıyı düzelten) düğmeleri */
+/** Tasarım kartındaki "✏️ Düzenle", "🎨 Renk sürümü" (koyu/açık tişörtte kaybolan yazıyı düzelten) ve "👥 Grup sürümü" düğmeleri */
 export function StudioActions({ id, isDarkVersion, hasDark, onDarkMade }: { id: string; isDarkVersion: boolean; hasDark: boolean; onDarkMade?: (newId: string) => void }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState<"" | "edit" | "dark" | "notext">("");
+  const [busy, setBusy] = useState<"" | "edit" | "dark" | "notext" | "grup">("");
   const [msg, setMsg] = useState("");
   const router = useRouter();
 
@@ -29,6 +29,21 @@ export function StudioActions({ id, isDarkVersion, hasDark, onDarkMade }: { id: 
         router.refresh();
         if (mode === "dark" && r.id) onDarkMade?.(r.id);
       }
+    } catch {
+      setMsg("Bağlantı koptu, tekrar dene.");
+    }
+    setBusy("");
+  };
+
+  // 👥 Grup sürümü: bu tasarımdan ekip / aile / iş yeri gibi grup siparişi fikirleri → Referanslar'a yeni kart
+  const grup = async () => {
+    setBusy("grup");
+    setMsg("");
+    try {
+      const res = await fetch("/api/analiz/family", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ designId: id, mode: "grup" }) });
+      const r = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+      setMsg(r?.ok ? "Grup fikirleri hazır ✓ Referanslar sekmesinde \"Grup:\" kartından üret" : r?.error ?? "Olmadı, tekrar dene.");
+      if (r?.ok) router.refresh();
     } catch {
       setMsg("Bağlantı koptu, tekrar dene.");
     }
@@ -67,6 +82,17 @@ export function StudioActions({ id, isDarkVersion, hasDark, onDarkMade }: { id: 
           className="h-8 cursor-pointer rounded-md border border-line-strong text-xs font-semibold hover:border-ink disabled:opacity-50"
         >
           {busy === "notext" ? "Yazı siliniyor… (~1 dk)" : "🧽 Yazıyı kaldır"}
+        </button>
+      )}
+      {!isDarkVersion && (
+        <button
+          type="button"
+          disabled={!!busy}
+          onClick={grup}
+          title="Bu tasarımdan grup siparişi getiren 3 fikir çıkarır (ekip, aile/gezi, iş yeri/okul); Referanslar sekmesine yeni kart olarak eklenir, tasarımın kendisi değişmez"
+          className="h-8 cursor-pointer rounded-md border border-[#c9b8f5] bg-[#f6f2fe] text-xs font-semibold text-[#6d4ad8] hover:border-[#6d4ad8] disabled:opacity-50"
+        >
+          {busy === "grup" ? "Grup fikirleri hazırlanıyor… (~1 dk)" : "👥 Grup sürümü"}
         </button>
       )}
       {open && (

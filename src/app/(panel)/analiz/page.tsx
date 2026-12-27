@@ -313,15 +313,19 @@ export default async function AnalysisPage({ searchParams }: { searchParams: Pro
   const { data: dsrc } = await pDsrc;
   const refIds = [...new Set(((dsrc ?? []) as { ref_id: string | null }[]).map((d) => d.ref_id).filter((x): x is string => !!x))];
   const winnerRefs = new Set<string>();
+  const groupRefs = new Set<string>();
   const chunks: string[][] = [];
   for (let i = 0; i < refIds.length; i += 200) chunks.push(refIds.slice(i, i + 200));
   for (const { data: rr } of await Promise.all(chunks.map((c) => supabase.from("design_refs").select("id, analysis").in("id", c))))
-    for (const r of (rr ?? []) as { id: string; analysis: { winner?: unknown } | null }[]) if (r.analysis?.winner) winnerRefs.add(r.id);
-  const sources: Record<number, "trend" | "referans" | "aile"> = {};
+    for (const r of (rr ?? []) as { id: string; analysis: { winner?: unknown; mode?: string } | null }[]) {
+      if (r.analysis?.mode === "grup") groupRefs.add(r.id);
+      else if (r.analysis?.winner) winnerRefs.add(r.id);
+    }
+  const sources: Record<number, "trend" | "referans" | "aile" | "grup"> = {};
   for (const d of (dsrc ?? []) as { card_id: string | null; ref_id: string | null; etsy: { listingId?: number } | null }[]) {
     const lid = d.etsy?.listingId;
     if (!lid) continue;
-    sources[lid] = d.ref_id ? (winnerRefs.has(d.ref_id) ? "aile" : "referans") : d.card_id ? "trend" : sources[lid] ?? "trend";
+    sources[lid] = d.ref_id ? (groupRefs.has(d.ref_id) ? "grup" : winnerRefs.has(d.ref_id) ? "aile" : "referans") : d.card_id ? "trend" : sources[lid] ?? "trend";
   }
   // Reklam (Veri yükleme'den)
   const [{ data: adl }, { data: adk }, [{ count: kwBank }, { count: kwDone }, { count: kwWait }]] = await Promise.all([pAdl, pAdk, pKw]);
