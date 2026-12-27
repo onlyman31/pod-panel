@@ -302,6 +302,13 @@ class handler(BaseHTTPRequestHandler):
                 return self._send(200, json.dumps(out).encode("utf-8"))
             cfg = req.get("cfg") or {}
             design = Image.open(io.BytesIO(_fetch(str(req.get("design_url", ""))))).convert("RGBA")
+            # cok renkli sablon (renk tablosu): koyu tisort alanlari tasarimin koyu surumunu kullanir
+            design_dark = None
+            if req.get("design_dark_url") and any((a or {}).get("dark") for a in (cfg.get("areas") or [])):
+                try:
+                    design_dark = Image.open(io.BytesIO(_fetch(str(req.get("design_dark_url"))))).convert("RGBA")
+                except Exception:  # noqa: BLE001
+                    design_dark = None
             mock = _template(str(req.get("template_url", "")))
             # HIZLI ONIZLEME: kucuk boyutta calis (kare kare ayni yerlesim, ~4-6 kat hizli)
             # kucuk sablon kopyasi verildiyse: kayitli koordinatlar bu oranla kuculur
@@ -330,6 +337,9 @@ class handler(BaseHTTPRequestHandler):
                 if design.width > ms * 1.2:
                     dsc = ms * 1.2 / float(design.width)
                     design = design.resize((round(design.width * dsc), round(design.height * dsc)), Image.LANCZOS)
+                if design_dark is not None and design_dark.width > ms * 1.2:
+                    dsc = ms * 1.2 / float(design_dark.width)
+                    design_dark = design_dark.resize((round(design_dark.width * dsc), round(design_dark.height * dsc)), Image.LANCZOS)
             if req.get("occluder"):
                 # editör için: baskının ÜSTÜNDE kalan şeyler (kolye, saç, takı, tişört dışı) şeffaf PNG
                 ctxs = engine.prepare_all(mock, cfg)
@@ -362,7 +372,7 @@ class handler(BaseHTTPRequestHandler):
                     a["light_text"] = False
                     a["knockout"] = "off"
                 ctxs = _prepared(str(req.get("template_url", "")), mock, cfg)
-                img = engine.render_all(ctxs, design)
+                img = engine.render_all(ctxs, design, design_dark)
                 rep = {"fixes": [], "warnings": [], "tries": 1}
             else:
                 ctxs = engine.prepare_all(mock, cfg)

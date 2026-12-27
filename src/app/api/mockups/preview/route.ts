@@ -134,7 +134,22 @@ export async function POST(req: NextRequest) {
   if (!ts) ts = (await supabase.storage.from("mockups").createSignedUrl(t.storage_path as string, 600)).data?.signedUrl;
   if (!ds || !ts) return NextResponse.json({ ok: false, error: "Dosya adresi alınamadı." });
 
-  const engineBody = { design_url: ds, template_url: ts, cfg, quality: 85, occluder: !!body?.occluder, ...(cfgScale ? { cfg_scale: cfgScale } : { max_side: body?.cache && placement === "buyuk" ? 1100 : 1600 }) };
+  // Çok renkli şablon (renk tablosu): koyu tişört alanları tasarımın koyu sürümünü kullanır
+  let dsDark: string | null = null;
+  if (darkSrc && (!raw || darkRep?.kind === "outline") && ((cfg?.areas ?? []) as { dark?: boolean }[]).some((a) => a?.dark)) {
+    const dPath = `${uid}/${d.id}-mock-dark.png`;
+    dsDark = (await supabase.storage.from("designs").createSignedUrl(dPath, 600)).data?.signedUrl ?? null;
+    if (dsDark && !(await fetch(dsDark, { method: "HEAD" }).then((r) => r.ok).catch(() => false))) dsDark = null;
+    if (!dsDark) {
+      const { data: fd } = await supabase.storage.from("designs").download(darkSrc);
+      if (fd) {
+        const small = await sharp(Buffer.from(await fd.arrayBuffer())).resize(2100, 2400, { kernel: "lanczos3", fit: "inside" }).png({ compressionLevel: 6 }).toBuffer();
+        const up = await supabase.storage.from("designs").upload(dPath, small, { contentType: "image/png", upsert: true });
+        if (!up.error) dsDark = (await supabase.storage.from("designs").createSignedUrl(dPath, 600)).data?.signedUrl ?? null;
+      }
+    }
+  }
+  const engineBody = { design_url: ds, ...(dsDark ? { design_dark_url: dsDark } : {}), template_url: ts, cfg, quality: 85, occluder: !!body?.occluder, ...(cfgScale ? { cfg_scale: cfgScale } : { max_side: body?.cache && placement === "buyuk" ? 1100 : 1600 }) };
   // BİLGİSAYARDAKİ MOTOR: çizim işini tarayıcı senin bilgisayarındaki motora yaptırır (aynı kod, aynı ayar);
   // burada sadece hazır iş tarifi döner. Motor yoksa tarayıcı normal yoldan (sunucu motoru) ister.
   if (body?.plan) return NextResponse.json({ ok: true, engine: engineBody });

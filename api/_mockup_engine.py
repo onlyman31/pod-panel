@@ -1669,13 +1669,15 @@ def prepare_all(mockup, cfg, extra=None):
     return ctxs
 
 
-def render_all(ctxs, design):
+def render_all(ctxs, design, design_dark=None):
+    """design_dark: koyu tisort alanlari ("dark": true) icin tasarimin koyu surumu (renk tablosu gibi cok renkli sablonlar)."""
     if not ctxs:
         raise ValueError("Bu mockup icin baski alani yok")
     out = ctxs[0]["m"].copy()
     warns = []
     for i, ctx in enumerate(ctxs):
-        out = render(ctx, design, base=out)
+        use = design_dark if (design_dark is not None and ctx.get("cfg", {}).get("dark")) else design
+        out = render(ctx, use, base=out)
         for w in ctx.get("warnings", []):
             warns.append((f"Alan {i + 1}: " if len(ctxs) > 1 else "") + w)
     img = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8), "RGB")

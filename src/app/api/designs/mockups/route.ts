@@ -11,6 +11,8 @@ const COLOR_SLUG = (s: string) => s.replace(/[^A-Za-z0-9]+/g, "") || "x";
 const safeName = (s: string) => s.replace(/[^A-Za-z0-9]+/g, "") || "Genel";
 
 type Tpl = { id: string; name: string; color: string; kind: string; storage_path: string; cfg: unknown; sort: number; product?: string };
+/** Çok renkli şablon (renk tablosu vb.): koyu tişört alanı varsa tasarımın koyu sürümü de gönderilir */
+const hasDarkArea = (t: { cfg: unknown }) => !!((t.cfg as { areas?: { dark?: boolean }[] } | null)?.areas ?? []).some((a) => a?.dark);
 
 /** Baskıya hazır tasarımı, Mockup Studio motoruyla tüm şablonlara yerleştirir */
 export async function POST(req: NextRequest) {
@@ -130,7 +132,7 @@ export async function POST(req: NextRequest) {
     const { data: f2 } = await supabase.storage.from("designs").download(darkSrc);
     if (f2) darkBuf = Buffer.from(await f2.arrayBuffer());
   }
-  if (!darkBuf && tpls.some((t) => DARK_SHIRTS.includes(t.color))) {
+  if (!darkBuf && tpls.some((t) => DARK_SHIRTS.includes(t.color) || hasDarkArea(t))) {
     const { data: f3 } = await supabase.storage.from("designs").download(d.print_path as string);
     if (f3) {
       const dv = await darkShirtVersion(Buffer.from(await f3.arrayBuffer()));
@@ -269,7 +271,7 @@ export async function POST(req: NextRequest) {
       const res = await fetch(`${origin}/api/mockup`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}` },
-        body: JSON.stringify({ design_url: designFor(t), template_url: url, cfg: wideCfg(t), quality: 90 }),
+        body: JSON.stringify({ design_url: designFor(t), ...(hasDarkArea(t) && darkUrl ? { design_dark_url: darkUrl } : {}), template_url: url, cfg: wideCfg(t), quality: 90 }),
         signal: AbortSignal.timeout(120000),
       });
       if (!res.ok || !(res.headers.get("content-type") ?? "").startsWith("image/jpeg")) {
