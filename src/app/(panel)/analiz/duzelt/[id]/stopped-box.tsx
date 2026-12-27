@@ -51,16 +51,16 @@ export function StoppedBox({ lid }: { lid: number }) {
             <b className="text-[13.5px]">🖼 Kapak</b>
             <span className={badge(d.cover!.changed)}>{d.cover!.changed ? "Satıştan sonra değişti" : "Aynı kapak"}</span>
           </div>
-          <div className="flex gap-2">
+          <div className="flex justify-center gap-2">
             {d.cover!.saleUrl && d.cover!.changed && (
-              <figure className="flex-1">
+              <figure className="w-[140px]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={d.cover!.saleUrl} alt="" className="aspect-square w-full rounded-lg border border-line object-cover" />
                 <figcaption className="mt-1 text-center text-[11px] font-semibold text-ok">Sattığı kapak</figcaption>
               </figure>
             )}
             {d.cover!.currentUrl && (
-              <figure className="flex-1">
+              <figure className="w-[140px]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={d.cover!.currentUrl} alt="" className="aspect-square w-full rounded-lg border border-line object-cover" />
                 <figcaption className="mt-1 text-center text-[11px] font-semibold text-muted">Şu anki kapak</figcaption>
