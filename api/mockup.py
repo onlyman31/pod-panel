@@ -156,7 +156,9 @@ def _row_fill(lab, objs, sel, lightfill):
                             qs2 = ndimage.find_objects((cl == q).astype(np.int32))[0]
                             bx = np.zeros_like(part0)
                             bx[qs2[0].start:qs2[0].stop, max(0, qs2[1].start - k):qs2[1].stop + k] = True
-                            pc = pc | (part0 & bx)
+                            # boynuz ucu gibi acik dolguya yapisik ince cizgiler harfe katilmaz
+                            near_light = ndimage.binary_dilation(lightfill[a0:a1, b0:b1], iterations=2)
+                            pc = pc | (part0 & bx & ~near_light)
                             pieces.append((pc, slice(a0, a1), slice(b0, b1), 0.45))
                             lo, hi = min(lo, px0), max(hi, px1)
                             cand.remove(c)
