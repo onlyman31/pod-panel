@@ -124,24 +124,44 @@ def _row_fill(lab, objs, sel, lightfill):
                 continue
             sl = objs[j - 1]
             if sl[0].start >= a0 and sl[0].stop <= a1:
-                part, ys, xs, lim = lab[sl] == j, sl[0], sl[1], 0.6   # tamamen satirda: butun parca (sus cizgisi)
+                pieces = [(lab[sl] == j, sl[0], sl[1], 0.6)]   # tamamen satirda: butun parca (sus cizgisi)
             else:
-                part, ys, xs, lim = lab[a0:a1, b0:b1] == j, slice(a0, a1), slice(b0, b1), 0.45  # tasan: satir ici kismi
-                if not part.any() or np.any(part, axis=1).sum() < 0.6 * med:
+                # satirdan tasan parca (harf + boynuz cizgisi gibi): satir ici kismi alinir, ince baglanti
+                # cizgileri kesilip kalin harf govdesi ayrilir; sadece satirdaki harflere bitisik olan alinir
+                part0 = lab[a0:a1, b0:b1] == j
+                if not part0.any():
                     continue
-                # harf olmali: satirdaki harflere bitisik (harf araligi kadar) ve harf genisliginde
-                cols = np.where(np.any(part, axis=0))[0]
-                px0, px1 = b0 + int(cols[0]), b0 + int(cols[-1]) + 1
-                gap = max(rx0 - px1, px0 - rx1, 0)
-                if gap > 0.35 * med or (px1 - px0) > 1.6 * med:
-                    continue
-            # figurun icindeki koyu cizgiler (boynuz, bas dokusu) acik dolguyla cevrili: yazi degil, dokunma
-            cm = ndimage.binary_fill_holes(np.pad(part, 3))
-            ring = ndimage.binary_dilation(cm, iterations=2) & ~cm
-            lf = np.pad(lightfill[ys, xs], 3)
-            rn = int(ring.sum())
-            if rn and float((lf & ring).sum()) / rn < lim:
-                out[ys, xs] |= part
+                k = max(1, int(round(0.05 * med)))
+                core = ndimage.binary_opening(ndimage.binary_closing(part0, iterations=k), iterations=k)
+                cl, cn = ndimage.label(core, structure=np.ones((3, 3)))
+                pieces = []
+                cand = []
+                for q, qs in enumerate(ndimage.find_objects(cl), 1):
+                    if qs is None:
+                        continue
+                    qy, qx = qs[0].stop - qs[0].start, qs[1].stop - qs[1].start
+                    if qy >= 0.6 * med and qx <= 2.6 * med:
+                        cand.append((q, b0 + qs[1].start, b0 + qs[1].stop))
+                # harf harf ilerle: kabul edilen harf satiri uzatir, yanindaki harf de bitisik sayilir (W-I-L zinciri)
+                lo, hi, grew = rx0, rx1, True
+                while grew and cand:
+                    grew = False
+                    for c in list(cand):
+                        q, px0, px1 = c
+                        if max(lo - px1, px0 - hi, 0) <= 0.35 * med:
+                            pc = part0 & ndimage.binary_dilation(cl == q, iterations=k + 1)
+                            pieces.append((pc, slice(a0, a1), slice(b0, b1), 0.45))
+                            lo, hi = min(lo, px0), max(hi, px1)
+                            cand.remove(c)
+                            grew = True
+            for part, ys, xs, lim in pieces:
+                # figurun icindeki koyu cizgiler (boynuz, bas dokusu) acik dolguyla cevrili: yazi degil, dokunma
+                cm = ndimage.binary_fill_holes(np.pad(part, 3))
+                ring = ndimage.binary_dilation(cm, iterations=2) & ~cm
+                lf = np.pad(lightfill[ys, xs], 3)
+                rn = int(ring.sum())
+                if rn and float((lf & ring).sum()) / rn < lim:
+                    out[ys, xs] |= part
     return out
 
 
