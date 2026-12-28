@@ -87,10 +87,11 @@ def _outline_layer(design: Image.Image, width_frac: float, skip=None) -> Image.I
 TEXT_RGB = {"krem": (236, 226, 204), "beyaz": (246, 244, 238), "siyah": (26, 26, 28)}
 
 
-def _row_fill(lab, objs, sel):
+def _row_fill(lab, objs, sel, lightfill):
     """Koyu yazi: secilen harflerin satir bandinda kalip secilemeyen parcalar (bir figure degen harf,
     yazinin yanindaki sus cizgisi) da yazi sayilir. Banda tamamen sigan parca butun alinir; banttan
     tasan parcanin (harf + boynuz gibi) sadece satir icindeki kismi alinir."""
+    from scipy import ndimage
     H, W = lab.shape
     out = np.zeros((H, W), bool)
     ids = [i for i in range(1, len(sel)) if sel[i] and objs[i - 1] is not None]
@@ -123,11 +124,18 @@ def _row_fill(lab, objs, sel):
                 continue
             sl = objs[j - 1]
             if sl[0].start >= a0 and sl[0].stop <= a1:
-                out[sl] |= lab[sl] == j          # tamamen satirda: butun parca (sus cizgisi, kucuk harf)
+                part, ys, xs, lim = lab[sl] == j, sl[0], sl[1], 0.25   # tamamen satirda: butun parca (sus cizgisi)
             else:
-                part = lab[a0:a1, b0:b1] == j    # satirdan tasan: sadece satir icindeki kismi
-                if part.any() and (np.any(part, axis=1).sum() >= 0.6 * med):
-                    out[a0:a1, b0:b1] |= part
+                part, ys, xs, lim = lab[a0:a1, b0:b1] == j, slice(a0, a1), slice(b0, b1), 0.45  # tasan: satir ici kismi
+                if not part.any() or np.any(part, axis=1).sum() < 0.6 * med:
+                    continue
+            # figurun icindeki koyu cizgiler (boynuz, bas dokusu) acik dolguyla cevrili: yazi degil, dokunma
+            cm = ndimage.binary_fill_holes(np.pad(part, 3))
+            ring = ndimage.binary_dilation(cm, iterations=2) & ~cm
+            lf = np.pad(lightfill[ys, xs], 3)
+            rn = int(ring.sum())
+            if rn and float((lf & ring).sum()) / rn < lim:
+                out[ys, xs] |= part
     return out
 
 
@@ -240,7 +248,7 @@ def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
         return None, None
     mask = sel[lab] & (ndimage.binary_dilation(target, iterations=1) if light_mode else True)
     if not light_mode:
-        mask = mask | _row_fill(lab, objs, sel)
+        mask = mask | _row_fill(lab, objs, sel, lightfill)
     # kenar yumusakligi: secime 1 px kenar payi (harf kenarindaki yari saydam pikseller de donsun)
     soft = ndimage.gaussian_filter(ndimage.binary_dilation(mask, iterations=1).astype(np.float32), 0.7)
     al = Image.fromarray(np.clip(soft * 255, 0, 255).astype(np.uint8))
