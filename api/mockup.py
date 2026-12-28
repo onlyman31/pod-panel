@@ -124,10 +124,16 @@ def _row_fill(lab, objs, sel, lightfill):
                 continue
             sl = objs[j - 1]
             if sl[0].start >= a0 and sl[0].stop <= a1:
-                part, ys, xs, lim = lab[sl] == j, sl[0], sl[1], 0.25   # tamamen satirda: butun parca (sus cizgisi)
+                part, ys, xs, lim = lab[sl] == j, sl[0], sl[1], 0.6   # tamamen satirda: butun parca (sus cizgisi)
             else:
                 part, ys, xs, lim = lab[a0:a1, b0:b1] == j, slice(a0, a1), slice(b0, b1), 0.45  # tasan: satir ici kismi
                 if not part.any() or np.any(part, axis=1).sum() < 0.6 * med:
+                    continue
+                # harf olmali: satirdaki harflere bitisik (harf araligi kadar) ve harf genisliginde
+                cols = np.where(np.any(part, axis=0))[0]
+                px0, px1 = b0 + int(cols[0]), b0 + int(cols[-1]) + 1
+                gap = max(rx0 - px1, px0 - rx1, 0)
+                if gap > 0.35 * med or (px1 - px0) > 1.6 * med:
                     continue
             # figurun icindeki koyu cizgiler (boynuz, bas dokusu) acik dolguyla cevrili: yazi degil, dokunma
             cm = ndimage.binary_fill_holes(np.pad(part, 3))

@@ -115,4 +115,4 @@ export function variantKey(ov: { text?: string; outline?: string } | null | unde
   return t || o ? `${t ?? "ayni"}-${o ?? "yok"}` : null;
 }
 /** Yazı rengi / kontür uygulanmış tasarım kopyası (key: variantKey) */
-export const textVariantPath = (uid: string, designId: string, key: string) => `${uid}/${designId}-txt4-${key}.png`;
+export const textVariantPath = (uid: string, designId: string, key: string) => `${uid}/${designId}-txt5-${key}.png`;
