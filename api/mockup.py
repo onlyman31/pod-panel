@@ -132,7 +132,8 @@ def _row_fill(lab, objs, sel, lightfill):
                 if not part0.any():
                     continue
                 k = max(1, int(round(0.05 * med)))
-                core = ndimage.binary_opening(ndimage.binary_closing(part0, iterations=k), iterations=k)
+                # sadece 1 px'lik gravur deliklerini kapat (yan yana duran ince cizgiler kaynasmasin), sonra ince cizgileri kes
+                core = ndimage.binary_opening(ndimage.binary_closing(part0, iterations=1), iterations=k)
                 cl, cn = ndimage.label(core, structure=np.ones((3, 3)))
                 pieces = []
                 cand = []
@@ -140,7 +141,8 @@ def _row_fill(lab, objs, sel, lightfill):
                     if qs is None:
                         continue
                     qy, qx = qs[0].stop - qs[0].start, qs[1].stop - qs[1].start
-                    if qy >= 0.6 * med and qx <= 2.6 * med:
+                    fill = float((cl[qs] == q).sum()) / max(1, qy * qx)
+                    if qy >= 0.6 * med and qx <= 2.6 * med and fill >= 0.25:
                         cand.append((q, b0 + qs[1].start, b0 + qs[1].stop))
                 # harf harf ilerle: kabul edilen harf satiri uzatir, yanindaki harf de bitisik sayilir (W-I-L zinciri)
                 lo, hi, grew = rx0, rx1, True
