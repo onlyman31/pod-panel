@@ -194,7 +194,7 @@ export async function POST(req: NextRequest) {
     // bu kapakta yazı rengi / kontür: tasarımın o ayarlı kopyası (bir kez hazırlanır, sonra hazırdan)
     const vk = variantKey(ov);
     if (vk) {
-      const vp = `${base}-v-${vk}.png`;
+      const vp = `${base}-v3-${vk}.png`;
       let vu = await sign(vp);
       if (vu && !(await fetch(vu, { method: "HEAD" }).then((r) => r.ok).catch(() => false))) vu = null;
       if (!vu) {

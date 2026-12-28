@@ -87,6 +87,50 @@ def _outline_layer(design: Image.Image, width_frac: float, skip=None) -> Image.I
 TEXT_RGB = {"krem": (236, 226, 204), "beyaz": (246, 244, 238), "siyah": (26, 26, 28)}
 
 
+def _row_fill(lab, objs, sel):
+    """Koyu yazi: secilen harflerin satir bandinda kalip secilemeyen parcalar (bir figure degen harf,
+    yazinin yanindaki sus cizgisi) da yazi sayilir. Banda tamamen sigan parca butun alinir; banttan
+    tasan parcanin (harf + boynuz gibi) sadece satir icindeki kismi alinir."""
+    H, W = lab.shape
+    out = np.zeros((H, W), bool)
+    ids = [i for i in range(1, len(sel)) if sel[i] and objs[i - 1] is not None]
+    if len(ids) < 2:
+        return out
+    bx = {i: (objs[i - 1][0].start, objs[i - 1][0].stop, objs[i - 1][1].start, objs[i - 1][1].stop) for i in ids}
+    # satirlar: dikeyde cogu ortusen harfler
+    rows = []
+    for i in sorted(ids, key=lambda k: bx[k][0]):
+        y0, y1, x0, x1 = bx[i]
+        for r in rows:
+            ov = min(y1, r[1]) - max(y0, r[0])
+            if ov >= 0.6 * min(y1 - y0, r[1] - r[0]):
+                r[0], r[1] = min(r[0], y0), max(r[1], y1)
+                r[2], r[3] = min(r[2], x0), max(r[3], x1)
+                r[4].append(y1 - y0)
+                r[5] += 1
+                break
+        else:
+            rows.append([y0, y1, x0, x1, [y1 - y0], 1])
+    for ry0, ry1, rx0, rx1, hs, cnt in rows:
+        if cnt < 2:
+            continue
+        med = sorted(hs)[len(hs) // 2]
+        tol = max(2, int(0.12 * med))
+        a0, a1 = max(0, ry0 - tol), min(H, ry1 + tol)
+        b0, b1 = max(0, rx0 - 2 * med), min(W, rx1 + 2 * med)
+        for j in np.unique(lab[a0:a1, b0:b1]):
+            if j == 0 or sel[j] or objs[j - 1] is None:
+                continue
+            sl = objs[j - 1]
+            if sl[0].start >= a0 and sl[0].stop <= a1:
+                out[sl] |= lab[sl] == j          # tamamen satirda: butun parca (sus cizgisi, kucuk harf)
+            else:
+                part = lab[a0:a1, b0:b1] == j    # satirdan tasan: sadece satir icindeki kismi
+                if part.any() and (np.any(part, axis=1).sum() >= 0.6 * med):
+                    out[a0:a1, b0:b1] |= part
+    return out
+
+
 def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
     """Koyu tisortte kaybolan KOYU YAZILAR: tek basina duran, kucuk (harf boyu), acik dolguya degmeyen
     koyu parcalar acik renge cevrilir (dokusu korunur). Figurler, gozler, cizgiler degismez.
@@ -195,6 +239,8 @@ def _text_layer(design: Image.Image, rgb, light_mode: bool = False):
     if not sel.any():
         return None, None
     mask = sel[lab] & (ndimage.binary_dilation(target, iterations=1) if light_mode else True)
+    if not light_mode:
+        mask = mask | _row_fill(lab, objs, sel)
     # kenar yumusakligi: secime 1 px kenar payi (harf kenarindaki yari saydam pikseller de donsun)
     soft = ndimage.gaussian_filter(ndimage.binary_dilation(mask, iterations=1).astype(np.float32), 0.7)
     al = Image.fromarray(np.clip(soft * 255, 0, 255).astype(np.uint8))
