@@ -141,6 +141,14 @@ export function MockupPicker(props: {
   const [big, setBig] = useState<{ src: string; label: string; id: string } | null>(null);
   // tek tasarıma özel, tek seferlik şablon ayarı (şablon kütüphanesine yazılmaz; üretince silinir)
   const [ov, setOv] = useState<Record<string, Ov>>({});
+  const ovRef = useRef<Record<string, Ov>>({});
+  useEffect(() => {
+    ovRef.current = ov;
+  }, [ov]);
+  // toplu stil (sadece bu tasarım, seçili mockupların hepsine; şablona yazılmaz)
+  const [bulk, setBulk] = useState<{ print?: string; strength?: number; opacity?: number; text?: string; outline?: string }>({});
+  const [bulkSt, setBulkSt] = useState(false);
+  const [bulkOp, setBulkOp] = useState(false);
   const [ai, setAi] = useState(0);
   const [quickOn, setQuickOn] = useState(false);
   const [, setRendering] = useState(false);
@@ -163,6 +171,7 @@ export function MockupPicker(props: {
     if (p === place) return;
     setPlace(p);
     setOv({});
+    setBulk({});
     await setDesignPlacement(props.id, p);
     // önizlemeler yeni yerleşimle baştan
     setPrev({});
@@ -207,7 +216,8 @@ export function MockupPicker(props: {
       while (!dead && k < jobs.length) {
         const t = jobs[k++];
         setPrev((p) => ({ ...p, [t.id]: { src: null, state: "run" } }));
-        const r = await previewFetch({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templateId: t.id, designId: props.id, cache: true, placement: place }) }).catch(() => null);
+        const o = ovRef.current[t.id];
+        const r = await previewFetch({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(o ? { templateId: t.id, designId: props.id, placement: place, override: { place, ...o } } : { templateId: t.id, designId: props.id, cache: true, placement: place }) }).catch(() => null);
         if (dead) return;
         if (r && r.ok && (r.headers.get("content-type") ?? "").startsWith("image/")) {
           const u = URL.createObjectURL(await r.blob());
@@ -263,7 +273,7 @@ export function MockupPicker(props: {
     if (!cur) return;
     const q = cur.quads[ai];
     if (!q || q.length !== 4) return;
-    const n: Ov = { quads: cur.quads.map((x, i) => (i === ai && op !== "oran" ? nudgeQuad(x, op) : x)), stretch: cur.stretch.map((x, i) => (i === ai && (op.startsWith("gen_") || op.startsWith("dar_")) ? true : op === "oran" && i === ai ? false : x)) };
+    const n: Ov = { ...cur, quads: cur.quads.map((x, i) => (i === ai && op !== "oran" ? nudgeQuad(x, op) : x)), stretch: cur.stretch.map((x, i) => (i === ai && (op.startsWith("gen_") || op.startsWith("dar_")) ? true : op === "oran" && i === ai ? false : x)) };
     setOv((p) => ({ ...p, [t.id]: n }));
     // anlık önizleme (tarayıcıda); durunca gerçek motor sessizce çizip yerine koyar (bekleme yazısı yok)
     setQuickOn(true);
@@ -335,6 +345,38 @@ export function MockupPicker(props: {
     setOv((p) => ({ ...p, [t.id]: n }));
     setQuickOn(true);
     renderReal(t.id, n, 1200);
+  };
+  const applyBulk = async (patch: { print?: string | null; strength?: number | null; opacity?: number | null; text?: string | null; outline?: string | null }) => {
+    const nb = { ...bulk };
+    for (const [k, v] of Object.entries(patch)) (nb as Record<string, unknown>)[k] = v == null ? undefined : v;
+    setErr("");
+    if (("text" in patch || "outline" in patch) && (nb.text || nb.outline)) {
+      setTxtBusy("bulk");
+      const r = await fetch("/api/designs/outline", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: props.id, action: "variant", text: nb.text, outline: nb.outline }) })
+        .then((x) => x.json())
+        .catch(() => null);
+      setTxtBusy("");
+      if (!r?.ok) return setErr(r?.error ?? "Hazırlanamadı.");
+    }
+    setBulk(nb);
+    const next = { ...ovRef.current };
+    const ids = [...sel];
+    for (const id of ids) {
+      const t = (tpls ?? []).find((x) => x.id === id);
+      const base = next[id] ?? (t ? baseOv(t) : null);
+      if (!base) continue;
+      const o: Ov = { ...base };
+      for (const [k, v] of Object.entries(patch)) (o as Record<string, unknown>)[k] = v == null || (k === "print" && v === "dtg1") ? undefined : v;
+      next[id] = o;
+    }
+    ovRef.current = next;
+    setOv(next);
+    setPrev((p) => {
+      const n = { ...p };
+      for (const id of ids) delete n[id];
+      return n;
+    });
+    setTick((x) => x + 1);
   };
   const resetOv = () => {
     if (!big) return;
@@ -444,6 +486,64 @@ export function MockupPicker(props: {
                 </button>
               ))}
             </div>
+            {started && (
+              <div className="flex flex-col gap-2 rounded-lg border border-line bg-[#fafafa] p-2">
+                <span className="text-xs font-semibold">Toplu ayar <span className="font-normal text-muted">· seçili {sel.size} mockup, sadece bu tasarım</span></span>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">Baskı</span>
+                  <div className="flex flex-wrap gap-1">
+                    {PRINT_MODES.map(([v, t, d]) => (
+                      <button key={v} type="button" title={d} disabled={!sel.size} onClick={() => void applyBulk({ print: v })} className={"h-7 cursor-pointer rounded-md border px-1.5 text-[11px] font-semibold disabled:opacity-50 " + ((bulk.print ?? "dtg1") === v ? "border-ink bg-ink text-white" : "border-line bg-white hover:border-line-strong")}>
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {(bulk.print ?? "dtg1") !== "dtg1" && (
+                      <button type="button" disabled={!sel.size} onClick={() => setBulkSt((x) => !x)} className={"h-7 cursor-pointer rounded-md border px-1.5 text-[11px] font-semibold disabled:opacity-50 " + (bulkSt || bulk.strength != null ? "border-ink bg-ink text-white" : "border-line bg-white hover:border-line-strong")}>
+                        Etki{bulk.strength != null ? ` %${Math.round(bulk.strength * 100)}` : ""}
+                      </button>
+                    )}
+                    <button type="button" disabled={!sel.size} onClick={() => setBulkOp((x) => !x)} className={"h-7 cursor-pointer rounded-md border px-1.5 text-[11px] font-semibold disabled:opacity-50 " + (bulkOp || bulk.opacity != null ? "border-ink bg-ink text-white" : "border-line bg-white hover:border-line-strong")}>
+                      Opaklık{bulk.opacity != null ? ` %${Math.round(bulk.opacity * 100)}` : ""}
+                    </button>
+                  </div>
+                  {bulkSt && (bulk.print ?? "dtg1") !== "dtg1" && (
+                    <label className="flex items-center gap-1.5 text-[11px]">
+                      <input type="range" min={10} max={150} step={5} defaultValue={Math.round((bulk.strength ?? 1) * 100)} onMouseUp={(e) => void applyBulk({ strength: Number((e.target as HTMLInputElement).value) / 100 })} onTouchEnd={(e) => void applyBulk({ strength: Number((e.target as HTMLInputElement).value) / 100 })} onKeyUp={(e) => void applyBulk({ strength: Number((e.target as HTMLInputElement).value) / 100 })} className="min-w-0 flex-1 cursor-pointer accent-[#1f2937]" aria-label="Toplu stil etkisi" />
+                      <span className="w-9 text-right tabular-nums">%{Math.round((bulk.strength ?? 1) * 100)}</span>
+                    </label>
+                  )}
+                  {bulkOp && (
+                    <label className="flex items-center gap-1.5 text-[11px]">
+                      <input type="range" min={40} max={100} step={5} defaultValue={Math.round((bulk.opacity ?? 0.95) * 100)} onMouseUp={(e) => void applyBulk({ opacity: Number((e.target as HTMLInputElement).value) / 100 })} onTouchEnd={(e) => void applyBulk({ opacity: Number((e.target as HTMLInputElement).value) / 100 })} onKeyUp={(e) => void applyBulk({ opacity: Number((e.target as HTMLInputElement).value) / 100 })} className="min-w-0 flex-1 cursor-pointer accent-[#1f2937]" aria-label="Toplu opaklık" />
+                      <span className="w-9 text-right tabular-nums">%{Math.round((bulk.opacity ?? 0.95) * 100)}</span>
+                    </label>
+                  )}
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">Yazı rengi</span>
+                  <div className="flex flex-wrap gap-1">
+                    {[["yok", "Aynı"], ["krem", "Krem"], ["beyaz", "Beyaz"], ["siyah", "Siyah"]].map(([k, t]) => (
+                      <button key={"bt" + k} type="button" disabled={!sel.size || !!txtBusy} onClick={() => void applyBulk({ text: k === "yok" ? null : k })} className={"h-7 cursor-pointer rounded-md border px-1.5 text-[11px] font-semibold disabled:opacity-50 " + ((bulk.text ?? "yok") === k ? "border-ink bg-ink text-white" : "border-line bg-white hover:border-line-strong")}>
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] font-semibold uppercase tracking-wide text-muted">Kontür</span>
+                  <div className="flex flex-wrap gap-1">
+                    {[["yok", "Yok"], ["ince", "İnce"], ["orta", "Orta"], ["kalin", "Kalın"]].map(([k, t]) => (
+                      <button key={"bo" + k} type="button" disabled={!sel.size || !!txtBusy} onClick={() => void applyBulk({ outline: k === "yok" ? null : k })} className={"h-7 cursor-pointer rounded-md border px-1.5 text-[11px] font-semibold disabled:opacity-50 " + ((bulk.outline ?? "yok") === k ? "border-ink bg-ink text-white" : "border-line bg-white hover:border-line-strong")}>
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {txtBusy === "bulk" && <span className="text-[11px] text-muted">Hazırlanıyor…</span>}
+              </div>
+            )}
             <div className="flex items-baseline justify-between text-sm">
               <span>Seçili</span>
               <strong>
