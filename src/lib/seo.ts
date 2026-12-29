@@ -424,6 +424,19 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     keys.add(dupKey(c.keyword));
     tags.push({ k: c.keyword, searches: c.avg_searches, competition: c.competition, peak: c.peak });
   }
+  // Ayıklamadan sonra hâlâ 13 değilse: tasarıma uyan (ana konuyu taşıyan) daha az aranan doğrulanmış kelimelerle tamamlanır
+  if (tags.length < MAX_TAGS) {
+    const lowSet = new Set((opts.lowPool ?? []).map((r) => r.keyword));
+    const rest = [...scored.map((x) => x.r), ...(opts.lowPool ?? [])]
+      .filter((r) => r.avg_searches > 0 && !isBlocked(r.keyword, opts.custom) && trueForDesign(r.keyword) && styleOk(r.keyword) && !NOT_THIS_PRODUCT.test(r.keyword) && fits(r.keyword) && anchored(r.keyword) && !PRODUCT_TAG.test(r.keyword))
+      .sort((a, b) => b.avg_searches - a.avg_searches);
+    for (const r of rest) {
+      if (tags.length >= MAX_TAGS) break;
+      if (tags.some((t) => t.k === r.keyword) || keys.has(dupKey(r.keyword)) || usedCore().has(core(r.keyword))) continue;
+      keys.add(dupKey(r.keyword));
+      tags.push({ k: r.keyword, searches: r.avg_searches, competition: r.competition, peak: r.peak, ...(lowSet.has(r.keyword) || !tagOk(r) ? { low: true } : {}) });
+    }
+  }
   for (const t of [...tags].sort((a, b) => a.searches - b.searches)) {
     if (t.searches >= 100 || PRODUCT_TAG.test(t.k)) continue;
     if (coverWords.some((w) => hasTok(t.k, w) && tags.filter((o) => hasTok(o.k, w)).length === 1)) continue;
