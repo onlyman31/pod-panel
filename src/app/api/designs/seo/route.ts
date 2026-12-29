@@ -103,6 +103,9 @@ export async function POST(req: NextRequest) {
     // 2) Hangi tohumlar eRank'te arandı?
     const { data: st } = await supabase.from("keyword_seeds").select("seed, status").in("seed", seeds);
     const known = new Map((st ?? []).map((s) => [s.seed as string, s.status as string]));
+    // havuzda verisi olan kelime tekrar eRank'e sorulmaz (günlük hak boşa gitmesin)
+    const { data: inBank } = await supabase.from("keyword_bank").select("keyword").in("keyword", seeds);
+    for (const b of inBank ?? []) known.set(b.keyword as string, "done");
     const missing = seeds.filter((s) => !known.has(s));
     if (missing.length) {
       await supabase.from("keyword_seeds").upsert(
@@ -204,6 +207,8 @@ Type the name or text you want in the Personalization box. Please double-check s
         .filter((x) => x.split(" ").length >= 2 && !isBlocked(x, custom) && !seeds.includes(x) && !extraPrev.includes(x));
       const { data: had } = await supabase.from("keyword_seeds").select("seed").in("seed", cand);
       const hadSet = new Set((had ?? []).map((h) => h.seed as string));
+      const { data: hadBank } = await supabase.from("keyword_bank").select("keyword").in("keyword", cand);
+      for (const b of hadBank ?? []) hadSet.add(b.keyword as string);
       let fresh = cand.filter((x) => !hadSet.has(x)).slice(0, 3);
       // Hazır adaylar bittiyse: tasarımdaki öğelerden yapay zekâya yeni aramalar önerttir (en fazla 16 ek arama)
       if (!fresh.length && extraPrev.length < 16) {
