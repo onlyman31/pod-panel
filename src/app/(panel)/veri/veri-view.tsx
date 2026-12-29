@@ -12,6 +12,7 @@ type Upload = { kind: string; period: string; summary: { okRows?: number; ozet?:
 const RANGES: Record<VeriKind, { id: string; label: string }[]> = {
   istatistik: [
     { id: "dun", label: "Dün (her gün)" },
+    { id: "iki", label: "Eksik gün (Custom: o gün + ertesi gün)" },
     { id: "son7", label: "Son 7 gün (haftalık kontrol)" },
     { id: "son30", label: "Son 30 gün" },
     { id: "tum", label: "Tüm zamanlar" },
@@ -147,11 +148,11 @@ export function VeriView({ kind, uploads, days, done, ambig = [], rakip = [] }: 
                 ))}
               </select>
             </label>
-            {kind === "istatistik" && range === "dun" && (
+            {kind === "istatistik" && (range === "dun" || range === "iki") && (
               <>
                 <label className="flex flex-col gap-1 text-[12px] font-semibold text-muted">
-                  Hangi gün?
-                  <input type="date" value={day} max={shift(today, -1)} onChange={(e) => setDay(e.target.value)} className="h-10 rounded-lg border border-line-strong px-3 text-sm font-semibold text-ink" />
+                  {range === "iki" ? "Eksik gün (Etsy'de başlangıç)" : "Hangi gün?"}
+                  <input type="date" value={day} max={shift(today, range === "iki" ? -2 : -1)} onChange={(e) => setDay(e.target.value)} className="h-10 rounded-lg border border-line-strong px-3 text-sm font-semibold text-ink" />
                 </label>
                 <label className="flex h-10 items-center gap-2 text-[13px] font-medium">
                   <input type="checkbox" checked={again} onChange={(e) => setAgain(e.target.checked)} className="h-4 w-4" /> Bu günü yeniden yükle

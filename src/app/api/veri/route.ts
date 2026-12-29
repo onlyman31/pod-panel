@@ -112,15 +112,18 @@ export async function POST(req: NextRequest) {
     const tok = async () => (await supabase.rpc("kopru_token_get")).data as string;
 
     if (kind === "istatistik") {
-      const RANGE: Record<string, string> = { dun: "yesterday", son7: "last_7", son30: "last_30", tum: "all_time" };
+      // "iki": Etsy geçmişte tek gün seçtirmiyor (Custom en az 2 gün). Seçilen gün + ertesi gün aralığı yüklenir,
+      // ertesi günün kayıtlı rakamları çıkarılır, kalan seçilen günün rakamı olarak kaydedilir.
+      const pair = range === "iki";
+      const RANGE: Record<string, string> = { dun: "yesterday", iki: "yesterday", son7: "last_7", son30: "last_30", tum: "all_time" };
       const rg = RANGE[range] ?? "yesterday";
       const ist = new Date(Date.now() + 3 * 3600_000);
       const yday = day ?? new Date(ist.getTime() - 86400_000).toISOString().slice(0, 10);
       const rows: { id: string; visits: number; favorites: number; orders: number; revenue: number }[] = [];
       let totals: StatRead["totals"] | null = null;
       // KONTROL 1: görüntüdeki dönem seçilen dönemle aynı mı (yanlış tarih seçiliyse hiçbir şey kaydedilmez)
-      const PER: Record<string, RegExp> = { dun: /yesterday|dün/i, son7: /7/, son30: /30/, tum: /all\s*time|tüm/i };
-      const LBL: Record<string, string> = { dun: "Dün", son7: "Son 7 gün", son30: "Son 30 gün", tum: "Tüm zamanlar" };
+      const PER: Record<string, RegExp> = { dun: /yesterday|dün/i, iki: /custom|özel/i, son7: /7/, son30: /30/, tum: /all\s*time|tüm/i };
+      const LBL: Record<string, string> = { dun: "Dün", iki: "Custom (iki gün)", son7: "Son 7 gün", son30: "Son 30 gün", tum: "Tüm zamanlar" };
       // tablo sayfalarının görüntüsünde tarih seçici görünmez: dönemi sadece gösteren görüntülerden kontrol et
       let matched = false;
       for (const { a, b } of reads) {
@@ -132,7 +135,7 @@ export async function POST(req: NextRequest) {
         matched = true;
       }
       if (!matched) return NextResponse.json({ ok: false, error: `Hiçbir görüntüde Etsy'de seçili dönem görünmüyor. İlk görüntüyü sayfanın en üstünden, tarih seçicisi (${LBL[range] ?? range}) görünecek şekilde al. Hiçbir şey kaydedilmedi.` });
-      if (rg === "yesterday") {
+      if (rg === "yesterday" && !pair) {
         const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
         const want = new Date(yday + "T12:00:00Z");
         const dt = (reads[0].a as StatRead).date_text.toLowerCase();
@@ -169,6 +172,37 @@ export async function POST(req: NextRequest) {
             }
           }
         }
+      }
+      // İki günlük aralık: tarih kontrolü + ertesi günün kayıtlı rakamlarını çıkar
+      if (pair) {
+        const months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+        const want = new Date(yday + "T12:00:00Z");
+        const next = new Date(want.getTime() + 86400_000);
+        const nday = next.toISOString().slice(0, 10);
+        const txt = reads.map((r) => `${(r.a as StatRead).period_seen} ${(r.a as StatRead).date_text}`).join(" ").toLowerCase();
+        const ds = [...txt.matchAll(/([a-z]{3})[a-z]*\.?\s+(\d{1,2})/g)].filter((m) => months.indexOf(m[1]) >= 0).map((m) => [months.indexOf(m[1]), Number(m[2])]);
+        const okA = ds.some(([mo, d]) => mo === want.getUTCMonth() && d === want.getUTCDate());
+        const okB = ds.some(([mo, d]) => mo === next.getUTCMonth() && d === next.getUTCDate());
+        if (!okA || !okB) return NextResponse.json({ ok: false, error: `Görüntüde ${yday} – ${nday} aralığı görünmüyor. Etsy'de Custom ile başlangıca seçtiğin günü, bitişe ertesi günü ver. Hiçbir şey kaydedilmedi.` });
+        const { data: nd } = await supabase.from("shop_daily").select("visits, orders, revenue, favorites, carts").eq("day", nday).maybeSingle();
+        if (!nd) return NextResponse.json({ ok: false, error: `Önce ${nday} günü yüklenmeli (çıkarmak için onun rakamı lazım). En yeni günden geriye doğru git. Hiçbir şey kaydedilmedi.` });
+        const { data: nl } = await supabase.from("listing_daily").select("listing_id, visits, favorites, orders, revenue").eq("day", nday);
+        const nm = new Map(((nl ?? []) as { listing_id: number; visits: number; favorites: number; orders: number; revenue: number }[]).map((r) => [String(r.listing_id), r]));
+        for (const r of rows) {
+          const n = nm.get(r.id);
+          if (!n) continue;
+          r.visits = Math.max(0, r.visits - (n.visits ?? 0));
+          r.favorites = Math.max(0, r.favorites - (n.favorites ?? 0));
+          r.orders = Math.max(0, r.orders - (n.orders ?? 0));
+          r.revenue = Math.max(0, Math.round((r.revenue - Number(n.revenue ?? 0)) * 100) / 100);
+        }
+        if (totals) {
+          const sub = (a: N, b: unknown) => (a == null || b == null ? null : Math.max(0, Math.round((Number(a) - Number(b)) * 100) / 100));
+          const nt = nd as Record<string, unknown>;
+          totals = { visits: sub(totals.visits, nt.visits), orders: sub(totals.orders, nt.orders), revenue: sub(totals.revenue, nt.revenue), conversion: null, favorites: sub(totals.favorites, nt.favorites), carts: sub(totals.carts, nt.carts) } as StatRead["totals"];
+          if (totals.visits != null && totals.orders != null && totals.visits > 0) totals.conversion = Math.round((totals.orders / totals.visits) * 1000) / 10;
+        }
+        report.warnings.push(`İki günlük aralıktan ${nday} günü çıkarıldı; kalan ${yday} günü olarak kaydedildi.`);
       }
       // KONTROL 2: aynı günün özeti ikinci kez geliyorsa (bilerek "yeniden" denmediyse) kaydetme
       if (rg === "yesterday" && totals) {
