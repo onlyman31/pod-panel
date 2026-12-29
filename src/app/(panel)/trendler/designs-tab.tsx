@@ -22,7 +22,7 @@ function isStale(status: string, createdAt: string) {
 
 const dayFmt = new Intl.DateTimeFormat("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", year: "numeric", weekday: "long" });
 
-export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref, hideFinalize = false, byDate = false, onlyQueued = false, automation = false, source, day = null }: { day?: string | null; source?: "ref" | "trend"; cardId: string | null; onlySaved: boolean; onlyQueued?: boolean; automation?: boolean; refOnly?: boolean; base?: string; savedHref?: string; hideFinalize?: boolean; byDate?: boolean }) {
+export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/trendler?sekme=tasarimlar", savedHref, hideFinalize = false, byDate = false, onlyQueued = false, queueState, automation = false, source, day = null }: { queueState?: "pending" | "draft"; day?: string | null; source?: "ref" | "trend"; cardId: string | null; onlySaved: boolean; onlyQueued?: boolean; automation?: boolean; refOnly?: boolean; base?: string; savedHref?: string; hideFinalize?: boolean; byDate?: boolean }) {
   const supabase = await createClient();
   // sayaçlar ve şablon listesi ana sorguyla aynı anda (sırayla beklemek sayfayı yavaşlatıyordu)
   const sidePromise = Promise.all([
@@ -51,7 +51,19 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
   const { data } = await qb;
   // Renk sürümleri (koyu/açık tişört) ayrı kart değil: ana tasarımın kartına bağlanır (aynı ilan)
   const isColorVersion = (r: { dark_of?: unknown; variant?: unknown; parent_id?: unknown }) => !!r.dark_of || (r.variant === "light" && !!r.parent_id);
-  const rows = (data ?? []).filter((r) => !isColorVersion(r));
+  let rows = (data ?? []).filter((r) => !isColorVersion(r));
+  // Kuyruk: Etsy'ye gönderilmemişler · Taslaklar: Etsy'de taslak duranlar (Etsy'de aktife alınınca, sonraki "Etsy'den çek"te buradan düşer)
+  if (onlyQueued && queueState) {
+    const lid = (r: { etsy?: unknown }) => (r.etsy as { listingId?: number } | null)?.listingId ?? null;
+    if (queueState === "pending") rows = rows.filter((r) => !lid(r));
+    else {
+      const sent = rows.filter((r) => !!lid(r));
+      const lids = sent.map((r) => lid(r) as number);
+      const { data: st } = lids.length ? await supabase.from("shop_listings").select("listing_id, state").in("listing_id", lids) : { data: [] };
+      const live = new Set(((st ?? []) as { listing_id: number; state: string | null }[]).filter((x) => x.state && x.state !== "draft").map((x) => Number(x.listing_id)));
+      rows = sent.filter((r) => !live.has(Number(lid(r))));
+    }
+  }
   const parentIds = rows.map((r) => r.id as string);
   // renk sürümleri, referanslar ve mockup satırları tek seferde (paralel)
   const refIds = [...new Set(rows.map((r) => r.ref_id as string | null).filter((x): x is string => !!x))];
@@ -239,7 +251,7 @@ export async function DesignsTab({ cardId, onlySaved, refOnly = false, base = "/
       {groups.size === 0 ? (
         <div className="rounded-xl border border-line bg-white p-8 text-center text-muted">
           {onlyQueued ? (
-            <>Kuyruk boş. Hazır bir tasarımın kartında <strong className="text-ink">📥 Kuyruğa ekle</strong>&apos;ye bas.</>
+            queueState === "draft" ? <>Etsy&apos;de taslak bekleyen tasarım yok.</> : <>Kuyruk boş. Hazır bir tasarımın kartında <strong className="text-ink">📥 Kuyruğa ekle</strong>&apos;ye bas.</>
           ) : (
             <>Henüz tasarım yok. Trendler sekmesinde bir kartta <strong className="text-ink">Tasarım üret</strong>&apos;e bas.</>
           )}

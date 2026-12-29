@@ -15,6 +15,7 @@ const groups: { title: string | null; items: { href: string; label: string; tip?
     title: "Sat",
     items: [
       { href: "/kuyruk", label: "📥 Kuyrukta bekleyen" },
+      { href: "/taslaklar", label: "📝 Etsy taslakları" },
       { href: "/siparisler", label: "📦 Siparişler" },
       { href: "/magazalar", label: "🏪 Mağazalarım" },
       { href: "/analiz", label: "📊 Mağaza analizi" },

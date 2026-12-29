@@ -18,7 +18,7 @@ export default async function QueuePage() {
         <h1 className="font-display text-[30px] font-bold">Kuyrukta bekleyen</h1>
         <p className="text-sm text-muted">
           Listelemek için seçtiğin tasarımlar. Mockupları ve SEO&apos;su hazır bir tasarımın kartında <strong className="text-ink">📥 Kuyruğa ekle</strong>&apos;ye
-          bastığında buraya gelir; ✕ ile kuyruktan çıkarabilirsin. Buradan tek tek ya da toplu Etsy&apos;ye <strong className="text-ink">taslak</strong> gönderilir.
+          bastığında buraya gelir; ✕ ile kuyruktan çıkarabilirsin. Buradan tek tek ya da toplu Etsy&apos;ye <strong className="text-ink">taslak</strong> gönderilir; gönderilenler <Link href="/taslaklar" className="font-semibold text-accent underline">Etsy taslakları</Link> sayfasına geçer.
         </p>
       </header>
       {!et?.connected_at ? (
@@ -31,7 +31,7 @@ export default async function QueuePage() {
         <SendAll ids={pending} />
       )}
       <Suspense fallback={<div className="h-40 animate-pulse rounded-xl bg-white" />}>
-        <DesignsTab cardId={null} onlySaved={false} onlyQueued byDate hideFinalize base="/kuyruk" />
+        <DesignsTab cardId={null} onlySaved={false} onlyQueued queueState="pending" byDate hideFinalize base="/kuyruk" />
       </Suspense>
     </>
   );
