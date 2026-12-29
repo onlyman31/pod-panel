@@ -58,8 +58,9 @@ const dateFmt = new Intl.DateTimeFormat("tr-TR", { dateStyle: "medium", timeStyl
 function chipClass(status: string) {
   switch (status) {
     case "Shipped":
-    case "Delivered":
       return "bg-ok-bg text-ok";
+    case "Delivered":
+      return "bg-[#eaf0fd] text-accent-dark";
     case "Canceled":
       return "bg-[#f0f2f5] text-muted";
     case "PendingPayment":
