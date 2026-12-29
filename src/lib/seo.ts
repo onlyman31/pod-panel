@@ -135,7 +135,7 @@ const LOOSE = new Set(
 /** Bu ürüne (Comfort Colors 1717 kısa kol tişört) ait olmayan etiketler */
 /** Ercan (26 Ara 2026): ürün unisex — etiket ve başlıkta cinsiyet olmaz (for her / for him / womens / mens …) */
 export const GENDER = /\b(for her|for him|her|him|women|womens|women's|woman|ladies|lady|female|feminine|men|mens|men's|man|male|masculine|girl|girls|girly|boy|boys)\b/i;
-const NOT_THIS_PRODUCT = /\b(hoodie|hoodies|sweatshirt|sweatshirts|crewneck|1566|tank|tote|mug|onesie|bodysuit|hat|socks)\b/;
+const NOT_THIS_PRODUCT = /\b(hoodie|hoodies|sweatshirt|sweatshirts|crewneck|1566|tank|tote|mug|onesie|bodysuit|hat|socks|svg|png|clipart|cricut|sticker|decal|printable|digital|download)\b/;
 /** Genel ama doğru ürün etiketleri */
 const PRODUCT_TAG = /\b(comfort colors|garment dyed|oversized tee|oversized shirt|graphic tee)\b/;
 
