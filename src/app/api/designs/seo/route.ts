@@ -119,12 +119,16 @@ export async function POST(req: NextRequest) {
     if (waiting.length) return save({ status: "waiting", seeds, words });
 
     // 3) Doğrulanmış kelime havuzu
-    const { data: bank } = await supabase
+    const { data: bankBySeed } = await supabase
       .from("keyword_bank")
       .select("keyword, avg_searches, competition, chars, trend")
       .in("seed", [...seeds, ...extraPrev])
       .order("avg_searches", { ascending: false })
       .limit(5000);
+    // aranmadan atlanan (havuzda zaten olan) tohumların kendi verisi de havuza girer
+    const { data: bankSelf } = await supabase.from("keyword_bank").select("keyword, avg_searches, competition, chars, trend").in("keyword", [...seeds, ...extraPrev]);
+    const seenKw = new Set((bankBySeed ?? []).map((b) => b.keyword as string));
+    const bank = [...(bankBySeed ?? []), ...(bankSelf ?? []).filter((b) => !seenKw.has(b.keyword as string))];
     // Bankanın tamamındaki ürün etiketleri (comfort colors tee vb.) da aday: hepsi eRank'te doğrulanmış
     const { data: prodRows } = await supabase
       .from("keyword_bank")
