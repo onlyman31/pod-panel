@@ -101,6 +101,33 @@ export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: s
       if (base !== t) tail = "";
     }
   }
+  // Tek başına kalan kelime ("…, Fox, …" / "…, Animal") okunuşu bozar (Ercan, 30 Ara 2026):
+  // önce etiket olmayan bir ek ifadenin sonuna eklenir ("Respect Locals Fox"), olmazsa "…Tee/Shirt" ile biten bir etiketin önüne
+  // ("Animal Forest Graphic Tee"); ana kelime değilse ve yer yoksa çıkarılır.
+  {
+    const isTagSeg = (x: string) => tags.some((g) => g.k === x.toLowerCase().replace(/^comfort colors /, ""));
+    const fixLone = (title: string) => {
+      const parts = title.split(", ");
+      for (let i = 0; i < parts.length; i++) {
+        const p = parts[i];
+        if (p.split(" ").length !== 1 || (i === 0 && leadSeg)) continue;
+        const w = p;
+        const rest = parts.filter((_, j) => j !== i);
+        const tries: string[][] = [];
+        rest.forEach((q, j) => {
+          if (!isTagSeg(q) && !/comfort colors/i.test(q) && q.split(" ").length >= 2 && !(j === 0 && leadSeg)) tries.push(rest.map((x, k) => (k === j ? `${x} ${w}` : x)));
+        });
+        rest.forEach((q, j) => {
+          if (/\b(tee|shirt)s?$/i.test(q) && !/comfort colors/i.test(q) && !(j === 0 && leadSeg)) tries.push(rest.map((x, k) => (k === j ? `${w} ${x}` : x)));
+        });
+        const ok = tries.map((x) => x.join(", ")).find((x) => x.length <= 140 && !repeatedWords(x).length);
+        if (ok) return fixLone(ok);
+        if (!must.includes(w.toLowerCase())) return fixLone(rest.join(", "));
+      }
+      return title;
+    };
+    t = fixLone(t);
+  }
   // Aynı seriden ilanlar aynı sözle başlamasın (her aramada biz olalım): başlangıç doluysa sırayı değiştir
   const lead = (x: string) => x.toLowerCase().split(/[ ,]+/).slice(0, 3).join(" ");
   const taken = new Set(o.usedLeads ?? []);

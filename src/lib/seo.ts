@@ -183,10 +183,13 @@ export function dupKey(k: string) {
     if (w.length >= 5 && w.endsWith("er") && !/[thvdn]er$/.test(w)) return w.slice(0, -2);
     return w;
   };
+  // "nature lover gift" = "nature gifts": hediye aramasında lover/fan farkı yaratmaz (Ercan, 30 Ara 2026)
+  const giftish = /\b(gifts?|presents?)\b/.test(k);
   const words = [
     ...new Set(
       k
         .split(" ")
+        .filter((w) => !(giftish && /^(lovers?|fans?)$/.test(w)))
         .map((w) => (w === "tee" || w === "tees" || w === "tshirt" || w === "t-shirt" || w === "shirts" ? "shirt" : w))
         .map((w) => (w === "present" || w === "presents" ? "gift" : w))
         .map((w) => (w.length > 3 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
