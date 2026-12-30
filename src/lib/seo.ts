@@ -536,30 +536,41 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
       const wcOf = (t: string) => t.split(/\s+/).filter(Boolean).length;
       const ccEarly = (t: string) => /comfort colors/i.test(t.split(/\s+/).slice(0, 9).join(" "));
       const leadTakenN = (t: string) => opts.usedLeads.includes(t.toLowerCase().split(/[ ,]+/).slice(0, 3).join(" "));
-      const why = (t: string): string | null => {
+      // sert kurallar: bozulursa başlık kullanılmaz; yumuşak kurallar: 4 denemede tam tutmazsa en az yumuşak hatalı deneme kullanılır
+      const hardWhy = (t: string): string | null => {
         if (!t) return "empty";
         const ps = partsOf(t);
-        if (ps.length > 4) return `it has ${ps.length} comma-separated parts; use at most 4`;
+        if (ps.length > 5) return `it has ${ps.length} comma-separated parts; use at most 4`;
         const lone = ps.find((x) => wcOf(x) < 2);
         if (lone) return `the part "${lone}" is a single word; every part must be a phrase of 2+ words`;
-        const wc = wcOf(t);
-        if (wc < 9 || wc > 15) return `it has ${wc} words; use 9 to 15`;
         if (t.length > 140) return "it is over 140 characters";
+        if (wcOf(t) < 7 || wcOf(t) > 18) return `it has ${wcOf(t)} words; use 9 to 15`;
         if (!startsLead(t)) return `it must start with "${mainLead}"`;
+        if (personal !== "none" && !/^(custom|personali[sz]ed)\b/i.test(t)) return `it must start with "Custom ${personal === "photo" ? "Photo" : "Name"}"`;
         if (useSlogan && !norm2(partsOf(t)[0] ?? "").includes(norm2(slogan))) return `the first part must keep the design's printed phrase "${slogan}" word-for-word`;
         if (/\b(sweaters?|sweatshirts?|hoodies?|jumpers?|crewnecks?|mugs?|posters?|stickers?|tumblers?)\b/i.test(t)) return "it names another product; this is a t-shirt (use Tee or Shirt)";
         const miss = mustWords.filter((w) => !hasWord(t, w));
         if (miss.length) return `it is missing the required words ${JSON.stringify(miss)}`;
-        if (!ccEarly(t)) return `"Comfort Colors" must appear within the first 8 words`;
-        if (tagsIn(t) < 2) return "it must contain at least 2 of the tag phrases word-for-word";
         if (repeatedWords(t).length) return `these words repeat: ${repeatedWords(t).join(", ")}`;
         const fw = foreign(t);
         if (fw.length) return `these words are not on the design or in the keywords: ${fw.join(", ")}`;
         if (!gOk(t)) return "it uses a gendered or family-role word";
         if (fakeCustom(t) || isBlocked(t, opts.custom)) return "it uses a forbidden word";
-        if (leadTakenN(t)) return "another listing already starts the same way";
         return null;
       };
+      const softIssues = (t: string): string[] => {
+        const out: string[] = [];
+        const ps = partsOf(t);
+        if (ps.length > 4) out.push(`it has ${ps.length} comma-separated parts; use at most 4`);
+        const wc = wcOf(t);
+        if (wc < 9 || wc > 15) out.push(`it has ${wc} words; use 9 to 15`);
+        if (!ccEarly(t)) out.push(`"Comfort Colors" must appear within the first 8 words`);
+        if (tagsIn(t) < 2) out.push("it must contain at least 2 of the tag phrases word-for-word");
+        if (leadTakenN(t)) out.push("another listing already starts the same way");
+        return out;
+      };
+      const why = (t: string): string | null => hardWhy(t) ?? (softIssues(t)[0] || null);
+      let best: { t: string; n: number } | null = null;
       // tasarımın üstünde yazan slogan (mevcut başlığın ilk parçası, ör. "Jesus Is The Reason For The Season") korunur
       const curT = opts.concept.match(/Current Etsy title: (.*)/)?.[1] ?? "";
       const slogan = cleanText(curT.split(/[,:|]/)[0] ?? "").replace(/comfort colors®?/gi, " ").replace(/\b(t-?shirts?|tshirts?|shirts?|tees?)\s*$/i, "").replace(/\s+/g, " ").trim();
@@ -567,13 +578,13 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
       const norm2 = (x: string) => " " + x.toLowerCase().replace(/[^a-z0-9']+/g, " ").trim() + " ";
       const tagPhrases = [...tags].filter((x) => !PRODUCT_TAG.test(x.k)).sort((a, b) => b.searches - a.searches).slice(0, 8).map((x) => x.k);
       let fb = "";
-      for (let attempt = 0; attempt < 3 && !naturalTitle; attempt++) {
+      for (let attempt = 0; attempt < 4 && !naturalTitle; attempt++) {
         const nt = await askJson<{ title: string }>({
           system: `Write one Etsy listing title for a Comfort Colors t-shirt, the way top-selling Etsy shops do: short, clear, natural phrases a shopper can read aloud — not a keyword list.
 Structure (2 to 4 parts separated by commas; a colon is fine after the first part):
 1) First part: a natural phrase describing exactly what is on the design${mainLead ? `, and it MUST START with "${mainLead}"` : useSlogan ? `, and it MUST keep the design's printed phrase "${slogan}" word-for-word (you may add Shirt or Tee after it)` : ", starting with the design's main keyword"}.
 2) Second part: starts with "Comfort Colors" and describes the shirt/design subject (e.g. "Comfort Colors Forest Animal Tee with Fox and Bear").
-3) Optional 1-2 short parts for gift/recipient/occasion (e.g. "Wildlife Lover Gift").
+3) Optional 1-2 short parts for gift/recipient/occasion (e.g. "Wildlife Lover Gift").${personal !== "none" ? `\nTHIS IS A PERSONALIZED LISTING: the title MUST START with "Custom ${personal === "photo" ? "Photo" : "Name"}" (the buyer sends their own ${personal === "photo" ? "photo" : "name/text"}).` : ""}
 Rules: 9 to 15 words total, max 140 characters. Every part is a phrase of 2+ words — never a lone word. Use at least 2 of these eRank-verified search phrases word-for-word: ${JSON.stringify(tagPhrases)}. It MUST contain these words: ${JSON.stringify(mustWords)}. Use only words that describe this design or come from those phrases (plus small words like with, and, for, of). No word twice (except and/for/with). No subjective fluff (perfect, best, awesome). ${personal === "none" ? "Never use Custom or Personalized. " : ""}Never gendered or family words (women, men, mom, dad, her, him). It is a T-shirt: never call it a sweater, sweatshirt or hoodie. Never brands, trademarks, "Most Likely To" or "Road Trip".
 Good examples from bestsellers: "Embroidered Penguin Pocket Tee, Comfort Colors Vintage Style Garment-Dyed T-Shirt" · "Vintage Linocut Flower Shirt: Comfort Colors Peonies and Ranunculus Tee" · "Respect the Locals Nature Shirt, Comfort Colors Forest Animal Tee with Fox and Bear, Wildlife Lover Gift".${fb ? `\nYour previous title "${fb}" was rejected because ${why(fb)}. Fix that.` : ""}
 Return only the title.`,
@@ -586,7 +597,18 @@ Return only the title.`,
         if (!why(t2)) {
           r = { ...r, title: t2 };
           naturalTitle = true;
-        } else fb = t2;
+        } else {
+          if (!hardWhy(t2)) {
+            const n = softIssues(t2).length;
+            if (!best || n < best.n) best = { t: t2, n };
+          }
+          fb = t2;
+        }
+      }
+      if (!naturalTitle && best) {
+        r = { ...r, title: best.t };
+        naturalTitle = true;
+        notes.push(`Doğal başlık küçük bir kurala tam uymadı (${softIssues(best.t).join("; ")}); yine de en iyi deneme kullanıldı.`);
       }
       if (!naturalTitle) notes.push("Doğal başlık kurala uymadı; eski kural başlığı kullanıldı.");
     }
@@ -636,6 +658,10 @@ Return only the title.`,
   if (title && !gOk(title)) {
     const kept = title.split(",").map((x) => x.trim()).filter((x) => x && gOk(x));
     title = kept.join(", ");
+    if (title.split(/\s+/).filter(Boolean).length < 5) {
+      // hepsi gittiyse: cinsiyetsiz doğrulanmış etiketlerden kural başlığı
+      title = buildRuleTitle({ tags: tags.filter((x) => gOk(x.k)).map((x) => ({ k: x.k, searches: x.searches })), mustWords: mustWords.filter((w) => gOk(w)), pre: personal === "photo" ? "Custom Photo" : personal !== "none" ? "Custom Name" : "", hookCands: [], okWord: () => false });
+    }
     notes.push("Başlıktan cinsiyet/aile kelimesi geçen parça çıkarıldı (unisex tişört).");
   }
   if (isBlocked(title, opts.custom)) {

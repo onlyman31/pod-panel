@@ -341,7 +341,9 @@ export async function buildSuggest(lid: number, title: string, tags: string[], s
       if (hit) return hit.keyword;
       return seg.split(" ").length <= 4 && genderFree(seg, words) ? seg : undefined;
     })();
-    const w = await writeSeo({ concept, productLabel: "Comfort Colors t-shirt", pool, lowPool, words, seeds, usedLeads: [], custom, ccEnd, lead });
+    // kişiye özel ilan (mevcut başlıkta Custom/Personalized + Photo/Name): başlık "Custom Photo/Name" ile başlar, boş kalmaz
+    const personal: "none" | "photo" | "text" = /\b(custom|personali[sz]ed)\b/i.test(title) ? (/\b(photo|picture|pic|portrait|image)\b/i.test(title) ? "photo" : "text") : "none";
+    const w = await writeSeo({ concept, productLabel: "Comfort Colors t-shirt", pool, lowPool, words, seeds, usedLeads: [], custom, ccEnd, lead: personal === "none" ? lead : undefined, personal });
     return { ok: true, data: { title: w.title, tags: w.tags, notes: w.notes } };
   } catch (e) {
     const { AiError } = await import("@/lib/openai");
