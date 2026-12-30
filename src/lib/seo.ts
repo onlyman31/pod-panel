@@ -447,7 +447,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   if (tags.length < MAX_TAGS) {
     const lowSet = new Set((opts.lowPool ?? []).map((r) => r.keyword));
     const rest = [...scored.map((x) => x.r), ...(opts.lowPool ?? [])]
-      .filter((r) => r.avg_searches > 0 && gOk(r.keyword) && !isBlocked(r.keyword, opts.custom) && trueForDesign(r.keyword) && styleOk(r.keyword) && !NOT_THIS_PRODUCT.test(r.keyword) && fits(r.keyword) && anchored(r.keyword) && !PRODUCT_TAG.test(r.keyword))
+      .filter((r) => r.avg_searches > 0 && r.keyword.includes(" ") && gOk(r.keyword) && !isBlocked(r.keyword, opts.custom) && trueForDesign(r.keyword) && styleOk(r.keyword) && !NOT_THIS_PRODUCT.test(r.keyword) && fits(r.keyword) && anchored(r.keyword) && !PRODUCT_TAG.test(r.keyword))
       .sort((a, b) => b.avg_searches - a.avg_searches);
     for (const r of rest) {
       if (tags.length >= MAX_TAGS) break;
