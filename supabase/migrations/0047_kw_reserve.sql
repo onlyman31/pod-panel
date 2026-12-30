@@ -1,4 +1,4 @@
--- eRank köprüsü: günlük 150 aramanın en fazla 110'u arka plan kuyruğuna (rakip, referans, havuz) gider.
+-- eRank köprüsü: günlük 200 aramanın en fazla 120'si arka plan kuyruğuna (rakip, referans, havuz) gider.
 -- Kalan pay, ilan hazırlarken / Düzelt'te istenen öncelikli kelimelere (priority >= 20) her zaman açık kalır;
 -- böylece kuyruk dolu diye yeni ilanın SEO'su ertesi güne kalmaz.
 create or replace function public.kw_pending(p_token text, p_limit integer default 40)
@@ -15,7 +15,7 @@ as $$
   ), used as (
     select count(*)::integer as n, count(*) filter (where priority < 20)::integer as bg from today
   ), lim as (
-    select greatest(0, least(p_limit, 100, 150 - u.n)) as total, greatest(0, 110 - u.bg) as bg_left from used u
+    select greatest(0, least(p_limit, 100, 200 - u.n)) as total, greatest(0, 120 - u.bg) as bg_left from used u
   ), pri as (
     select s.seed, s.priority, s.created_at from public.keyword_seeds s, own
     where s.owner_id = own.owner_id and s.status = 'pending' and s.priority >= 20
