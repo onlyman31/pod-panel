@@ -42,8 +42,8 @@ as $$
     where d.owner_id = tk.owner_id and d.status in ('done', 'failed') and d.done_at >= (date_trunc('day', now() at time zone 'Europe/Istanbul') at time zone 'Europe/Istanbul')
   ), used as (
     select
-      count(*) filter (where tk.role = 'hepsi' or t.done_token = tk.token or (t.done_token is null and tk.role = 'urun'))::integer as n,
-      count(*) filter (where t.priority < 20)::integer as bg
+      count(t.priority) filter (where tk.role = 'hepsi' or t.done_token = tk.token or (t.done_token is null and tk.role = 'urun'))::integer as n,
+      count(t.priority) filter (where t.priority < 20)::integer as bg
     from tk left join today t on true
   ), lim as (
     select greatest(0, least(p_limit, 100, 200 - u.n)) as total,
