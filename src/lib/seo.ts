@@ -146,7 +146,7 @@ export function genderFree(text: string, designWords: string[]) {
   const root = (w: string) => w.replace(/'s$/, "").replace(/s$/, "").replace(/hood$/, "");
   return m.every((w) => new RegExp(`\\b${root(w)}`).test(dw));
 }
-const NOT_THIS_PRODUCT = /\b(hoodie|hoodies|sweatshirt|sweatshirts|crewneck|1566|tank|tote|mug|onesie|bodysuit|hat|socks|svg|png|clipart|cricut|sticker|decal|printable|digital|download)\b/;
+const NOT_THIS_PRODUCT = /\b(hoodie|hoodies|sweatshirt|sweatshirts|sweater|sweaters|jumper|jumpers|crewneck|1566|tank|tote|mug|onesie|bodysuit|hat|socks|svg|png|clipart|cricut|sticker|decal|printable|digital|download)\b/;
 /** Genel ama doğru ürün etiketleri */
 const PRODUCT_TAG = /\b(comfort colors|garment dyed|oversized tee|oversized shirt|graphic tee)\b/;
 
@@ -228,7 +228,7 @@ export async function writeSeo(opts: {
   const ok = opts.pool.filter((r) => tagEligible(r) && !isBlocked(r.keyword, opts.custom));
   const scored = ok.map((r) => ({ r, rel: relevance(r.keyword, opts.words, opts.seeds) }));
   // "… art", "… poster" gibi duvar sanatı aramaları tişört etiketi olmaz
-  const tagOk = (r: BankRow) => r.keyword.length <= TAG_MAX_CHARS && r.keyword.includes(" ") && gOk(r.keyword) && !/\b(png|svg|sticker|mug|download|digital|printable|clipart|mockup|cricut|sublimation|decal)\b/.test(r.keyword) && !/\b(art|painting|print)$/.test(r.keyword) && !/\b(poster|posters|decor|ornament|ornaments|canvas|tumbler|blanket|pillow|card|cards|sign|wall)\b/.test(r.keyword) && !/\b(top|tops|tank|hoodie|onesie|bodysuit|leggings|socks|hat|cap)\b/.test(r.keyword);
+  const tagOk = (r: BankRow) => r.keyword.length <= TAG_MAX_CHARS && r.keyword.includes(" ") && gOk(r.keyword) && !/\b(png|svg|sticker|mug|download|digital|printable|clipart|mockup|cricut|sublimation|decal)\b/.test(r.keyword) && !/\b(art|painting|print)$/.test(r.keyword) && !/\b(poster|posters|decor|ornament|ornaments|canvas|tumbler|blanket|pillow|card|cards|sign|wall)\b/.test(r.keyword) && !/\b(top|tops|tank|hoodie|sweaters?|jumpers?|onesie|bodysuit|leggings|socks|hat|cap)\b/.test(r.keyword);
   // Rekabete göre: aynı aramada daha az rakip daha iyi
   const value = (r: BankRow) => r.avg_searches / Math.sqrt(Math.max(1, r.competition ?? 50000));
   const specific = scored.filter((x) => x.rel > 0 && tagOk(x.r)).sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r)).map((x) => x.r);
@@ -405,6 +405,14 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   // 1) aynı etiketin "shirt/tee/gift" eksik hali (funny bigfoot ↔ funny bigfoot shirt) çift sayılır → zayıfı atılır
   // 2) tasarımda/başlıkta olmayan tarz kelimesi (retro, vintage, boho…) taşıyan etiket atılır
   // 3) ayda 100'den az aranan etiket, kullanılmamış ve tasarıma uyan ≥100'lük bir aday varsa onunla değişir
+  // "honey bee" ↔ "honey bee design", "national park" ↔ "national park gift", "nature lover" ↔ "nature lover gift": biri ötekinin sonuna
+  // sadece genel bir kelime (gift, design, lover, art) eklenmiş hali → aynı arama sayılır (Ercan, 31 Ara 2026)
+  const EXTRA = new Set(["gift", "gifts", "design", "designs", "lover", "lovers", "art"]);
+  const prefixDup = (a: string, b: string) => {
+    const [x, y] = a.length <= b.length ? [a.split(" "), b.split(" ")] : [b.split(" "), a.split(" ")];
+    if (x.length === y.length || !x.every((w, i) => y[i] === w)) return false;
+    return y.slice(x.length).every((w) => EXTRA.has(w));
+  };
   const core = (k: string) => k.split(" ").filter((x) => !/^(shirts?|tees?|tshirts?|t-shirts?|t)$/.test(x)).map((x) => (x.length > 3 && x.endsWith("s") && !x.endsWith("ss") ? x.slice(0, -1) : x)).join(" ");
   // tarz / ton / meslek dalı kelimeleri: tasarımda (açıklama, başlık, tasarım kelimeleri) geçmiyorsa etiket uydurmasın ("funny teacher shirt", "art teacher shirt")
   const STYLE = /\b(retro|vintage|boho|minimalist|watercolor|groovy|y2k|aesthetic|kawaii|gothic|western|preppy|funny|sarcastic|hilarious|cute|art|math|science|music|kindergarten|preschool|spanish|english|history|nurse|nursing)\b/;
@@ -423,7 +431,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   const anchored = (k: string) => !anchors.size || k.split(" ").some((w) => anchors.has(stem(w)));
   for (let i = tags.length - 1; i >= 0; i--) {
     const t = tags[i];
-    const twin = tags.findIndex((o, j) => j !== i && core(o.k) === core(t.k) && o.searches >= t.searches);
+    const twin = tags.findIndex((o, j) => j !== i && (core(o.k) === core(t.k) || prefixDup(o.k, t.k)) && o.searches >= t.searches);
     if ((twin >= 0 || !styleOk(t.k) || !anchored(t.k)) && !PRODUCT_TAG.test(t.k)) {
       notes.push(twin >= 0 ? `"${t.k}" başka bir etiketin aynısı olduğu için çıkarıldı` : !anchored(t.k) ? `"${t.k}" tasarımın ana konusunu içermediği için çıkarıldı` : `"${t.k}" tasarımda olmayan bir tarzı anlattığı için çıkarıldı`);
       keys.delete(dupKey(t.k));
@@ -436,7 +444,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     .sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r))
     .map((x) => x.r);
   const takeStrong = () =>
-    strongPool.find((c) => !tags.some((t) => t.k === c.keyword) && !keys.has(dupKey(c.keyword)) && !usedCore().has(core(c.keyword)) && !(PRODUCT_TAG.test(c.keyword) && tags.filter((t) => PRODUCT_TAG.test(t.k)).length >= 3));
+    strongPool.find((c) => !tags.some((t) => t.k === c.keyword || prefixDup(t.k, c.keyword)) && !keys.has(dupKey(c.keyword)) && !usedCore().has(core(c.keyword)) && !(PRODUCT_TAG.test(c.keyword) && tags.filter((t) => PRODUCT_TAG.test(t.k)).length >= 3));
   while (tags.length < MAX_TAGS) {
     const c = takeStrong();
     if (!c) break;
@@ -451,7 +459,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
       .sort((a, b) => b.avg_searches - a.avg_searches);
     for (const r of rest) {
       if (tags.length >= MAX_TAGS) break;
-      if (tags.some((t) => t.k === r.keyword) || keys.has(dupKey(r.keyword)) || usedCore().has(core(r.keyword))) continue;
+      if (tags.some((t) => t.k === r.keyword || prefixDup(t.k, r.keyword)) || keys.has(dupKey(r.keyword)) || usedCore().has(core(r.keyword))) continue;
       keys.add(dupKey(r.keyword));
       tags.push({ k: r.keyword, searches: r.avg_searches, competition: r.competition, peak: r.peak, ...(lowSet.has(r.keyword) || !tagOk(r) ? { low: true } : {}) });
     }
@@ -538,6 +546,8 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
         if (wc < 9 || wc > 15) return `it has ${wc} words; use 9 to 15`;
         if (t.length > 140) return "it is over 140 characters";
         if (!startsLead(t)) return `it must start with "${mainLead}"`;
+        if (useSlogan && !norm2(partsOf(t)[0] ?? "").includes(norm2(slogan))) return `the first part must keep the design's printed phrase "${slogan}" word-for-word`;
+        if (/\b(sweaters?|sweatshirts?|hoodies?|jumpers?|crewnecks?|mugs?|posters?|stickers?|tumblers?)\b/i.test(t)) return "it names another product; this is a t-shirt (use Tee or Shirt)";
         const miss = mustWords.filter((w) => !hasWord(t, w));
         if (miss.length) return `it is missing the required words ${JSON.stringify(miss)}`;
         if (!ccEarly(t)) return `"Comfort Colors" must appear within the first 8 words`;
@@ -550,16 +560,21 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
         if (leadTakenN(t)) return "another listing already starts the same way";
         return null;
       };
+      // tasarımın üstünde yazan slogan (mevcut başlığın ilk parçası, ör. "Jesus Is The Reason For The Season") korunur
+      const curT = opts.concept.match(/Current Etsy title: (.*)/)?.[1] ?? "";
+      const slogan = cleanText(curT.split(/[,:|]/)[0] ?? "").replace(/comfort colors®?/gi, " ").replace(/\b(t-?shirts?|tshirts?|shirts?|tees?)\s*$/i, "").replace(/\s+/g, " ").trim();
+      const useSlogan = !mainLead && wcOf(slogan) >= 3 && wcOf(slogan) <= 8 && !repeatedWords(slogan).length && gOk(slogan) && !isBlocked(slogan, opts.custom);
+      const norm2 = (x: string) => " " + x.toLowerCase().replace(/[^a-z0-9']+/g, " ").trim() + " ";
       const tagPhrases = [...tags].filter((x) => !PRODUCT_TAG.test(x.k)).sort((a, b) => b.searches - a.searches).slice(0, 8).map((x) => x.k);
       let fb = "";
       for (let attempt = 0; attempt < 3 && !naturalTitle; attempt++) {
         const nt = await askJson<{ title: string }>({
           system: `Write one Etsy listing title for a Comfort Colors t-shirt, the way top-selling Etsy shops do: short, clear, natural phrases a shopper can read aloud — not a keyword list.
 Structure (2 to 4 parts separated by commas; a colon is fine after the first part):
-1) First part: a natural phrase describing exactly what is on the design${mainLead ? `, and it MUST START with "${mainLead}"` : ", starting with the design's main keyword"}.
+1) First part: a natural phrase describing exactly what is on the design${mainLead ? `, and it MUST START with "${mainLead}"` : useSlogan ? `, and it MUST keep the design's printed phrase "${slogan}" word-for-word (you may add Shirt or Tee after it)` : ", starting with the design's main keyword"}.
 2) Second part: starts with "Comfort Colors" and describes the shirt/design subject (e.g. "Comfort Colors Forest Animal Tee with Fox and Bear").
 3) Optional 1-2 short parts for gift/recipient/occasion (e.g. "Wildlife Lover Gift").
-Rules: 9 to 15 words total, max 140 characters. Every part is a phrase of 2+ words — never a lone word. Use at least 2 of these eRank-verified search phrases word-for-word: ${JSON.stringify(tagPhrases)}. It MUST contain these words: ${JSON.stringify(mustWords)}. Use only words that describe this design or come from those phrases (plus small words like with, and, for, of). No word twice (except and/for/with). No subjective fluff (perfect, best, awesome). ${personal === "none" ? "Never use Custom or Personalized. " : ""}Never gendered or family words (women, men, mom, dad, her, him). Never brands, trademarks, "Most Likely To" or "Road Trip".
+Rules: 9 to 15 words total, max 140 characters. Every part is a phrase of 2+ words — never a lone word. Use at least 2 of these eRank-verified search phrases word-for-word: ${JSON.stringify(tagPhrases)}. It MUST contain these words: ${JSON.stringify(mustWords)}. Use only words that describe this design or come from those phrases (plus small words like with, and, for, of). No word twice (except and/for/with). No subjective fluff (perfect, best, awesome). ${personal === "none" ? "Never use Custom or Personalized. " : ""}Never gendered or family words (women, men, mom, dad, her, him). It is a T-shirt: never call it a sweater, sweatshirt or hoodie. Never brands, trademarks, "Most Likely To" or "Road Trip".
 Good examples from bestsellers: "Embroidered Penguin Pocket Tee, Comfort Colors Vintage Style Garment-Dyed T-Shirt" · "Vintage Linocut Flower Shirt: Comfort Colors Peonies and Ranunculus Tee" · "Respect the Locals Nature Shirt, Comfort Colors Forest Animal Tee with Fox and Bear, Wildlife Lover Gift".${fb ? `\nYour previous title "${fb}" was rejected because ${why(fb)}. Fix that.` : ""}
 Return only the title.`,
           user: opts.concept,
