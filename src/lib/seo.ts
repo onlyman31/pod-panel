@@ -177,7 +177,7 @@ export function cleanText(t: string) {
  * "hiking gifts" = "hiker gifts" = "hiking gift"; "vintage bear" = "vintage bear shirt"; tee/tshirt/shirt eki tek başına fark yaratmaz.
  */
 export function dupKey(k: string) {
-  const stop = new Set(["day", "the", "a", "for", "and", "of", "t", "shirt", "gifts", "idea", "ideas"]);
+  const stop = new Set(["day", "the", "a", "for", "and", "of", "with", "t", "shirt", "gifts", "idea", "ideas"]);
   const stem = (w: string) => {
     if (w.length > 5 && w.endsWith("ing")) return w.slice(0, -3);
     if (w.length >= 5 && w.endsWith("er") && !/[thvdn]er$/.test(w)) return w.slice(0, -2);
