@@ -481,6 +481,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     }
   }
 
+  let naturalTitle = false;
   const tagsIn = (t: string) => tags.filter((x) => (" " + t.toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + x.k + " ")).length;
   const aiTitle0 = cleanText(r.title ?? "");
   // BAŞLIK SON ETİKETLERDEN YAZILIR: en çok aranan doğrulanmış etiketler başlıkta geçer; tasarımda / etiketlerde olmayan kelime giremez
@@ -519,7 +520,62 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     // [tasarımın kendi sloganı], Comfort Colors + en çok aranan etiketler (kelime tekrarı olmadan, aynen)
     // Başlık her zaman bu kuralla kurulur (yapay zekânın kelime listesi gibi başlıklarını kullanmayız): öngörülebilir ve puan kartına uygun
     const tc = (x: string) => x.replace(/\b[a-z]/g, (c) => c.toUpperCase());
+    // DOĞAL BAŞLIK (Ercan, 31 Ara 2026: "kelime doldurmuşuz gibi; tasarımı anlatan güzel cümlelerle o kelimeleri kullanmalı").
+    // Etsy rehberi + çok satan mağazalar: en fazla 4 anlamlı parça, tek kelimelik parça yok, 9-15 kelime, ilk parça tasarımı anlatır.
+    // Kurallar kodla denetlenir; 3 denemede tutmazsa eski kural başlığına düşülür.
     {
+      const partsOf = (t: string) => t.split(/[,:|]/).map((x) => x.trim()).filter(Boolean);
+      const wcOf = (t: string) => t.split(/\s+/).filter(Boolean).length;
+      const ccEarly = (t: string) => /comfort colors/i.test(t.split(/\s+/).slice(0, 9).join(" "));
+      const leadTakenN = (t: string) => opts.usedLeads.includes(t.toLowerCase().split(/[ ,]+/).slice(0, 3).join(" "));
+      const why = (t: string): string | null => {
+        if (!t) return "empty";
+        const ps = partsOf(t);
+        if (ps.length > 4) return `it has ${ps.length} comma-separated parts; use at most 4`;
+        const lone = ps.find((x) => wcOf(x) < 2);
+        if (lone) return `the part "${lone}" is a single word; every part must be a phrase of 2+ words`;
+        const wc = wcOf(t);
+        if (wc < 9 || wc > 15) return `it has ${wc} words; use 9 to 15`;
+        if (t.length > 140) return "it is over 140 characters";
+        if (!startsLead(t)) return `it must start with "${mainLead}"`;
+        const miss = mustWords.filter((w) => !hasWord(t, w));
+        if (miss.length) return `it is missing the required words ${JSON.stringify(miss)}`;
+        if (!ccEarly(t)) return `"Comfort Colors" must appear within the first 8 words`;
+        if (tagsIn(t) < 2) return "it must contain at least 2 of the tag phrases word-for-word";
+        if (repeatedWords(t).length) return `these words repeat: ${repeatedWords(t).join(", ")}`;
+        const fw = foreign(t);
+        if (fw.length) return `these words are not on the design or in the keywords: ${fw.join(", ")}`;
+        if (!gOk(t)) return "it uses a gendered or family-role word";
+        if (fakeCustom(t) || isBlocked(t, opts.custom)) return "it uses a forbidden word";
+        if (leadTakenN(t)) return "another listing already starts the same way";
+        return null;
+      };
+      const tagPhrases = [...tags].filter((x) => !PRODUCT_TAG.test(x.k)).sort((a, b) => b.searches - a.searches).slice(0, 8).map((x) => x.k);
+      let fb = "";
+      for (let attempt = 0; attempt < 3 && !naturalTitle; attempt++) {
+        const nt = await askJson<{ title: string }>({
+          system: `Write one Etsy listing title for a Comfort Colors t-shirt, the way top-selling Etsy shops do: short, clear, natural phrases a shopper can read aloud — not a keyword list.
+Structure (2 to 4 parts separated by commas; a colon is fine after the first part):
+1) First part: a natural phrase describing exactly what is on the design${mainLead ? `, and it MUST START with "${mainLead}"` : ", starting with the design's main keyword"}.
+2) Second part: starts with "Comfort Colors" and describes the shirt/design subject (e.g. "Comfort Colors Forest Animal Tee with Fox and Bear").
+3) Optional 1-2 short parts for gift/recipient/occasion (e.g. "Wildlife Lover Gift").
+Rules: 9 to 15 words total, max 140 characters. Every part is a phrase of 2+ words — never a lone word. Use at least 2 of these eRank-verified search phrases word-for-word: ${JSON.stringify(tagPhrases)}. It MUST contain these words: ${JSON.stringify(mustWords)}. Use only words that describe this design or come from those phrases (plus small words like with, and, for, of). No word twice (except and/for/with). No subjective fluff (perfect, best, awesome). ${personal === "none" ? "Never use Custom or Personalized. " : ""}Never gendered or family words (women, men, mom, dad, her, him). Never brands, trademarks, "Most Likely To" or "Road Trip".
+Good examples from bestsellers: "Embroidered Penguin Pocket Tee, Comfort Colors Vintage Style Garment-Dyed T-Shirt" · "Vintage Linocut Flower Shirt: Comfort Colors Peonies and Ranunculus Tee" · "Respect the Locals Nature Shirt, Comfort Colors Forest Animal Tee with Fox and Bear, Wildlife Lover Gift".${fb ? `\nYour previous title "${fb}" was rejected because ${why(fb)}. Fix that.` : ""}
+Return only the title.`,
+          user: opts.concept,
+          schemaName: "title",
+          schema: { type: "object", additionalProperties: false, required: ["title"], properties: { title: { type: "string" } } },
+          timeoutMs: 45000,
+        }).catch(() => null);
+        const t2 = tc(cleanText(nt?.title ?? "")).replace(/\bComfort Colors®/g, "Comfort Colors");
+        if (!why(t2)) {
+          r = { ...r, title: t2 };
+          naturalTitle = true;
+        } else fb = t2;
+      }
+      if (!naturalTitle) notes.push("Doğal başlık kurala uymadı; eski kural başlığı kullanıldı.");
+    }
+    if (!naturalTitle) {
       const cur = opts.concept.match(/Current Etsy title: (.*)/)?.[1] ?? "";
       const GEN = /^(shirts?|tees?|t-?shirts?|tshirts?|with|comfort|colors?|gifts?|for|and|the|a)$/i;
       // slogan: yapay zekânın ilk başlığında "Comfort Colors"tan önceki tasarım sözcükleri; yoksa mevcut Etsy başlığının ilk parçası
@@ -548,7 +604,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   const lead = (t: string) => t.toLowerCase().split(/[ ,]+/).slice(0, 3).join(" ");
   const leadTaken = (t: string) => opts.usedLeads.includes(lead(t));
   const personalOk = (t: string) => personal === "none" || /^(custom|personali[sz]ed)\b/i.test(t);
-  if (title && ((tagsIn(title) < 3 && (wc < 12 || wc > 15)) || repeatedWords(title).length || leadTaken(title) || !personalOk(title))) {
+  if (title && !naturalTitle && ((tagsIn(title) < 3 && (wc < 12 || wc > 15)) || repeatedWords(title).length || leadTaken(title) || !personalOk(title))) {
     // Kelime sayısı tutmadıysa bir kez düzelttir
     const fix = await askJson<{ title: string }>({
       system: `Rewrite this Etsy title to EXACTLY 13 or 14 words (max 140 characters), keeping the same keywords and order as much as possible, "Comfort Colors" within the first 6 words, commas only. No word may appear twice (except and/for/the): replace a repeated word with a different searched phrase. The title must NOT start with any of these openings (reorder phrases so it starts differently, e.g. with the design's own theme words or with "Comfort Colors"): ${JSON.stringify(opts.usedLeads.slice(0, 40))}. ${personal !== "none" ? `It MUST start with "Custom ${personal === "photo" ? "Photo" : "Name"}" or "Personalized ${personal === "photo" ? "Photo" : "Name"}". ` : ""}Return only the title.`,
