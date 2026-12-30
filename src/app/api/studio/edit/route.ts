@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
     const src = (d.clean_path as string | null) ?? (d.storage_path as string);
     const { data: f } = await supabase.storage.from("designs").download(src);
     if (!f) throw new AiError("Tasarım dosyası okunamadı.", "api");
-    const img = await editImage({ images: [Buffer.from(await f.arrayBuffer())], prompt, width: d.width ?? p.width, height: d.height ?? p.height, quality: (d.quality as string) || "medium" });
+    const img = await editImage({ images: [Buffer.from(await f.arrayBuffer())], prompt, width: d.width ?? p.width, height: d.height ?? p.height, quality: (d.quality as string) || "medium", ref: d.id, purpose: "düzenleme" });
     const path = `${me.id}/${row.id}.png`;
     const up = await supabase.storage.from("designs").upload(path, img.png, { contentType: "image/png", upsert: true });
     if (up.error) throw new AiError("Tasarım depoya yüklenemedi.", "api");

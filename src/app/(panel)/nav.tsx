@@ -39,6 +39,7 @@ const groups: { title: string | null; items: { href: string; label: string; tip?
       { href: "/mockuplar", label: "Mockup şablonları" },
       { href: "/eslemeler", label: "Eşleme rehberi" },
       { href: "/tasarimlar", label: "Drive klasörleri" },
+      { href: "/harcama", label: "💸 Yapay zekâ harcaması" },
     ],
   },
   { title: null, items: [{ href: "/ayarlar", label: "⚙ Ayarlar" }] },

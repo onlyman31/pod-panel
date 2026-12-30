@@ -78,9 +78,9 @@ export async function POST(req: NextRequest) {
       const { data: f } = await supabase.storage.from("designs").download(ref.storage_path as string);
       if (!f) throw new AiError("Referans görseli okunamadı.", "api");
       const { png } = await toDataUrl(Buffer.from(await f.arrayBuffer()));
-      img = await editImage({ images: [png], prompt, ...canvasFor(placement, p.width, p.height), quality });
+      img = await editImage({ images: [png], prompt, ...canvasFor(placement, p.width, p.height), quality, ref: row.id, purpose: "benzer" });
     } else {
-      img = await generateImage({ prompt, ...canvasFor(placement, p.width, p.height), quality });
+      img = await generateImage({ prompt, ...canvasFor(placement, p.width, p.height), quality, ref: row.id, purpose: "benzer" });
     }
     const path = `${me.id}/${row.id}.png`;
     const up = await supabase.storage.from("designs").upload(path, img.png, { contentType: "image/png", upsert: true });

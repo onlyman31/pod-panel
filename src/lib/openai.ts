@@ -23,6 +23,46 @@ async function myKey(): Promise<string> {
   return data as string;
 }
 
+/** Fiyatlar (1M token başına, dolar · OpenAI fiyat sayfası, Aralık 2026) */
+const IMG_PRICE = { text: 5, image: 8, out: 30 };
+const TEXT_PRICE: Record<string, { in: number; out: number }> = { "gpt-6-luna": { in: 0.1, out: 0.5 } };
+const WEB_CALL = 0.01;
+/** Görsel cevabında token bilgisi gelmezse kaliteye göre yaklaşık tutar */
+const IMG_FALLBACK: Record<string, number> = { low: 0.02, medium: 0.06, high: 0.2, auto: 0.2 };
+
+type ImgUsage = { input_tokens?: number; output_tokens?: number; input_tokens_details?: { text_tokens?: number; image_tokens?: number } };
+
+/** Harcama sayacına bir satır yazar; hata olursa sessizce geçer (asıl işi asla bozmaz) */
+async function logUsage(row: {
+  kind: "gorsel" | "duzenleme" | "yazi";
+  model: string;
+  quality?: string;
+  size?: string;
+  ok?: boolean;
+  ref?: string;
+  purpose?: string;
+  in_text?: number;
+  in_image?: number;
+  out_tokens?: number;
+  web_calls?: number;
+  cost_usd: number;
+}) {
+  try {
+    const supabase = await createClient();
+    await supabase.from("ai_usage").insert({ ...row, cost_usd: Math.round(row.cost_usd * 100000) / 100000 });
+  } catch {
+    /* sayacın hatası işi durdurmaz */
+  }
+}
+
+function imageCost(u: ImgUsage | undefined, quality: string) {
+  const out = u?.output_tokens ?? 0;
+  const inImg = u?.input_tokens_details?.image_tokens ?? 0;
+  const inText = u?.input_tokens_details?.text_tokens ?? Math.max(0, (u?.input_tokens ?? 0) - inImg);
+  const cost = out ? (inText * IMG_PRICE.text + inImg * IMG_PRICE.image + out * IMG_PRICE.out) / 1e6 : (IMG_FALLBACK[quality] ?? 0.2);
+  return { in_text: inText, in_image: inImg, out_tokens: out, cost_usd: cost };
+}
+
 type OpenAiErr = { error?: { message?: string; code?: string; type?: string } };
 
 function toError(status: number, body: OpenAiErr | null): AiError {
@@ -98,9 +138,15 @@ export async function askJson<T>(opts: {
   apiKey?: string;
   /** Görsel(ler): data:image/...;base64,... ya da https adresi */
   images?: string[];
+  /** Harcama sayacı için: hangi tasarım / ilan */
+  ref?: string;
 }): Promise<T> {
   const key = opts.apiKey ?? (await myKey());
-  type Resp = { output?: { type: string; content?: { type: string; text?: string }[] }[]; output_text?: string };
+  type Resp = {
+    output?: { type: string; content?: { type: string; text?: string }[] }[];
+    output_text?: string;
+    usage?: { input_tokens?: number; output_tokens?: number };
+  };
   const r = await call<Resp>(key, "/responses", {
     method: "POST",
     timeoutMs: opts.timeoutMs ?? 90000,
@@ -119,6 +165,16 @@ export async function askJson<T>(opts: {
       text: { format: { type: "json_schema", name: opts.schemaName, schema: opts.schema, strict: true } },
     }),
   });
+  {
+    const model = opts.model ?? TEXT_MODEL;
+    const pr = TEXT_PRICE[model] ?? TEXT_PRICE[TEXT_MODEL];
+    const inT = r.usage?.input_tokens ?? 0;
+    const outT = r.usage?.output_tokens ?? 0;
+    const web = (r.output ?? []).filter((o) => o.type === "web_search_call").length;
+    // arka plan işleri (oturumsuz) sayaca yazılamaz; yalnızca paneldeki işler sayılır
+    if (!opts.apiKey)
+      await logUsage({ kind: "yazi", model, purpose: opts.schemaName, ref: opts.ref, in_text: inT, out_tokens: outT, web_calls: web, cost_usd: (inT * pr.in + outT * pr.out) / 1e6 + web * WEB_CALL });
+  }
   const text =
     r.output_text ??
     (r.output ?? [])
@@ -136,13 +192,13 @@ export async function askJson<T>(opts: {
 export type ImageResult = { png: Buffer; model: string; transparent: boolean };
 
 /** Görsel üretir; açık olan ilk modeli kullanır, şeffaf arka plan desteklenmezse düz arka planla dener */
-export async function generateImage(opts: { prompt: string; width: number; height: number; quality: string }): Promise<ImageResult> {
+export async function generateImage(opts: { prompt: string; width: number; height: number; quality: string; ref?: string; purpose?: string }): Promise<ImageResult> {
   const key = await myKey();
   let lastErr: AiError | null = null;
   for (const model of IMAGE_MODELS) {
     for (const transparent of [true, false]) {
       try {
-        const r = await call<{ data: { b64_json?: string }[] }>(key, "/images/generations", {
+        const r = await call<{ data: { b64_json?: string }[]; usage?: ImgUsage }>(key, "/images/generations", {
           method: "POST",
           timeoutMs: 240000,
           body: JSON.stringify({
@@ -156,6 +212,7 @@ export async function generateImage(opts: { prompt: string; width: number; heigh
           }),
         });
         const b64 = r.data?.[0]?.b64_json;
+        await logUsage({ kind: "gorsel", model, quality: opts.quality, size: `${opts.width}x${opts.height}`, ok: !!b64, ref: opts.ref, purpose: opts.purpose, ...imageCost(r.usage, opts.quality) });
         if (!b64) throw new AiError("OpenAI görsel döndürmedi.", "api");
         return { png: Buffer.from(b64, "base64"), model, transparent };
       } catch (e) {
@@ -171,7 +228,7 @@ export async function generateImage(opts: { prompt: string; width: number; heigh
 }
 
 /** Var olan görsel(ler)den yeni görsel üretir (düzenleme / stil referansı) */
-export async function editImage(opts: { images: Buffer[]; prompt: string; width: number; height: number; quality: string }): Promise<ImageResult> {
+export async function editImage(opts: { images: Buffer[]; prompt: string; width: number; height: number; quality: string; ref?: string; purpose?: string }): Promise<ImageResult> {
   const key = await myKey();
   let lastErr: AiError | null = null;
   for (const model of IMAGE_MODELS) {
@@ -197,7 +254,9 @@ export async function editImage(opts: { images: Buffer[]; prompt: string; width:
       } catch {
         throw new AiError("OpenAI'a ulaşılamadı (zaman aşımı).", "network");
       }
-      const body = (await res.json().catch(() => null)) as ({ data?: { b64_json?: string }[] } & OpenAiErr) | null;
+      const body = (await res.json().catch(() => null)) as ({ data?: { b64_json?: string }[]; usage?: ImgUsage } & OpenAiErr) | null;
+      if (res.ok)
+        await logUsage({ kind: "duzenleme", model, quality: opts.quality, size: `${opts.width}x${opts.height}`, ok: !!body?.data?.[0]?.b64_json, ref: opts.ref, purpose: opts.purpose, ...imageCost(body?.usage, opts.quality) });
       if (res.ok && body?.data?.[0]?.b64_json) return { png: Buffer.from(body.data[0].b64_json, "base64"), model, transparent };
       const err = res.ok ? new AiError("OpenAI görsel döndürmedi.", "api") : toError(res.status, body);
       lastErr = err;

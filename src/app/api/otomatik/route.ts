@@ -167,7 +167,7 @@ export async function POST(req: NextRequest) {
     const checks: { attempt: number; ok: boolean; problems: string[] }[] = [];
     try {
       for (let attempt = 1; attempt <= 2; attempt++) {
-        const img = await generateImage({ prompt: base + extra, width: p.width, height: p.height, quality: "high" });
+        const img = await generateImage({ prompt: base + extra, width: p.width, height: p.height, quality: "high", ref: row.id, purpose: "otomatik" });
         const onWhite = await sharp(img.png).flatten({ background: "#ffffff" }).resize(1024, 1024, { fit: "inside" }).jpeg({ quality: 88 }).toBuffer();
         const v = await askJson<{ text_seen: string; text_ok: boolean; clean: boolean; ip_risk: boolean; printable: boolean; problems: string[] }>({
           system:

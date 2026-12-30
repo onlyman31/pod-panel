@@ -83,6 +83,8 @@ export async function POST(req: NextRequest) {
         width: 1024,
         height: 1536,
         quality: "high",
+        ref: `ilan ${lid}`,
+        purpose: "kapak yeniden üretim",
       });
       const png = await sharp(out.png).trim({ threshold: 1 }).png().toBuffer().catch(() => out.png);
       const onWhite = await sharp(png).flatten({ background: "#ffffff" }).jpeg({ quality: 90 }).toBuffer();

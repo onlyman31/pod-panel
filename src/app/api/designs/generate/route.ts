@@ -71,7 +71,7 @@ export async function POST(req: NextRequest) {
   if (insErr || !row) return NextResponse.json({ ok: false, error: "Kayıt açılamadı." }, { status: 500 });
 
   try {
-    const img = await generateImage({ prompt, ...canvasFor(placement, p.width, p.height), quality });
+    const img = await generateImage({ prompt, ...canvasFor(placement, p.width, p.height), quality, ref: row.id, purpose: "tasarım" });
     const path = `${user.id}/${row.id}.png`;
     const { error: upErr } = await supabase.storage.from("designs").upload(path, img.png, { contentType: "image/png", upsert: false });
     if (upErr) throw new AiError("Tasarım depoya yüklenemedi.", "api");
