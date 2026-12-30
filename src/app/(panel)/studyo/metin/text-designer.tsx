@@ -44,7 +44,7 @@ export function TextDesigner({ shops, colors }: { shops: { id: string; name: str
     let dead = false;
     loadTemplates("tshirt").then((r) => {
       if (dead || !r?.ok) return;
-      type T = { name: string; color: string; kind: string; url: string | null; size: number[] | null; area: { corners: number[][] | null }; areas?: { corners: number[][] | null; place_corners?: Record<string, number[][]> | null }[] };
+      type T = { name: string; color: string; kind: string; lists?: string[]; url: string | null; size: number[] | null; area: { corners: number[][] | null }; areas?: { corners: number[][] | null; place_corners?: Record<string, number[][]> | null }[] };
       // metin alanı: şablonda ayrıca ayarlandıysa o, yoksa büyük çerçevenin üst kısmı (mockup motoruyla aynı oran)
       const metinQuad = (t: T): number[][] | null => {
         const own = t.areas?.[0]?.place_corners?.metin;
@@ -55,10 +55,19 @@ export function TextDesigner({ shops, colors }: { shops: { id: string; name: str
         const at = (u: number, v: number) => [0, 1].map((k) => (1 - u) * (1 - v) * b[0][k] + u * (1 - v) * b[1][k] + u * v * b[2][k] + (1 - u) * v * b[3][k]);
         return [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
       };
-      const list = ((r.templates ?? []) as T[])
-        .filter((t) => t.kind === "katli" && t.url && metinQuad(t))
-        .map((t) => ({ url: t.url!, size: t.size, corners: metinQuad(t)!, color: t.color, name: t.name }));
+      // önce "Metin tasarımlar" listesindeki şablonlar; liste yoksa eskisi gibi tüm katlı şablonlar
+      const isMetin = (n: string) => /^metin/.test(n.toLocaleLowerCase("tr").replace(/[^a-zçğıöşü]/g, ""));
+      const all = ((r.templates ?? []) as T[]).filter((t) => t.url && metinQuad(t) && t.color !== "Chart");
+      const listed = all.filter((t) => (t.lists ?? []).some(isMetin));
+      const list = (listed.length ? listed : all.filter((t) => t.kind === "katli")).map((t) => ({ url: t.url!, size: t.size, corners: metinQuad(t)!, color: t.color, name: t.name }));
       setFolds(list);
+      // seçili önizleme rengi listede yoksa listedeki ilk renge geç (yanlış mockup görünmesin)
+      if (listed.length) {
+        setShirt((cur) => {
+          if (list.some((f) => f.color.toLowerCase() === cur.name.toLowerCase())) return cur;
+          return palette.find((p) => list.some((f) => f.color.toLowerCase() === p.name.toLowerCase())) ?? cur;
+        });
+      }
     });
     return () => {
       dead = true;

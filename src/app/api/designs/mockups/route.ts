@@ -74,6 +74,18 @@ export async function POST(req: NextRequest) {
     if (!sel.length) return NextResponse.json({ ok: false, error: "En az bir mockup seç." });
     await supabase.from("designs").update({ mock_tpls: sel }).eq("id", d.id);
   }
+  // Metin tasarımlar: elle seçim yoksa sadece "Metin tasarımlar" listesindeki şablonlar (+ chart görselleri)
+  if (!sel) {
+    const pr = (d.prep_report ?? null) as { placement?: string; text_design?: unknown } | null;
+    if (pr?.text_design || pr?.placement === "metin") {
+      const isMetin = (n: string) => /^metin/.test(n.toLocaleLowerCase("tr").replace(/[^a-zçğıöşü]/g, ""));
+      const listed = allTpls.filter((t) => (((t.cfg as { lists?: string[] } | null)?.lists ?? []) as string[]).some(isMetin));
+      if (listed.length) {
+        sel = [...listed, ...allTpls.filter((t) => String(t.color) === "Chart" && !listed.includes(t))].map((t) => t.id);
+        await supabase.from("designs").update({ mock_tpls: sel }).eq("id", d.id);
+      }
+    }
+  }
   if (sel) {
     const keep = new Set(sel);
     const picked = allTpls.filter((t) => keep.has(t.id));
