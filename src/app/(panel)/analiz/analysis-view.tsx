@@ -432,6 +432,9 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
                           {filtered0.length - todo.length > 0 && ` · ${nf.format(filtered0.length - todo.length)} kontrol edildi, ${nf.format(bad)} kapakta sorun var`}
                         </span>
                         <span className="ml-auto flex items-center gap-2">
+                          {!running && bad > 0 && (
+                            <Link href="/analiz/toplu" className="inline-flex h-9 items-center gap-2 rounded-lg bg-ink px-4 text-[13px] font-bold text-white shadow-sm hover:bg-black">🧰 Toplu düzelt ({nf.format(bad)})</Link>
+                          )}
                           {running ? (
                             <>
                               <span className="text-[12.5px] font-semibold tabular-nums text-[#c2416e]">Kontrol ediliyor… {nf.format(coverRun!.done)} / {nf.format(coverRun!.total)}</span>
