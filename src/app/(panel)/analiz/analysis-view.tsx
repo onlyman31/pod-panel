@@ -97,7 +97,67 @@ function downloadCsv(name: string, csv: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, firstSnap, stats, all, statDay, carts, totals, soldCount, badges: badges0 = {}, sources = {}, ads = [], adKeywords = [], covers: covers0 = {}, kw }: Props) {
+type PeriodData = Pick<Props, "period" | "base" | "baseDay" | "stats" | "all" | "statDay" | "totals" | "soldCount">;
+const PERIOD_IDS = ["bugun", "dun", "7", "30", "tum"];
+const periodUrl = (id: string) => (id === "tum" ? "/analiz" : `/analiz?donem=${id}`);
+
+export function AnalysisView({ rows: raw, lastSync, period: period0, base: base0, baseDay: baseDay0, firstSnap, stats: stats0, all: all0, statDay: statDay0, carts, totals: totals0, soldCount: soldCount0, badges: badges0 = {}, sources = {}, ads = [], adKeywords = [], covers: covers0 = {}, kw }: Props) {
+  // Dönem düğmeleri (Ercan: "dün, bugün, 7 gün çok yavaş geçiyor"): sayfa yeniden yüklenmez; döneme bağlı rakamlar arka planda
+  // önceden çekilir, tıklayınca anında değişir. Sunucudan yeni veri gelirse (Etsy'den çek sonrası) hafıza sıfırlanır.
+  const fromProps: PeriodData = { period: period0, base: base0, baseDay: baseDay0, stats: stats0, all: all0, statDay: statDay0, totals: totals0, soldCount: soldCount0 };
+  const [pd, setPd] = useState<PeriodData>(fromProps);
+  const [srcStats, setSrcStats] = useState(stats0);
+  const [srcRows, setSrcRows] = useState(raw);
+  const pdCache = useRef(new Map<string, PeriodData>());
+  const [pdGen, setPdGen] = useState(0);
+  if (srcStats !== stats0 || srcRows !== raw) {
+    setSrcStats(stats0);
+    setSrcRows(raw);
+    setPd(fromProps);
+    setPdGen((g) => g + 1);
+  }
+  const [pdLoading, setPdLoading] = useState<string | null>(null);
+  const [, startPd] = useTransition();
+  const loadPd = async (id: string): Promise<PeriodData | null> => {
+    const hit = pdCache.current.get(id);
+    if (hit) return hit;
+    const r = await fetch(`/api/analiz/donem?donem=${id}`, { cache: "no-store" }).catch(() => null);
+    if (!r?.ok) return null;
+    const j = (await r.json().catch(() => null)) as PeriodData | null;
+    if (j && j.period === id) pdCache.current.set(id, j);
+    return j && j.period === id ? j : null;
+  };
+  useEffect(() => {
+    pdCache.current = new Map([[period0, { period: period0, base: base0, baseDay: baseDay0, stats: stats0, all: all0, statDay: statDay0, totals: totals0, soldCount: soldCount0 }]]);
+    let stop = false;
+    // diğer dönemler sırayla, sayfa açıldıktan biraz sonra (sunucuyu boğmadan)
+    const t = setTimeout(async () => {
+      for (const id of PERIOD_IDS) {
+        if (stop) break;
+        if (!pdCache.current.has(id)) await loadPd(id);
+      }
+    }, 800);
+    return () => {
+      stop = true;
+      clearTimeout(t);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pdGen]);
+  const switchPeriod = async (id: string) => {
+    if (id === pd.period) return;
+    window.history.replaceState(null, "", periodUrl(id));
+    const hit = pdCache.current.get(id);
+    if (hit) {
+      startPd(() => setPd(hit));
+      return;
+    }
+    setPdLoading(id);
+    const d = await loadPd(id);
+    setPdLoading(null);
+    if (d) startPd(() => setPd(d));
+    else window.location.assign(periodUrl(id));
+  };
+  const { period, base, baseDay, stats, all, statDay, totals, soldCount } = pd;
   const [badges, setBdg] = useState<Record<number, string[]>>(badges0);
   const router = useRouter();
   const [tab, setTab] = useState<"ilan" | "kelime" | "reklam" | "kaynak">("ilan");
@@ -287,9 +347,10 @@ export function AnalysisView({ rows: raw, lastSync, period, base, baseDay, first
               ["30", "30 gün"],
               ["tum", "Tümü"],
             ].map(([id, label]) => (
-              <Link key={id} href={id === "tum" ? "/analiz" : `/analiz?donem=${id}`} className={"rounded-lg px-3 py-1.5 text-[13px] font-semibold " + (period === id ? "bg-white text-ink shadow-sm" : "text-muted hover:text-ink")}>
+              <button key={id} type="button" onClick={() => void switchPeriod(id)} className={"cursor-pointer rounded-lg px-3 py-1.5 text-[13px] font-semibold " + ((pdLoading ?? period) === id ? "bg-white text-ink shadow-sm" : "text-muted hover:text-ink")}>
                 {label}
-              </Link>
+                {pdLoading === id && <span className="ml-1 inline-block animate-spin">⟳</span>}
+              </button>
             ))}
           </div>
           <button type="button" onClick={runSync} disabled={syncing} className="h-10 cursor-pointer whitespace-nowrap rounded-xl bg-accent px-4 text-sm font-semibold text-white hover:brightness-105 disabled:cursor-wait disabled:opacity-70">

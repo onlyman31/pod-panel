@@ -30,6 +30,7 @@ export function BulkView({ initial }: { initial: BulkItem[] }) {
   const [mode, setMode] = useState<Mode>("ikisi");
   const [run, setRun] = useState<{ done: number; total: number; label: string } | null>(null);
   const stop = useRef(false);
+  const [stopping, setStopping] = useState(false);
   const [off, setOff] = useState<Set<number>>(new Set());
   const [confirm, setConfirm] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -63,9 +64,11 @@ export function BulkView({ initial }: { initial: BulkItem[] }) {
           patch(x.listingId, { coverStatus: "hata", coverNote: e });
         };
         const s1 = await coverApi<{ url?: string }>(x.listingId, { action: "source" });
+        if (stop.current) return;
         if (!s1.ok) await fail(s1.error ?? "Tasarım dosyası bulunamadı.");
         else {
           const s2 = await coverApi<{ template?: { id: string } }>(x.listingId, { action: "suggest", skip: [] });
+          if (stop.current) return;
           if (!s2.ok || !s2.template) await fail(s2.error ?? "Şablon seçilemedi.");
           else {
             const s3 = await coverApi<{ url?: string }>(x.listingId, { action: "render", templateId: s2.template.id });
@@ -79,6 +82,7 @@ export function BulkView({ initial }: { initial: BulkItem[] }) {
         }
       }
     }
+    if (stop.current) return;
     if (wantSeo(mode) && !["hazir", "uygulandi"].includes(x.seoStatus ?? "")) {
       let prep = x.seoPrep;
       if (!prep) {
@@ -92,6 +96,7 @@ export function BulkView({ initial }: { initial: BulkItem[] }) {
         await saveBulk(x.listingId, { seo_prep: prep });
         patch(x.listingId, { seoPrep: prep });
       }
+      if (stop.current) return;
       const b = await buildSuggest(x.listingId, x.title, x.tags, prep.seeds, prep.words, prep.brief);
       if (!b.ok) {
         const wait = /eRank/i.test(b.error);
@@ -111,6 +116,7 @@ export function BulkView({ initial }: { initial: BulkItem[] }) {
 
   const prepare = async () => {
     stop.current = false;
+    setStopping(false);
     setMsg(null);
     const list = todo;
     let done = 0;
@@ -124,12 +130,14 @@ export function BulkView({ initial }: { initial: BulkItem[] }) {
         } catch {
           /* tek ilanın hatası diğerlerini durdurmasın */
         }
+        if (stop.current) break; // yarıda kalan ilan sayılmaz; tekrar basınca kaldığı yerden devam eder
         done++;
         setRun({ done, total: list.length, label: "Hazırlanıyor" });
       }
     };
     await Promise.all([worker(), worker()]);
     setRun(null);
+    setStopping(false);
     setMsg({ ok: true, text: stop.current ? `Durduruldu: ${done} ilan hazırlandı. Kaldığı yerden devam etmek için tekrar bas.` : "Hazırlık bitti. Önerilere bak, beğenmediklerinin tikini kaldır." });
   };
 
@@ -137,6 +145,7 @@ export function BulkView({ initial }: { initial: BulkItem[] }) {
   const apply = async () => {
     setConfirm(false);
     stop.current = false;
+    setStopping(false);
     const list = chosen;
     let ok = 0;
     const errs: string[] = [];
@@ -174,6 +183,7 @@ export function BulkView({ initial }: { initial: BulkItem[] }) {
       await new Promise((r) => setTimeout(r, 600));
     }
     setRun(null);
+    setStopping(false);
     setMsg({ ok: errs.length === 0, text: `${ok} ilan Etsy'de güncellendi.${errs.length ? ` ${errs.length} ilanda hata: ${errs.slice(0, 3).join(" · ")}` : ""}` });
   };
 
@@ -215,8 +225,16 @@ export function BulkView({ initial }: { initial: BulkItem[] }) {
               <span className="text-sm font-semibold tabular-nums text-accent-dark">
                 {run!.label}… {run!.done} / {run!.total}
               </span>
-              <button type="button" onClick={() => (stop.current = true)} className="h-10 cursor-pointer rounded-lg border border-line-strong bg-white px-4 text-sm font-semibold hover:border-warn">
-                Durdur
+              <button
+                type="button"
+                disabled={stopping}
+                onClick={() => {
+                  stop.current = true;
+                  setStopping(true);
+                }}
+                className="h-10 cursor-pointer rounded-lg border border-line-strong bg-white px-4 text-sm font-semibold hover:border-warn disabled:cursor-wait disabled:opacity-70"
+              >
+                {stopping ? "Durduruluyor… (işlenen ilan bitince durur)" : "Durdur"}
               </button>
             </>
           ) : (
