@@ -12,18 +12,21 @@ const tc = (x: string) => x.replace(/\b[a-z]/g, (c) => c.toUpperCase());
 const words = (t: string) => t.toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
 export const tagsInTitle = (t: string, tags: RuleTag[]) => tags.filter((x) => (" " + t.toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + x.k + " ")).length;
 
-export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: string; hookCands: string[][]; okWord: (w: string) => boolean; usedLeads?: string[]; fillers?: string[] }): string {
+export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: string; hookCands: string[][]; okWord: (w: string) => boolean; usedLeads?: string[]; fillers?: string[]; lead?: string }): string {
   const { tags, pre } = o;
+  // ana kelime (mevcut ilanın baş kelimesi): başlık hep bununla başlar
+  const leadSeg = o.lead ? tc(o.lead) : "";
+  const head0 = leadSeg ? [leadSeg] : [];
   const must = o.mustWords.map((w) => w.toLowerCase());
   const touches = (k: string) => must.some((w) => words(k).includes(w));
-  const ordered = [...tags].filter((x) => x.k !== "comfort colors" && !OTHER_PRODUCT.test(x.k)).sort((a, b) => Number(touches(b.k)) - Number(touches(a.k)) || b.searches - a.searches);
+  const ordered = [...tags].filter((x) => x.k !== "comfort colors" && x.k !== (o.lead ?? "").toLowerCase() && !OTHER_PRODUCT.test(x.k)).sort((a, b) => Number(touches(b.k)) - Number(touches(a.k)) || b.searches - a.searches);
   const cc = ordered.find((x) => /^comfort colors /.test(x.k));
   const joinAll = (head: string, ss: string[]) => (head ? [head, ...ss] : ss).join(", ");
   const fill = (list: RuleTag[]) => {
     const out: string[] = [];
     for (const x of list) {
       const seg = out.length === 0 && !/^comfort colors/.test(x.k) ? `Comfort Colors ${tc(x.k)}` : tc(x.k);
-      const cand = joinAll(pre, [...out, seg]);
+      const cand = joinAll(pre, [...head0, ...out, seg]);
       if (cand.length > 140 || repeatedWords(cand).length) continue;
       out.push(seg);
     }
@@ -34,7 +37,7 @@ export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: s
   const b = cc ? fill(ordered.filter((y) => y !== cc)) : a;
   const segs: string[] = b.length > a.length ? b : a;
   const body = () => segs.join(", ");
-  const used = () => new Set(words(`${pre} ${body()}`));
+  const used = () => new Set(words(`${pre} ${leadSeg} ${body()}`));
   // slogan: aday cümlenin kullanılmamış sözcüklerinden oluşan İLK BİTİŞİK parça (en az 2, en fazla 4 sözcük) — cümle bozulmaz
   let extra: string[] = [];
   for (const cand of o.hookCands) {
@@ -65,7 +68,15 @@ export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: s
   if (!pre && ci > 0) segs.unshift(...segs.splice(ci, 1));
   // slogan yoksa eksik ana kelimeler tek başına başa değil, sona ayrı parça olarak gelir
   let tail = !(extra.length || pre) ? missMust.join(" ") : "";
-  const make = () => (extra.length || pre ? joinAll([pre, ...extra, ...missMust].filter(Boolean).join(" "), segs) : joinAll("", tail ? [...segs, tail] : segs));
+  const make = () => {
+    if (leadSeg) {
+      const slogan = [...extra, ...missMust].join(" ");
+      const first = pre ? `${pre} ${leadSeg}` : leadSeg;
+      return joinAll("", [first, ...segs.slice(0, 1), ...(slogan ? [slogan] : []), ...segs.slice(1)]);
+    }
+    return extra.length || pre ? joinAll([pre, ...extra, ...missMust].filter(Boolean).join(" "), segs) : joinAll("", tail ? [...segs, tail] : segs);
+  };
+  if (leadSeg) tail = "";
   let t = make();
   // sığdır: önce slogan sözcükleri, sonra en az aranan etiket çıkar (en az 3 etiket kalır)
   while (t.length > 140 || repeatedWords(t).length) {
@@ -93,7 +104,7 @@ export function buildRuleTitle(o: { tags: RuleTag[]; mustWords: string[]; pre: s
   // Aynı seriden ilanlar aynı sözle başlamasın (her aramada biz olalım): başlangıç doluysa sırayı değiştir
   const lead = (x: string) => x.toLowerCase().split(/[ ,]+/).slice(0, 3).join(" ");
   const taken = new Set(o.usedLeads ?? []);
-  if (taken.size && taken.has(lead(t))) {
+  if (!leadSeg && taken.size && taken.has(lead(t))) {
     const head = extra.length || pre ? [pre, ...extra, ...missMust].filter(Boolean).join(" ") : missMust.join(" ");
     const variants: string[] = [];
     for (let i = 0; i < segs.length; i++) {

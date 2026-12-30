@@ -239,13 +239,13 @@ export type Suggestion = { title: string; tags: { k: string; searches: number; c
 export async function prepareSuggest(lid: number, title: string, tags: string[], cover: string | null): Promise<Result<{ seeds: string[]; words: string[]; brief: string; waiting: boolean }>> {
   try {
     const { askJson } = await import("@/lib/openai");
-    const { isBlocked, normKw } = await import("@/lib/seo");
+    const { isBlocked, normKw, genderFree } = await import("@/lib/seo");
     const { loadIpTerms } = await import("@/lib/trend-data");
     const supabase = await createClient();
     const custom = await loadIpTerms(supabase);
     const r = await askJson<{ brief: string; seeds: string[]; design_words: string[] }>({
       system:
-        "You are an Etsy SEO expert for a US print-on-demand shop selling Comfort Colors t-shirts. Look at the listing's cover image (the shirt design), its current title and tags. Return: brief = 1-2 English sentences describing exactly what is printed on the shirt (text, subject, style) and who would buy it; seeds = 8 short Etsy search phrases (2-4 words, lowercase) real US shoppers type: first 4 find exactly this shirt, each a different angle (main subject, occasion, recipient, style), ending in shirt/tee where natural; last 4 are close related niches the same buyer also searches, still about the design's subject (e.g. for a harbor seal design: 'sea lion shirt', 'ocean animal tee', 'marine biologist gift', 'beach lover gift'), so there are enough real searched keywords; design_words = 4-8 lowercase English words or 2-word phrases for what is actually drawn or written on the design. Never use brands, teams, celebrities, characters, movies, songs or trademarks, nor 'most likely to' or 'road trip'.",
+        "You are an Etsy SEO expert for a US print-on-demand shop selling Comfort Colors t-shirts. Look at the listing's cover image (the shirt design), its current title and tags. Return: brief = 1-2 English sentences describing exactly what is printed on the shirt (text, subject, style) and who would buy it; seeds = 8 short Etsy search phrases (2-4 words, lowercase) real US shoppers type: first 4 find exactly this shirt, each a different angle (main subject, occasion, recipient, style), ending in shirt/tee where natural; last 4 are close related niches the same buyer also searches, still about the design's subject (e.g. for a harbor seal design: 'sea lion shirt', 'ocean animal tee', 'marine biologist gift', 'beach lover gift'), so there are enough real searched keywords; design_words = 4-8 lowercase English words or 2-word phrases for what is actually drawn or written on the design. The shirt is UNISEX: never use gendered or family-role words (women, men, her, him, girl, boy, mom, dad, mother, father, mothers day, fathers day) in seeds unless that word is printed on the design. Never use brands, teams, celebrities, characters, movies, songs or trademarks, nor 'most likely to' or 'road trip'.",
       user: JSON.stringify({ title, tags }),
       images: cover ? [cover] : undefined,
       schemaName: "listing_seeds",
@@ -259,6 +259,8 @@ export async function prepareSuggest(lid: number, title: string, tags: string[],
     });
     const seeds = [...new Set((r.seeds ?? []).map(normKw))].filter((x) => x.split(" ").length >= 2 && x.length <= 60 && !isBlocked(x, custom)).slice(0, 8);
     const words = [...new Set((r.design_words ?? []).map(normKw))].filter((w) => w.length >= 3 && !isBlocked(w, custom)).slice(0, 10);
+    const seedsOk = seeds.filter((x) => genderFree(x, words));
+    seeds.splice(0, seeds.length, ...seedsOk);
     if (!seeds.length) return { ok: false, error: "Arama kelimesi çıkarılamadı, tekrar dene." };
     // aranacaklar: tohumlar + ilanın eRank'te bakılmamış etiketleri
     const tagKeys = [...new Set(tags.map(norm))];
@@ -280,7 +282,8 @@ export async function prepareSuggest(lid: number, title: string, tags: string[],
 /** 2. adım: eRank'te doğrulanmış kelimelerle başlık + 13 etiket önerir (Etsy'ye dokunmaz; uygulamak senin onayınla) */
 export async function buildSuggest(lid: number, title: string, tags: string[], seeds: string[], words: string[], brief: string): Promise<Result<Suggestion>> {
   try {
-    const { writeSeo, tagEligible } = await import("@/lib/seo");
+    const { writeSeo, tagEligible, normKw, GENDER, genderFree: gf } = await import("@/lib/seo");
+    const genderFree = Object.assign((t: string, w: string[]) => gf(t, w), { blocks: (x: string, w: string[]) => !gf(x, w) });
     type BankRow = { keyword: string; avg_searches: number; competition: number | null; chars: number; trend?: { value: number }[] | null; peak?: boolean };
     const { loadIpTerms } = await import("@/lib/trend-data");
     const supabase = await createClient();
@@ -325,7 +328,20 @@ export async function buildSuggest(lid: number, title: string, tags: string[], s
       const { loadPoolPattern } = await import("@/lib/rakip");
       return (await loadPoolPattern(supabase)).ccEnd;
     })();
-    const w = await writeSeo({ concept, productLabel: "Comfort Colors t-shirt", pool, lowPool, words, seeds, usedLeads: [], custom, ccEnd });
+    // Ana kelime (Ercan, 30 Ara 2026): mevcut başlığın ilk parçası (ör. "Nature Shirt") düşürülmez, yeni başlık bununla başlar.
+    // eRank'te doğrulanmış, o parçanın konu kelimelerini taşıyan en çok aranan ifade seçilir; yoksa parçanın kendisi (en fazla 4 sözcük).
+    const lead = (() => {
+      const GEN = /^(comfort|colors?|shirts?|tees?|t|tshirts?|gifts?|funny|cute|vintage|retro|graphic|oversized|unisex|for|and|the|a|with)$/;
+      const seg = normKw(title.replace(/[®™]/g, " ").split(/[,|–—-]/)[0] ?? "").replace(/\bcomfort colors\b/g, " ").replace(/\s+/g, " ").trim();
+      const core = seg.split(" ").filter((x) => x && !GEN.test(x) && !GENDER.test(x) && !genderFree.blocks(x, words));
+      if (!core.length || core.length > 3) return undefined;
+      const hit = pool
+        .filter((r) => r.keyword.split(" ").length <= 4 && core.every((c) => r.keyword.split(" ").includes(c)) && genderFree(r.keyword, words))
+        .sort((x, y) => Number(y.keyword === seg) - Number(x.keyword === seg) || y.avg_searches - x.avg_searches)[0];
+      if (hit) return hit.keyword;
+      return seg.split(" ").length <= 4 && genderFree(seg, words) ? seg : undefined;
+    })();
+    const w = await writeSeo({ concept, productLabel: "Comfort Colors t-shirt", pool, lowPool, words, seeds, usedLeads: [], custom, ccEnd, lead });
     return { ok: true, data: { title: w.title, tags: w.tags, notes: w.notes } };
   } catch (e) {
     const { AiError } = await import("@/lib/openai");

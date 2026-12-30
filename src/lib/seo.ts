@@ -135,6 +135,17 @@ const LOOSE = new Set(
 /** Bu ürüne (Comfort Colors 1717 kısa kol tişört) ait olmayan etiketler */
 /** Ercan (26 Ara 2026): ürün unisex — etiket ve başlıkta cinsiyet olmaz (for her / for him / womens / mens …) */
 export const GENDER = /\b(for her|for him|her|him|women|womens|women's|woman|ladies|lady|female|feminine|men|mens|men's|man|male|masculine|girl|girls|girly|boy|boys)\b/i;
+/** Ercan (30 Ara 2026): unisex tişörtte aile/rol kelimeleri de olmaz (mom, dad, mothers day, fatherhood…) — tasarımın üstünde yazmıyorsa */
+export const FAMILY = /\b(moms?|mommy|mama|mothers?|mother's|motherhood|dads?|daddy|papa|fathers?|father's|fatherhood|grandmas?|grandpas?|nana)\b/i;
+/** Tişört etiketi/başlığı için cinsiyet kontrolü: GENDER hep yasak; FAMILY sadece tasarım kelimelerinde geçiyorsa serbest */
+export function genderFree(text: string, designWords: string[]) {
+  if (GENDER.test(text)) return false;
+  const m = text.toLowerCase().match(new RegExp(FAMILY.source, "gi")) ?? [];
+  if (!m.length) return true;
+  const dw = " " + designWords.join(" ").toLowerCase() + " ";
+  const root = (w: string) => w.replace(/'s$/, "").replace(/s$/, "").replace(/hood$/, "");
+  return m.every((w) => new RegExp(`\\b${root(w)}`).test(dw));
+}
 const NOT_THIS_PRODUCT = /\b(hoodie|hoodies|sweatshirt|sweatshirts|crewneck|1566|tank|tote|mug|onesie|bodysuit|hat|socks|svg|png|clipart|cricut|sticker|decal|printable|digital|download)\b/;
 /** Genel ama doğru ürün etiketleri */
 const PRODUCT_TAG = /\b(comfort colors|garment dyed|oversized tee|oversized shirt|graphic tee)\b/;
@@ -201,15 +212,20 @@ export async function writeSeo(opts: {
   personal?: "none" | "photo" | "text";
   /** Ayarlar → Başlık kalıbı "rakiplerden öğrenilen" ve rakiplerde güçlüyse: Comfort Colors sona */
   ccEnd?: boolean;
+  /** Mevcut ilanın ana kelimesi (ör. "nature shirt"): başlık bununla başlar, düşürülmez */
+  lead?: string;
   /** rakip ilanda aynen geçen etiketler (ör. "teacher valentine"): tasarıma özel kelime kontrolünden muaf, aynen kullanılabilir */
   exact?: string[];
 }): Promise<{ title: string; tags: SeoTag[]; intro: string; print: string; notes: string[] }> {
   const personal = opts.personal ?? "none";
   const notes: string[] = [];
+  const isTee = /shirt|tee/i.test(opts.productLabel);
+  const gOk = (t: string) => (isTee ? genderFree(t, opts.words) : !GENDER.test(t));
+  const mainLead = opts.lead && gOk(opts.lead) ? opts.lead.toLowerCase().trim() : "";
   const ok = opts.pool.filter((r) => tagEligible(r) && !isBlocked(r.keyword, opts.custom));
   const scored = ok.map((r) => ({ r, rel: relevance(r.keyword, opts.words, opts.seeds) }));
   // "… art", "… poster" gibi duvar sanatı aramaları tişört etiketi olmaz
-  const tagOk = (r: BankRow) => r.keyword.length <= TAG_MAX_CHARS && r.keyword.includes(" ") && !GENDER.test(r.keyword) && !/\b(png|svg|sticker|mug|download|digital|printable|clipart|mockup|cricut|sublimation|decal)\b/.test(r.keyword) && !/\b(art|painting|print)$/.test(r.keyword) && !/\b(poster|posters|decor|ornament|ornaments|canvas|tumbler|blanket|pillow|card|cards|sign|wall)\b/.test(r.keyword) && !/\b(top|tops|tank|hoodie|onesie|bodysuit|leggings|socks|hat|cap)\b/.test(r.keyword);
+  const tagOk = (r: BankRow) => r.keyword.length <= TAG_MAX_CHARS && r.keyword.includes(" ") && gOk(r.keyword) && !/\b(png|svg|sticker|mug|download|digital|printable|clipart|mockup|cricut|sublimation|decal)\b/.test(r.keyword) && !/\b(art|painting|print)$/.test(r.keyword) && !/\b(poster|posters|decor|ornament|ornaments|canvas|tumbler|blanket|pillow|card|cards|sign|wall)\b/.test(r.keyword) && !/\b(top|tops|tank|hoodie|onesie|bodysuit|leggings|socks|hat|cap)\b/.test(r.keyword);
   // Rekabete göre: aynı aramada daha az rakip daha iyi
   const value = (r: BankRow) => r.avg_searches / Math.sqrt(Math.max(1, r.competition ?? 50000));
   const specific = scored.filter((x) => x.rel > 0 && tagOk(x.r)).sort((a, b) => b.rel - a.rel || value(b.r) - value(a.r)).map((x) => x.r);
@@ -242,7 +258,7 @@ export async function writeSeo(opts: {
     system: `You write Etsy SEO for a US shop selling Comfort Colors t-shirts. Use ONLY the verified eRank keywords given for tags; never invent tag keywords.
 TAGS: up to 20 tags in priority order (best first), copied EXACTLY (character-for-character) from the candidate lists. Fill most tags from SPECIFIC_CANDIDATES (they match what is on this design). From BROAD_CANDIDATES use AT MOST 2, and only product tags like "comfort colors shirt" — never unrelated hobbies, zodiac, holidays, movies, celebrities or other products (hoodie, sweatshirt). Order: product-specific first, then design style/theme, then gift/recipient tags. Prefer high searches with LOW competition. Avoid near-duplicates (e.g. "valentine shirt", "valentines shirt", "valentines day shirt", "valentines day tee" count as the same tag; pick only the best one) — vary the meaning across tags. Every tag must be TRUE for this exact design and its buyer (adults buying a Comfort Colors tee): never pick a tag naming an audience, age group, occupation, place, pet breed, relationship or quoted phrase that the design does not show or clearly target (e.g. classroom, preschool, kids, toddler, teacher, nurse, girlfriend, boyfriend, dog mom, a breed, "i love my ...") unless the brief clearly targets it. Never pick png/svg/sticker/mug/digital-download tags. Return 13 or more tags whenever the candidates allow it; only skip a candidate if it is false for this design.
 ${personal !== "none" ? `THIS IS A PERSONALIZED LISTING (buyer sends their own ${personal === "photo" ? "photo" : "name/text"}). The TITLE MUST start with "Custom ${personal === "photo" ? "Photo" : "Name"}" or "Personalized ${personal === "photo" ? "Photo" : "Name"}", and at least 4 TAGS must be personalization tags (custom/personalized ${personal === "photo" ? "photo/picture" : "name/text"} …). Do not describe the sample people/names as if they were the product.
-` : ""}TITLE: EXACTLY 13 or 14 words (count them), max 140 characters. Start with the most specific phrase that describes THIS design (from TITLE_KEYWORDS, or the design's own theme words: ${JSON.stringify(opts.words)}), then add relevant searched phrases. Include "Comfort Colors" within the first 6 words. The title must NOT start with any of these openings already used by other listings: ${JSON.stringify(opts.usedLeads)}. Natural and readable, no keyword spam. The shirt is UNISEX: never use gendered words (women, womens, men, mens, for her, for him, ladies, girl, boy). NO WORD MAY APPEAR TWICE in the title (except small words like and/for/the) — e.g. do not use "shirt" twice; use "Tee" once and "Shirt" once at most. Phrases separated by commas only.
+` : ""}TITLE: EXACTLY 13 or 14 words (count them), max 140 characters. Start with the most specific phrase that describes THIS design (from TITLE_KEYWORDS, or the design's own theme words: ${JSON.stringify(opts.words)}), then add relevant searched phrases. Include "Comfort Colors" within the first 6 words. The title must NOT start with any of these openings already used by other listings: ${JSON.stringify(opts.usedLeads)}. Natural and readable, no keyword spam. The shirt is UNISEX: never use gendered or family-role words (women, womens, men, mens, for her, for him, ladies, girl, boy, mom, dad, mother, father, mothers day, fathers day) unless printed on the design.${mainLead ? ` The title MUST START with "${mainLead}" (the listing's main keyword) — never drop it or put anything before it.` : ""} NO WORD MAY APPEAR TWICE in the title (except small words like and/for/the) — e.g. do not use "shirt" twice; use "Tee" once and "Shirt" once at most. Phrases separated by commas only.
 INTRO: 2-3 friendly English sentences for the top of the description, describing the design and who it is a gift for. No price, no shipping promises.
 Never use brand, team, celebrity, character, movie, song names or trademarks, the phrases "Most Likely To" or "Road Trip".${mustLine}${extra}`,
     user: JSON.stringify({
@@ -428,7 +444,7 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
   if (tags.length < MAX_TAGS) {
     const lowSet = new Set((opts.lowPool ?? []).map((r) => r.keyword));
     const rest = [...scored.map((x) => x.r), ...(opts.lowPool ?? [])]
-      .filter((r) => r.avg_searches > 0 && !isBlocked(r.keyword, opts.custom) && trueForDesign(r.keyword) && styleOk(r.keyword) && !NOT_THIS_PRODUCT.test(r.keyword) && fits(r.keyword) && anchored(r.keyword) && !PRODUCT_TAG.test(r.keyword))
+      .filter((r) => r.avg_searches > 0 && gOk(r.keyword) && !isBlocked(r.keyword, opts.custom) && trueForDesign(r.keyword) && styleOk(r.keyword) && !NOT_THIS_PRODUCT.test(r.keyword) && fits(r.keyword) && anchored(r.keyword) && !PRODUCT_TAG.test(r.keyword))
       .sort((a, b) => b.avg_searches - a.avg_searches);
     for (const r of rest) {
       if (tags.length >= MAX_TAGS) break;
@@ -476,7 +492,8 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     // kişiye özel olmayan ilanda "Custom / Personalized" yazılmaz (alıcı isim basılacak sanır)
     const fakeCustom = (t: string) => personal === "none" && /\b(custom|personali[sz]ed)\b/i.test(t);
     // puan kartı: en az 3 etiket başlıkta AYNEN geçmeli
-    const okTitle = (t: string) => !!t && mustWords.every((w) => hasWord(t, w)) && !foreign(t).length && !repeatedWords(t).length && !fakeCustom(t) && tagsIn(t) >= 3;
+    const startsLead = (t: string) => !mainLead || t.toLowerCase().replace(/[^a-z0-9' ]+/g, " ").replace(/\s+/g, " ").trim().startsWith(mainLead);
+    const okTitle = (t: string) => !!t && startsLead(t) && gOk(t) && mustWords.every((w) => hasWord(t, w)) && !foreign(t).length && !repeatedWords(t).length && !fakeCustom(t) && tagsIn(t) >= 3;
     // kural başlığı en az 3 etiket ister; etiket azsa yapay zekâya yazdırılır
     if (top.length >= 3 && tags.length < 3 && !okTitle(r.title ?? "")) {
       for (let attempt = 0; attempt < 3; attempt++) {
@@ -506,9 +523,9 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
       const fromAi = aiTitle0.split(/,|comfort colors/i)[0].split(/\s+/).filter((w) => w && !GEN.test(w));
       const fromCur = cur.split(",")[0].split(/\s+/).filter((w) => w && !GEN.test(w));
       const pre = personal === "photo" ? "Custom Photo" : personal !== "none" ? "Custom Name" : "";
-      let t = buildRuleTitle({ tags: tags.map((x) => ({ k: x.k, searches: x.searches })), mustWords, pre, hookCands: [fromCur, fromAi], okWord: (w) => !foreign(w).length && !isBlocked(w, opts.custom), usedLeads: opts.usedLeads, fillers: [...aiTitle0.split(","), ...cur.split(","), ...opts.words] });
+      let t = buildRuleTitle({ tags: tags.map((x) => ({ k: x.k, searches: x.searches })), mustWords, pre, hookCands: [fromCur, fromAi], okWord: (w) => !foreign(w).length && !isBlocked(w, opts.custom) && gOk(w), usedLeads: opts.usedLeads, lead: mainLead, fillers: [...aiTitle0.split(","), ...cur.split(","), ...opts.words] });
       t = tc(t);
-      if (tagsIn(t) >= 3 && !repeatedWords(t).length) {
+      if (tagsIn(t) >= 3 && !repeatedWords(t).length && startsLead(t) && gOk(t)) {
         r = { ...r, title: t };
         const mm = mustWords.filter((w) => !hasWord(t, w) && !/^(mugs?|posters?|decor|ornaments?|stickers?|canvas|prints?|hoodies?|sweatshirts?|wall)$/i.test(w));
         if (mm.length) notes.push(`UYARI: önerilen başlıkta en çok aranan kelime eksik: ${mm.join(", ")}`);
@@ -539,8 +556,13 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     }).catch(() => null);
     const t2 = cleanText(fix?.title ?? "");
     const wc2 = t2.split(/\s+/).filter(Boolean).length;
-    if (t2 && wc2 >= 12 && wc2 <= 15 && tagsIn(t2) >= Math.min(3, tagsIn(title)) && repeatedWords(t2).length <= repeatedWords(title).length && (!leadTaken(t2) || leadTaken(title)) && (personalOk(t2) || !personalOk(title))) title = t2.slice(0, 140);
+    if (t2 && wc2 >= 12 && wc2 <= 15 && tagsIn(t2) >= Math.min(3, tagsIn(title)) && repeatedWords(t2).length <= repeatedWords(title).length && (!leadTaken(t2) || leadTaken(title)) && (personalOk(t2) || !personalOk(title)) && (!mainLead || t2.toLowerCase().startsWith(mainLead) || !title.toLowerCase().startsWith(mainLead)) && (gOk(t2) || !gOk(title))) title = t2.slice(0, 140);
     else if (tagsIn(title) < 3 && (wc < 12 || wc > 15)) notes.push(`Başlık ${wc} kelime oldu; 13-14 olmalı, "Yeniden yaz" ile tekrar dene.`);
+  }
+  if (title && !gOk(title)) {
+    const kept = title.split(",").map((x) => x.trim()).filter((x) => x && gOk(x));
+    title = kept.join(", ");
+    notes.push("Başlıktan cinsiyet/aile kelimesi geçen parça çıkarıldı (unisex tişört).");
   }
   if (isBlocked(title, opts.custom)) {
     // riskli kelime: slogan ve ek ifadeler olmadan, sadece doğrulanmış etiketlerden yeniden kur
