@@ -9,6 +9,7 @@ const groups: { title: string | null; items: { href: string; label: string; tip?
     items: [
       { href: "/trendler", label: "📈 Trend Raporu" },
       { href: "/studyo", label: "🎨 Tasarım Stüdyosu" },
+      { href: "/studyo/otomatik", label: "🤖 Otomatik tasarım" },
     ],
   },
   {
@@ -61,7 +62,9 @@ export function Nav() {
           <ul className="flex flex-col gap-0.5">
             {g.items.map((it) => {
               const [hp, hq] = it.href.split("?");
-              const active = hq ? path === hp && (search.get("tur") ?? "istatistik") === new URLSearchParams(hq).get("tur") : path === it.href || path.startsWith(it.href + "/");
+              // daha özel bir menü öğesi (ör. /studyo/otomatik) eşleşiyorsa üstteki (/studyo) seçili görünmez
+              const deeper = g.items.some((o) => o.href !== it.href && o.href.startsWith(it.href + "/") && (path === o.href || path.startsWith(o.href + "/")));
+              const active = hq ? path === hp && (search.get("tur") ?? "istatistik") === new URLSearchParams(hq).get("tur") : !deeper && (path === it.href || path.startsWith(it.href + "/"));
               return (
                 <li key={it.href} className="group relative">
                   <Link
