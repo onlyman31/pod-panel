@@ -8,6 +8,7 @@ import { normalizeSettings } from "@/lib/app-settings";
 import { EtsyForm } from "./etsy-form";
 import { OpenAiForm } from "./openai-form";
 import { ClaudeForm } from "./claude-form";
+import { ErankHelpToggle } from "./erank-help";
 import { DriveOAuthForm } from "./drive-oauth-form";
 import { DriveForm } from "./drive-form";
 import { CompanyForm } from "./company-form";
@@ -35,6 +36,13 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
     supabase.from("mercury_connections").select("token_hint, updated_at").eq("owner_id", uid).maybeSingle(),
   ]);
   const { data: cl } = await supabase.from("claude_connections").select("key_hint").eq("owner_id", uid).maybeSingle();
+  const [{ data: kwUse }, { data: prefRow }] = await Promise.all([
+    supabase.rpc("kw_usage_today"),
+    supabase.from("ai_prefs").select("erank_help").eq("owner_id", uid).maybeSingle(),
+  ]);
+  const kwRows = (kwUse ?? []) as { role: string; used: number }[];
+  const kwUsed = (r: string) => kwRows.filter((x) => x.role === r).reduce((a, x) => a + x.used, 0);
+  const hasHavuz = kwRows.some((x) => x.role === "havuz");
   const st = normalizeSettings(appRow?.data);
   const pool = await loadPoolPattern(supabase);
   const shops = (shopRows ?? []) as { id: string; name: string }[];
@@ -388,6 +396,24 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
                 </form>
               </details>
             )}
+          </div>
+        </details>
+        <details className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">eRank hesapları</h2>
+            <span className="flex items-center gap-3">
+              <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">
+                Bugün: ürün {kwUsed("urun") + kwUsed("hepsi")}/200{hasHavuz ? ` · havuz ${kwUsed("havuz")}/200` : ""}
+              </span>
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
+            <p className="text-sm leading-relaxed text-muted">
+              Ürün hesabı (yeni eRank) önce yeni tasarımların ve Toplu düzelt&apos;in kelimelerini arar. Havuz hesabı (eski eRank) kelime havuzunu
+              doldurur. Her hesap günde en fazla 200 arama yapar; aramalar görünmeyen bir sekmede, insan hızında yapılır.
+            </p>
+            <ErankHelpToggle initial={!!prefRow?.erank_help} />
           </div>
         </details>
         <details className="group rounded-xl border border-line bg-white">

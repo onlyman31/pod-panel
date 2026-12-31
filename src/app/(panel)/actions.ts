@@ -958,3 +958,15 @@ export async function testConnections(): Promise<ConnTest[]> {
   };
   return Promise.all([etsy(), podbul(), driveRead(), driveWrite(), openai(), telegram()]);
 }
+
+// ───────── eRank hesapları ─────────
+
+export async function setErankHelp(on: boolean) {
+  const { supabase } = await requireUser();
+  const { data: u } = await supabase.auth.getUser();
+  if (!u.user) return { ok: false as const, error: "Giriş yok." };
+  const { error } = await supabase.from("ai_prefs").upsert({ owner_id: u.user.id, erank_help: on, updated_at: new Date().toISOString() });
+  if (error) return { ok: false as const, error: error.message };
+  revalidatePath("/ayarlar");
+  return { ok: true as const };
+}
