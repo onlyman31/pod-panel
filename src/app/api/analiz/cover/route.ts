@@ -74,7 +74,9 @@ export async function POST(req: NextRequest) {
     const { editImage, askJson } = await import("@/lib/openai");
     const checks: Check[] = [];
     let extra = "";
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    // ChatGPT köprüsünde her deneme ~2 dk: rota süresi yetmez, tek deneme (kontrol yine yapılır)
+    let maxA = 3;
+    for (let attempt = 1; attempt <= maxA; attempt++) {
       const out = await editImage({
         images: photos.map((p) => p.png),
         prompt:
@@ -86,6 +88,7 @@ export async function POST(req: NextRequest) {
         ref: `ilan ${lid}`,
         purpose: "kapak yeniden üretim",
       });
+      if (out.model === "chatgpt") maxA = 1;
       const png = await sharp(out.png).trim({ threshold: 1 }).png().toBuffer().catch(() => out.png);
       const onWhite = await sharp(png).flatten({ background: "#ffffff" }).jpeg({ quality: 90 }).toBuffer();
       const toUrl = (b: Buffer, t: string) => `data:${t};base64,${b.toString("base64")}`;

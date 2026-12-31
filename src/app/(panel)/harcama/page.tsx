@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { SourceSwitch } from "./source-switch";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,17 @@ function Card({ t, v, s }: { t: string; v: string; s: string }) {
 
 export default async function HarcamaPage() {
   const supabase = await createClient();
+  const weekAgo = new Date();
+  weekAgo.setDate(weekAgo.getDate() - 7);
+  const [{ data: pref }, { data: q }] = await Promise.all([
+    supabase.from("ai_prefs").select("image_source").maybeSingle(),
+    supabase.from("gpt_jobs").select("status").in("status", ["bekliyor", "calisiyor", "hata"]).gte("created_at", weekAgo.toISOString()),
+  ]);
+  const queue = {
+    waiting: (q ?? []).filter((x) => x.status === "bekliyor").length,
+    working: (q ?? []).filter((x) => x.status === "calisiyor").length,
+    failed: (q ?? []).filter((x) => x.status === "hata").length,
+  };
   const now = new Date();
   const today = ist(now);
   const monthStart = new Date(
@@ -110,6 +122,8 @@ export default async function HarcamaPage() {
           platform.openai.com → Usage / Billing.
         </p>
       </header>
+
+      <SourceSwitch initial={(pref?.image_source as "api" | "chatgpt") ?? "api"} queue={queue} />
 
       <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Card

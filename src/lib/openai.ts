@@ -192,7 +192,23 @@ export async function askJson<T>(opts: {
 export type ImageResult = { png: Buffer; model: string; transparent: boolean };
 
 /** Görsel üretir; açık olan ilk modeli kullanır, şeffaf arka plan desteklenmezse düz arka planla dener */
+/** Görsel kaynağı ChatGPT köprüsüyse görsel orada üretilir (ücretsiz, yavaş); harcama sayacına 0 dolar yazılır */
+async function viaBridge(opts: { prompt: string; images?: Buffer[]; width: number; height: number; transparent: boolean; quality: string; ref?: string; purpose?: string }, kind: "gorsel" | "duzenleme"): Promise<ImageResult | null> {
+  const { imageSource, chatgptImage, GptBridgeError } = await import("@/lib/gpt-bridge");
+  if ((await imageSource()) !== "chatgpt") return null;
+  try {
+    const png = await chatgptImage(opts);
+    await logUsage({ kind, model: "chatgpt", quality: opts.quality, size: `${opts.width}x${opts.height}`, ok: true, ref: opts.ref, purpose: opts.purpose, in_text: 0, in_image: 0, out_tokens: 0, web_calls: 0, cost_usd: 0 });
+    return { png, model: "chatgpt", transparent: opts.transparent };
+  } catch (e) {
+    if (e instanceof GptBridgeError) throw new AiError(e.message, "api");
+    throw e;
+  }
+}
+
 export async function generateImage(opts: { prompt: string; width: number; height: number; quality: string; ref?: string; purpose?: string }): Promise<ImageResult> {
+  const viaGpt = await viaBridge({ ...opts, transparent: true }, "gorsel");
+  if (viaGpt) return viaGpt;
   const key = await myKey();
   let lastErr: AiError | null = null;
   for (const model of IMAGE_MODELS) {
@@ -229,6 +245,8 @@ export async function generateImage(opts: { prompt: string; width: number; heigh
 
 /** Var olan görsel(ler)den yeni görsel üretir (düzenleme / stil referansı) */
 export async function editImage(opts: { images: Buffer[]; prompt: string; width: number; height: number; quality: string; ref?: string; purpose?: string }): Promise<ImageResult> {
+  const viaGpt = await viaBridge({ ...opts, transparent: !/kapak/i.test(opts.purpose ?? "") }, "duzenleme");
+  if (viaGpt) return viaGpt;
   const key = await myKey();
   let lastErr: AiError | null = null;
   for (const model of IMAGE_MODELS) {
