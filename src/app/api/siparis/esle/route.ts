@@ -8,7 +8,7 @@ import { createClient, getAuth } from "@/lib/supabase/server";
 import { getCatalog, getOrder, PodbulError, type CatalogProduct } from "@/lib/podbul";
 import { etsyFetch } from "@/lib/etsy";
 import { downloadFile, searchDesignsWide, FILE_ID_RE } from "@/lib/drive";
-import { accessToken, findOrCreateFolder, uploadLarge } from "@/lib/drive-oauth";
+import { accessToken, findOrCreateFolder, trashByPrefix, uploadLarge } from "@/lib/drive-oauth";
 
 export const maxDuration = 300;
 
@@ -241,6 +241,8 @@ export async function POST(req: NextRequest) {
       const token = await accessToken();
       const root = await findOrCreateFolder(token, "Siparişler");
       const dayId = await findOrCreateFolder(token, day, root);
+      // Aynı siparişin önceki baskı dosyası varsa çöpe atılır (sadece son hazırlanan kalır)
+      await trashByPrefix(token, dayId, `Siparis${receiptId}_`);
       await uploadLarge(token, dayId, fname, png);
       drive = { ok: true, folder: `Siparişler/${day}` };
     } catch (e) {

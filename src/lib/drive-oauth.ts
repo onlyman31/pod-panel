@@ -102,6 +102,16 @@ export async function findOrCreateFolder(token: string, name: string, parent?: s
   return r.files?.[0]?.id ?? (await createFolder(token, name, parent));
 }
 
+/** Klasördeki, adı verilen önekle başlayan (panelin yüklediği) dosyaları çöpe atar: aynı siparişin eski baskı dosyaları birikmesin */
+export async function trashByPrefix(token: string, folderId: string, prefix: string) {
+  const q = `trashed=false and '${folderId}' in parents and name contains '${prefix.replace(/'/g, "\\'")}'`;
+  const r = await api<{ files?: { id: string; name: string }[] }>(token, `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=50`);
+  for (const f of r.files ?? []) {
+    if (!f.name.startsWith(prefix)) continue;
+    await api(token, `https://www.googleapis.com/drive/v3/files/${f.id}?fields=id`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trashed: true }) }).catch(() => null);
+  }
+}
+
 /** Klasörü robot (servis) hesapla "görüntüleyen" olarak paylaşır — sadece o klasör */
 export async function shareWith(token: string, fileId: string, email: string) {
   await api(token, `https://www.googleapis.com/drive/v3/files/${fileId}/permissions?sendNotificationEmail=false`, {
