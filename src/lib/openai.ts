@@ -141,6 +141,20 @@ export async function askJson<T>(opts: {
   /** Harcama sayacı için: hangi tasarım / ilan */
   ref?: string;
 }): Promise<T> {
+  // Yazı kaynağı Claude seçiliyse (Ayarlar / Yapay zekâ harcaması) Claude'a sor; arka plan işleri (apiKey verilen) OpenAI'da kalır
+  if (!opts.apiKey) {
+    const { textSource, askClaude, claudeCost, ClaudeError } = await import("@/lib/claude");
+    if ((await textSource()) === "claude") {
+      try {
+        const r = await askClaude<T>(opts);
+        await logUsage({ kind: "yazi", model: r.model, purpose: opts.schemaName, ref: opts.ref, in_text: r.inT, out_tokens: r.outT, web_calls: r.web, cost_usd: claudeCost(r.inT, r.outT, r.web) });
+        return r.data;
+      } catch (e) {
+        if (e instanceof ClaudeError) throw new AiError(e.message, e.kind === "not_connected" ? "not_connected" : e.kind === "auth" ? "auth" : e.kind === "quota" ? "quota" : e.kind === "network" ? "network" : "api");
+        throw e;
+      }
+    }
+  }
   const key = opts.apiKey ?? (await myKey());
   type Resp = {
     output?: { type: string; content?: { type: string; text?: string }[] }[];

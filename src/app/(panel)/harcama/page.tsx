@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { SourceSwitch } from "./source-switch";
+import { SourceSwitch, TextSwitch } from "./source-switch";
 
 export const dynamic = "force-dynamic";
 
@@ -38,9 +38,10 @@ export default async function HarcamaPage() {
   const supabase = await createClient();
   const weekAgo = new Date();
   weekAgo.setDate(weekAgo.getDate() - 7);
-  const [{ data: pref }, { data: q }] = await Promise.all([
-    supabase.from("ai_prefs").select("image_source").maybeSingle(),
+  const [{ data: pref }, { data: q }, { data: cl }] = await Promise.all([
+    supabase.from("ai_prefs").select("image_source, text_source").maybeSingle(),
     supabase.from("gpt_jobs").select("status").in("status", ["bekliyor", "calisiyor", "hata"]).gte("created_at", weekAgo.toISOString()),
+    supabase.from("claude_connections").select("owner_id").maybeSingle(),
   ]);
   const queue = {
     waiting: (q ?? []).filter((x) => x.status === "bekliyor").length,
@@ -123,7 +124,10 @@ export default async function HarcamaPage() {
         </p>
       </header>
 
-      <SourceSwitch initial={(pref?.image_source as "api" | "chatgpt") ?? "api"} queue={queue} />
+      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+        <SourceSwitch initial={(pref?.image_source as "api" | "chatgpt") ?? "api"} queue={queue} />
+        <TextSwitch initial={pref?.text_source === "claude" ? "claude" : "openai"} claudeConnected={!!cl} />
+      </div>
 
       <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Card

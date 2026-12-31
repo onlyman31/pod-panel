@@ -348,6 +348,30 @@ export async function saveOpenAiKey(_prev: FormState, formData: FormData): Promi
   return { error: null, ok: true };
 }
 
+export async function saveClaudeKey(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase } = await requireUser();
+  const key = String(formData.get("key") ?? "").trim();
+  if (!/^sk-ant-[A-Za-z0-9_\-]{20,}$/.test(key)) return { error: "Bu bir Claude API anahtarına benzemiyor (sk-ant- ile başlamalı)." };
+  const { testClaudeKey, ClaudeError } = await import("@/lib/claude");
+  try {
+    await testClaudeKey(key);
+  } catch (e) {
+    return { error: e instanceof ClaudeError ? e.message : "Anahtar denenemedi." };
+  }
+  const { error } = await supabase.rpc("claude_save_key", { p_key: key });
+  if (error) return { error: "Kaydedilemedi. Tekrar dene." };
+  revalidatePath("/ayarlar");
+  revalidatePath("/harcama");
+  return { error: null, ok: true };
+}
+
+export async function deleteClaudeKey() {
+  const { supabase } = await requireUser();
+  await supabase.rpc("claude_delete_key");
+  revalidatePath("/ayarlar");
+  revalidatePath("/harcama");
+}
+
 export async function deleteOpenAiKey() {
   const { supabase } = await requireUser();
   await supabase.rpc("openai_delete_key");

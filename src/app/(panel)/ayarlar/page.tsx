@@ -1,5 +1,5 @@
 import { createClient, getAuth } from "@/lib/supabase/server";
-import { deleteDriveKey, deleteDriveOAuth, deleteEtsyOAuth, deleteOpenAiKey, deletePodbulCredentials, deleteTelegram, deleteMercuryToken } from "../actions";
+import { deleteDriveKey, deleteDriveOAuth, deleteEtsyOAuth, deleteOpenAiKey, deleteClaudeKey, deletePodbulCredentials, deleteTelegram, deleteMercuryToken } from "../actions";
 import { BrowserJobsForm, MailsForm, ProfilesForm, ShopMapForm, TitleModeForm } from "./accounts-form";
 import { loadPoolPattern } from "@/lib/rakip";
 import { TelegramForm } from "./telegram-form";
@@ -7,6 +7,7 @@ import { ConnTestButton } from "./conn-test";
 import { normalizeSettings } from "@/lib/app-settings";
 import { EtsyForm } from "./etsy-form";
 import { OpenAiForm } from "./openai-form";
+import { ClaudeForm } from "./claude-form";
 import { DriveOAuthForm } from "./drive-oauth-form";
 import { DriveForm } from "./drive-form";
 import { CompanyForm } from "./company-form";
@@ -33,6 +34,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
     supabase.from("telegram_connections").select("token_hint, chat_id").eq("owner_id", uid).maybeSingle(),
     supabase.from("mercury_connections").select("token_hint, updated_at").eq("owner_id", uid).maybeSingle(),
   ]);
+  const { data: cl } = await supabase.from("claude_connections").select("key_hint").eq("owner_id", uid).maybeSingle();
   const st = normalizeSettings(appRow?.data);
   const pool = await loadPoolPattern(supabase);
   const shops = (shopRows ?? []) as { id: string; name: string }[];
@@ -380,6 +382,38 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
                 <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
                 <form action={deleteOpenAiKey} className="mt-2 flex items-center gap-2">
                   <span className="text-xs text-muted">Anahtar panelden silinir. OpenAI hesabına dokunulmaz.</span>
+                  <button type="submit" className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white">
+                    Evet, kaldır
+                  </button>
+                </form>
+              </details>
+            )}
+          </div>
+        </details>
+        <details className="group rounded-xl border border-line bg-white">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+            <h2 className="font-display text-base font-bold">Yapay zekâ (Claude) · yazı işleri</h2>
+            <span className="flex items-center gap-3">
+              {cl ? (
+                <span className="rounded-full bg-ok-bg px-2 py-1 text-xs font-semibold text-ok">Bağlı · ••••{cl.key_hint}</span>
+              ) : (
+                <span className="rounded-full bg-[#f0f2f5] px-2 py-1 text-xs font-semibold text-muted">Bağlı değil</span>
+              )}
+              <span className="text-muted transition-transform group-open:rotate-90" aria-hidden>›</span>
+            </span>
+          </summary>
+          <div className="flex flex-col gap-3 border-t border-line px-5 pb-5 pt-4">
+            <p className="text-sm leading-relaxed text-muted">
+              Bağlanınca fikir bulma, SEO ve kalite kontrolü gibi yazı işleri Claude&apos;da (Claude Haiku 5.5) çalışabilir; harcama Claude
+              kredinden düşer. Hangisinin kullanılacağını &quot;Yapay zekâ harcaması&quot; sayfasından seçersin. Anahtarı
+              (console.anthropic.com → API Keys) sadece buraya yapıştır, başka yere yazma.
+            </p>
+            <ClaudeForm connected={!!cl} />
+            {cl && (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted">Bağlantıyı kaldır</summary>
+                <form action={deleteClaudeKey} className="mt-2 flex items-center gap-2">
+                  <span className="text-xs text-muted">Anahtar panelden silinir, yazı işleri OpenAI&apos;a döner. Claude hesabına dokunulmaz.</span>
                   <button type="submit" className="h-11 shrink-0 cursor-pointer rounded-lg bg-warn px-3 text-sm font-semibold text-white">
                     Evet, kaldır
                   </button>
