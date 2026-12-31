@@ -496,7 +496,8 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     const OTHER = /\b(box|boxes|basket|baskets|candle|candles|bag|bags|earrings?|necklaces?|bracelets?|jewelry|wreaths?|banner|garland|keychains?|magnets?|cups?|bottles?|apron|bib|planner|journal|notebook|socks|blanket)\b/;
     const SMALLW = new Set(["and", "for", "the", "with", "of", "to", "in", "on", "a", "an", "day", "gift", "gifts", "shirt", "tee", "tshirt", "colors", "comfort"]);
     const vocab = new Set([...opts.words, ...opts.seeds, opts.concept.toLowerCase()].flatMap((x) => x.toLowerCase().split(/[^a-z0-9]+/)).map(stem0));
-    const odd = (k: string) => k.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !SMALLW.has(w) && !GENERIC.has(w) && !LOOSE.has(w) && !vocab.has(stem0(w)));
+    // 3 harfli kelimeler ("dog", "cat") ve sayılar ("67") da denetlenir
+    const odd = (k: string) => k.split(/[^a-z0-9]+/).filter((w) => (w.length >= 3 || /\d/.test(w)) && !SMALLW.has(w) && !GENERIC.has(w) && !LOOSE.has(w) && !vocab.has(stem0(w)));
     const wrong = (k: string) => OTHER.test(k) || odd(k).length > 0;
     // yedek havuzu: güçlü havuz + tasarıma uyan, ayda ≥150 aranan tüm doğrulanmış kelimeler (en ilgili / en çok arananlar önce)
     const backup = [
