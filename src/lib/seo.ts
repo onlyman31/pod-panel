@@ -497,11 +497,21 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     const SMALLW = new Set(["and", "for", "the", "with", "of", "to", "in", "on", "a", "an", "day", "gift", "gifts", "shirt", "tee", "tshirt", "colors", "comfort"]);
     const vocab = new Set([...opts.words, ...opts.seeds, opts.concept.toLowerCase()].flatMap((x) => x.toLowerCase().split(/[^a-z0-9]+/)).map(stem0));
     const odd = (k: string) => k.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !SMALLW.has(w) && !GENERIC.has(w) && !LOOSE.has(w) && !vocab.has(stem0(w)));
-    const bad = tags.filter((t) => OTHER.test(t.k) || odd(t.k).length > 0);
+    const wrong = (k: string) => OTHER.test(k) || odd(k).length > 0;
+    // yedek havuzu: güçlü havuz + tasarıma uyan, ayda ≥150 aranan tüm doğrulanmış kelimeler (en ilgili / en çok arananlar önce)
+    const backup = [
+      ...strongPool,
+      ...scored
+        .filter((x) => x.r.avg_searches >= 150 && tagOk(x.r) && trueForDesign(x.r.keyword) && styleOk(x.r.keyword) && !NOT_THIS_PRODUCT.test(x.r.keyword) && fits(x.r.keyword))
+        .sort((a, b) => b.rel - a.rel || b.r.avg_searches - a.r.avg_searches)
+        .map((x) => x.r),
+    ];
+    // çıkarılacaklar: yanlış etiketler + ayda 100'ün altında aranan zayıf etiketler (yerine daha iyisi varsa)
+    const bad = [...tags.filter((t) => wrong(t.k)), ...tags.filter((t) => !wrong(t.k) && t.searches < 100 && !PRODUCT_TAG.test(t.k)).sort((a, b) => a.searches - b.searches)];
     if (bad.length) {
       const removed: string[] = [];
       for (const b0 of bad) {
-        const rep = strongPool.find(
+        const rep = backup.find(
           (c) =>
             !tags.some((t) => t.k === c.keyword || prefixDup(t.k, c.keyword)) &&
             !keys.has(dupKey(c.keyword)) &&
@@ -516,8 +526,8 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
         keys.add(dupKey(rep.keyword));
         removed.push(b0.k);
       }
-      if (removed.length) notes.push(`Kalite kontrolü: ${removed.join(", ")} çıkarıldı (başka ürün ya da tasarımla ilgisiz kelime), yerine eRank'te güçlü etiket kondu.`);
-      const left = tags.filter((t) => OTHER.test(t.k) || odd(t.k).length > 0).map((t) => t.k);
+      if (removed.length) notes.push(`Kalite kontrolü: ${removed.join(", ")} çıkarıldı (başka ürün, tasarımla ilgisiz kelime ya da az aranan), yerine eRank'te güçlü etiket kondu.`);
+      const left = tags.filter((t) => wrong(t.k)).map((t) => t.k);
       if (left.length) notes.push(`Kalite kontrolü: ${left.join(", ")} için uygun yedek bulunamadı, kontrol et.`);
     }
   }
