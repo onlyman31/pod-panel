@@ -519,11 +519,17 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
             !OTHER.test(c.keyword) &&
             !odd(c.keyword).length,
         );
-        if (!rep) continue; // yerine konacak uygun etiket yoksa 13'ü bozmamak için eskisi kalır (notta yazar)
+        // ikinci tur: "aynı çekirdek" kuralı gevşer (ör. valentine gift varken valentine shirt), ürün / cinsiyet / yakın etiket kuralları aynen
+        const rep2 =
+          rep ??
+          backup
+            .filter((c) => c.avg_searches >= 150 && !tags.some((t) => t.k === c.keyword || prefixDup(t.k, c.keyword)) && !keys.has(dupKey(c.keyword)) && !wrong(c.keyword))
+            .sort((x, y) => y.avg_searches - x.avg_searches)[0];
+        if (!rep2) continue; // yerine konacak uygun etiket yoksa 13'ü bozmamak için eskisi kalır (notta yazar)
         const idx = tags.findIndex((t) => t.k === b0.k);
         keys.delete(dupKey(b0.k));
-        tags[idx] = { k: rep.keyword, searches: rep.avg_searches, competition: rep.competition, peak: rep.peak };
-        keys.add(dupKey(rep.keyword));
+        tags[idx] = { k: rep2.keyword, searches: rep2.avg_searches, competition: rep2.competition, peak: rep2.peak };
+        keys.add(dupKey(rep2.keyword));
         removed.push(b0.k);
       }
       if (removed.length) notes.push(`Kalite kontrolü: ${removed.join(", ")} çıkarıldı (başka ürün, tasarımla ilgisiz kelime ya da az aranan), yerine eRank'te güçlü etiket kondu.`);
