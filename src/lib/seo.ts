@@ -524,8 +524,21 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
           rep ??
           backup
             .filter((c) => c.avg_searches >= 150 && !tags.some((t) => t.k === c.keyword || prefixDup(t.k, c.keyword)) && !keys.has(dupKey(c.keyword)) && !wrong(c.keyword))
+            .sort((x, y) => y.avg_searches - x.avg_searches)[0] ??
+          // üçüncü tur: tüm doğrulanmış havuzdan, tasarımın ana kelimesini içeren, ayda ≥100 aranan herhangi bir uygun etiket
+          ok
+            .filter((c) => c.avg_searches >= 100 && tagOk(c) && anchored(c.keyword) && !NOT_THIS_PRODUCT.test(c.keyword) && !tags.some((t) => t.k === c.keyword || prefixDup(t.k, c.keyword)) && !keys.has(dupKey(c.keyword)) && !wrong(c.keyword))
             .sort((x, y) => y.avg_searches - x.avg_searches)[0];
-        if (!rep2) continue; // yerine konacak uygun etiket yoksa 13'ü bozmamak için eskisi kalır (notta yazar)
+        if (!rep2) {
+          // yanlış etiket (başka ürün / ilgisiz kelime) hiçbir koşulda kalmaz: yedek yoksa çıkarılır; zayıf etiket ise kalır
+          if (wrong(b0.k)) {
+            const idx = tags.findIndex((t) => t.k === b0.k);
+            keys.delete(dupKey(b0.k));
+            tags.splice(idx, 1);
+            removed.push(b0.k);
+          }
+          continue;
+        }
         const idx = tags.findIndex((t) => t.k === b0.k);
         keys.delete(dupKey(b0.k));
         tags[idx] = { k: rep2.keyword, searches: rep2.avg_searches, competition: rep2.competition, peak: rep2.peak };
