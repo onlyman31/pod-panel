@@ -672,6 +672,44 @@ Return only the title.`,
         naturalTitle = true;
         notes.push(`Doğal başlık küçük bir kurala tam uymadı (${softIssues(best.t).join("; ")}); yine de en iyi deneme kullanıldı.`);
       }
+      // Yapay zekâ 4 denemede de sert kurala takıldıysa: virgül listesi yerine etiketlerden doğal kalıp kurulur
+      // "[ana etiket] Shirt: Comfort Colors [ikinci etiket] Tee, [hediye etiketi]"
+      if (!naturalTitle) {
+        const wordsOf = (x: string) => x.toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
+        const PROD = /^(shirts?|tees?|t-?shirts?|tshirts?|comfort|colors?)$/;
+        const core = (x: string) => wordsOf(x).filter((w) => !PROD.test(w)).join(" ");
+        const cands = [...tags].filter((x) => !PRODUCT_TAG.test(x.k) && core(x.k)).sort((a, b) => b.searches - a.searches).map((x) => core(x.k));
+        const firstOpts = [...(mainLead ? [mainLead] : useSlogan ? [slogan.toLowerCase()] : []), ...cands.filter((c) => !/\bgifts?\b/.test(c))];
+        outer: for (const f of firstOpts.slice(0, 6)) {
+          const used = new Set(wordsOf(f));
+          const pick = (pred: (c: string) => boolean) => {
+            const c = cands.find((c) => c !== f && pred(c) && wordsOf(c).every((w) => !used.has(w) && !["shirt", "tee", "comfort", "colors"].includes(w)));
+            if (c) wordsOf(c).forEach((w) => used.add(w));
+            return c;
+          };
+          const second = pick((c) => !/\bgifts?\b/.test(c));
+          const gift = pick((c) => /\bgifts?\b/.test(c));
+          const variants = [
+            [f + " Shirt", "Comfort Colors " + (second ?? "") + " Tee", gift ?? ""],
+            [f + " Shirt", "Comfort Colors " + (second ?? "") + " Tee"],
+            [f + " Shirt", "Comfort Colors Tee", gift ?? ""],
+          ];
+          for (const v of variants) {
+            // zorunlu kelimeler eksikse ikinci parçaya eklenir ("Comfort Colors Candy Box ... Tee")
+            const have = new Set(v.flatMap((x) => wordsOf(x)));
+            const miss = mustWords.filter((w) => !have.has(w.toLowerCase()));
+            if (miss.length && v[1]) v[1] = v[1].replace(/^Comfort Colors /, "Comfort Colors " + miss.join(" ") + " ");
+            let t = v.map((x) => x.replace(/\s+/g, " ").trim()).filter((x) => x.split(" ").length >= 2);
+            const t2 = tc(t[0] + (t.length > 1 ? ": " + t.slice(1).join(", ") : ""));
+            if (!hardWhy(t2)) {
+              r = { ...r, title: t2 };
+              naturalTitle = true;
+              notes.push("Doğal başlık yapay zekâdan tutmadı; etiketlerden doğal kalıpla kuruldu.");
+              break outer;
+            }
+          }
+        }
+      }
       if (!naturalTitle) notes.push("Doğal başlık kurala uymadı; eski kural başlığı kullanıldı.");
     }
     if (!naturalTitle) {
