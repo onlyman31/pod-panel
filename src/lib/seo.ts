@@ -222,7 +222,7 @@ export async function writeSeo(opts: {
 }): Promise<{ title: string; tags: SeoTag[]; intro: string; print: string; notes: string[] }> {
   const personal = opts.personal ?? "none";
   const notes: string[] = [];
-  const isTee = /shirt|tee/i.test(opts.productLabel);
+  const isTee = /shirt|tee|tişört|tisort|sweatshirt|longsleeve/i.test(opts.productLabel);
   const gOk = (t: string) => (isTee ? genderFree(t, opts.words) : !GENDER.test(t));
   const mainLead = opts.lead && gOk(opts.lead) ? opts.lead.toLowerCase().trim() : "";
   const ok = opts.pool.filter((r) => tagEligible(r) && !isBlocked(r.keyword, opts.custom));
