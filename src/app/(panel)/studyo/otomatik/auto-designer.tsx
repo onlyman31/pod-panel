@@ -77,12 +77,13 @@ export function AutoDesigner({ shops, lists, occasions, products }: { shops: { i
         type Seo = { status?: string; partial?: boolean; tags?: unknown[]; title?: string };
         const ok = (s?: Seo | null) => !!s && s.status === "ready" && (s.tags?.length ?? 0) >= 13 && !!s.title;
         let s = (await post<{ seo?: Seo }>("/api/designs/seo", { designId: id }))?.seo ?? null;
-        for (let k = 0; k < 8 && !ok(s) && s && (s.status === "waiting" || s.partial) && !stop.current; k++) {
-          set(i, { step: `SEO: eRank kelimeleri bekleniyor (${k + 1}/8)` });
+        // eRank kelimeleri gelene kadar pes etmeden bekler (en fazla 90 dk), sonra kuyruğa ve taslağa kendisi devam eder
+        for (let k = 0; k < 120 && !ok(s) && s && (s.status === "waiting" || s.partial) && !stop.current; k++) {
+          set(i, { step: `SEO: eRank kelimeleri bekleniyor (${Math.round(((k + 1) * 45) / 60)} dk)` });
           await sleep(45_000);
           s = (await post<{ seo?: Seo }>("/api/designs/seo", { designId: id }))?.seo ?? s;
         }
-        if (!ok(s)) throw new Error("SEO 13/13 olmadı; eRank kelimeleri gelince Stüdyo'dan tamamlanır");
+        if (!ok(s)) throw new Error("SEO 90 dakikada tamamlanamadı (eRank köprüsü çalışıyor mu?); kelimeler gelince Stüdyo'dan tamamlanır");
         const q = await post("/api/otomatik", { action: "queue", id });
         if (!q?.ok) throw new Error(q?.error ?? "Kuyruğa alınamadı");
         ready.push(id);

@@ -489,6 +489,38 @@ Never use brand, team, celebrity, character, movie, song names or trademarks, th
     }
   }
 
+  // SEO KALİTE KONTROLÜ (Ercan, 31 Ara 2026: "her tasarımda SEO bozuk mu olacak… kontrollerini de yapsın"):
+  // başlığa geçmeden önce etiketler denetlenir; başka ürün etiketi ("valentines day gift box") ve tasarımda/arama
+  // tohumlarında hiç geçmeyen tuhaf kelimeli etiket ("lucid comfort colors") çıkarılır, yerine güçlü havuzdan uygunu konur.
+  if (isTee) {
+    const OTHER = /\b(box|boxes|basket|baskets|candle|candles|bag|bags|earrings?|necklaces?|bracelets?|jewelry|wreaths?|banner|garland|keychains?|magnets?|cups?|bottles?|apron|bib|planner|journal|notebook|socks|blanket)\b/;
+    const SMALLW = new Set(["and", "for", "the", "with", "of", "to", "in", "on", "a", "an", "day", "gift", "gifts", "shirt", "tee", "tshirt", "colors", "comfort"]);
+    const vocab = new Set([...opts.words, ...opts.seeds, opts.concept.toLowerCase()].flatMap((x) => x.toLowerCase().split(/[^a-z0-9]+/)).map(stem0));
+    const odd = (k: string) => k.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !SMALLW.has(w) && !GENERIC.has(w) && !LOOSE.has(w) && !vocab.has(stem0(w)));
+    const bad = tags.filter((t) => OTHER.test(t.k) || odd(t.k).length > 0);
+    if (bad.length) {
+      const removed: string[] = [];
+      for (const b0 of bad) {
+        const rep = strongPool.find(
+          (c) =>
+            !tags.some((t) => t.k === c.keyword || prefixDup(t.k, c.keyword)) &&
+            !keys.has(dupKey(c.keyword)) &&
+            !usedCore().has(core(c.keyword)) &&
+            !OTHER.test(c.keyword) &&
+            !odd(c.keyword).length,
+        );
+        if (!rep) continue; // yerine konacak uygun etiket yoksa 13'ü bozmamak için eskisi kalır (notta yazar)
+        const idx = tags.findIndex((t) => t.k === b0.k);
+        keys.delete(dupKey(b0.k));
+        tags[idx] = { k: rep.keyword, searches: rep.avg_searches, competition: rep.competition, peak: rep.peak };
+        keys.add(dupKey(rep.keyword));
+        removed.push(b0.k);
+      }
+      if (removed.length) notes.push(`Kalite kontrolü: ${removed.join(", ")} çıkarıldı (başka ürün ya da tasarımla ilgisiz kelime), yerine eRank'te güçlü etiket kondu.`);
+      const left = tags.filter((t) => OTHER.test(t.k) || odd(t.k).length > 0).map((t) => t.k);
+      if (left.length) notes.push(`Kalite kontrolü: ${left.join(", ")} için uygun yedek bulunamadı, kontrol et.`);
+    }
+  }
   let naturalTitle = false;
   const tagsIn = (t: string) => tags.filter((x) => (" " + t.toLowerCase().replace(/[^a-z0-9]+/g, " ") + " ").includes(" " + x.k + " ")).length;
   const aiTitle0 = cleanText(r.title ?? "");
