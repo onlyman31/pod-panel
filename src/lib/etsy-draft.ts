@@ -292,6 +292,17 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
   const { data: mrows } = await supabase.from("design_mockups").select("id, template_name, storage_path, sort").eq("design_id", designId).order("sort");
   const mocks = (mrows ?? []) as MockRow[];
   if (!mocks.length) throw new EtsyError("Mockup yok.", "api");
+  // Video şart (Ercan, 1 Oca 2027): videosu yoksa önce üretilir; üretilemezse Etsy'ye hiç gönderilmez
+  let video = d.video as { path?: string; at?: string } | null;
+  if (!video?.path) {
+    await setState({ step: "Video üretiliyor" });
+    try {
+      const { buildDesignVideo } = await import("@/lib/design-video");
+      video = await buildDesignVideo(designId);
+    } catch (e) {
+      throw new EtsyError(`Video üretilemedi (${e instanceof Error ? e.message : "hata"}); videosuz Etsy'ye gönderilmez.`, "api");
+    }
+  }
   const { data: trows } = await supabase.from("mockup_templates").select("name, color, kind");
   const cover = pickCover(mocks, (trows ?? []) as TplRow[], n, prev?.cover ?? rakipCover(mocks, (trows ?? []) as TplRow[], mk));
   const ordered = galleryOrder(mocks, (trows ?? []) as TplRow[], cover);
@@ -370,7 +381,7 @@ export async function sendDraft(designId: string, setState: (s: Partial<EtsyStat
 
   // 2) mockuplar (kapak önce) + chartlar + video
   const tcolor = new Map(((trows ?? []) as TplRow[]).map((t) => [t.name, t.color]));
-  const pushed = await pushMedia(shop, lid, ordered, tpl, d.video as { path?: string; at?: string } | null, setState, cleanTitle(seo.title), (nm) => tcolor.get(nm));
+  const pushed = await pushMedia(shop, lid, ordered, tpl, video, setState, cleanTitle(seo.title), (nm) => tcolor.get(nm));
   notes.push(...pushed.notes);
   await setState({ media: pushed.media });
 
