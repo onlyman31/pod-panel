@@ -256,7 +256,6 @@ export function OrdersView({
                         🖼 Baskı dosyasını hazırla
                       </Link>
                     )}
-                    {o.status === "ExternalOrder" && <MappingHint row={o} rules={rules} />}
                     {(o.status === "PendingPayment" || o.status === "Created") && <PayBox orderId={o.id} productCost={o.productCost} />}
                   </td>
                   <td className="px-4 py-3">
