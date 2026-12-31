@@ -8,6 +8,7 @@ import { createClient, getAuth } from "@/lib/supabase/server";
 import { getCatalog, getOrder, PodbulError, type CatalogProduct } from "@/lib/podbul";
 import { etsyFetch } from "@/lib/etsy";
 import { downloadFile, searchDesignsWide, FILE_ID_RE } from "@/lib/drive";
+import { accessToken, findOrCreateFolder, uploadLarge } from "@/lib/drive-oauth";
 
 export const maxDuration = 300;
 
@@ -233,11 +234,24 @@ export async function POST(req: NextRequest) {
     const { data: signed } = await supabase.storage.from("designs").createSignedUrl(path, 7 * 86400, { download: fname });
     if (!signed?.signedUrl) return NextResponse.json({ ok: false, error: "İndirme bağlantısı oluşturulamadı." });
 
+    // Drive'a da kaydedilir (Ercan, 31 Ara 2026): Drive'ım/Siparişler/<sipariş tarihi, Türkiye saati>/
+    let drive: { ok: boolean; folder?: string; error?: string } = { ok: false };
+    try {
+      const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Istanbul", year: "numeric", month: "2-digit", day: "2-digit" }).format(order.orderCreatedDate ? new Date(order.orderCreatedDate) : new Date());
+      const token = await accessToken();
+      const root = await findOrCreateFolder(token, "Siparişler");
+      const dayId = await findOrCreateFolder(token, day, root);
+      await uploadLarge(token, dayId, fname, png);
+      drive = { ok: true, folder: `Siparişler/${day}` };
+    } catch (e) {
+      drive = { ok: false, error: e instanceof Error ? e.message : "Drive'a kaydedilemedi." };
+    }
+
     // Seçilen tasarımı ilana bağla: aynı ilanın sonraki siparişinde kendiliğinden gelir
     if (b.listingId && Number.isFinite(b.listingId)) {
       await supabase.from("listing_designs").upsert({ listing_id: b.listingId, drive_id: b.design.driveId ?? null, storage_path: b.design.driveId ? null : (b.design.storagePath ?? null), name: String(b.designName ?? "").slice(0, 300), updated_at: new Date().toISOString() });
     }
-    return NextResponse.json({ ok: true, url: signed.signedUrl, fileName: fname, dpi, factor: f });
+    return NextResponse.json({ ok: true, url: signed.signedUrl, fileName: fname, dpi, factor: f, drive });
   } catch (e) {
     return NextResponse.json({ ok: false, error: e instanceof PodbulError ? e.message : e instanceof Error ? e.message : "Hata" });
   }

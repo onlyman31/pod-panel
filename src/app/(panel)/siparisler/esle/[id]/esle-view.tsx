@@ -141,7 +141,7 @@ export function Editor({ d }: { d: Data }) {
   };
 
   const [busy, start] = useTransition();
-  const [res, setRes] = useState<{ ok: boolean; error?: string; url?: string; fileName?: string; dpi?: number; factor?: number } | null>(null);
+  const [res, setRes] = useState<{ ok: boolean; error?: string; url?: string; fileName?: string; dpi?: number; factor?: number; drive?: { ok: boolean; folder?: string; error?: string } } | null>(null);
   const ready = !!(product && size && color && design && d.etsy);
   const send = () =>
     start(async () => {
@@ -322,6 +322,7 @@ export function Editor({ d }: { d: Data }) {
             {res?.ok && res.url ? (
               <div className="mb-2 flex flex-col gap-2 rounded-lg bg-ok-bg px-3 py-2.5 text-[12.5px] text-ok">
                 <b>✓ Baskı dosyası hazır · {res.dpi} DPI{res.dpi && res.dpi < 300 ? " (300'ün altında, kontrol et)" : ""}</b>
+                {res.drive && (res.drive.ok ? <span className="font-semibold">📁 Drive&apos;a kaydedildi: Drive&apos;ım/{res.drive.folder}</span> : <span className="font-semibold text-warn">Drive&apos;a kaydedilemedi: {res.drive.error}</span>)}
                 <a href={res.url} className="inline-flex h-10 items-center justify-center rounded-lg bg-[#16a34a] text-sm font-semibold text-white hover:brightness-110">⬇ Dosyayı indir</a>
                 <span className="font-normal text-[#2f5d3a]">Podbul&apos;da siparişi aç → Ürünü Eşle → aynı ürün/beden/renk → Tasarım Yükle → bu dosyayı seç → &quot;Genişliği doldur&quot;. Dosya Podbul kutusunun tam ölçüsünde, yerleşim ve bedene göre küçültme içinde.</span>
               </div>

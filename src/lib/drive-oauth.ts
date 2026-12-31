@@ -95,6 +95,13 @@ export async function createFolder(token: string, name: string, parent?: string)
   return r.id;
 }
 
+/** Adıyla klasör bulur (yalnız panelin açtığı klasörleri görür: drive.file izni), yoksa açar */
+export async function findOrCreateFolder(token: string, name: string, parent?: string) {
+  const q = `mimeType='${FOLDER_MIME}' and trashed=false and name='${name.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}' and '${parent ?? "root"}' in parents`;
+  const r = await api<{ files?: { id: string }[] }>(token, `https://www.googleapis.com/drive/v3/files?q=${encodeURIComponent(q)}&fields=files(id)&pageSize=1&orderBy=createdTime`);
+  return r.files?.[0]?.id ?? (await createFolder(token, name, parent));
+}
+
 /** Klasörü robot (servis) hesapla "görüntüleyen" olarak paylaşır — sadece o klasör */
 export async function shareWith(token: string, fileId: string, email: string) {
   await api(token, `https://www.googleapis.com/drive/v3/files/${fileId}/permissions?sendNotificationEmail=false`, {
