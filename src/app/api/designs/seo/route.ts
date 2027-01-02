@@ -124,6 +124,8 @@ export async function POST(req: NextRequest) {
       quotaOut = used >= 200;
     }
     if (waiting.length && !quotaOut) return save({ status: "waiting", seeds, words });
+    // hak bittiyse ve elde 13/13 hazır SEO varsa eksik veriyle onu bozma (Ercan, 2 Oca 2027)
+    if (quotaOut && prev?.status === "ready" && (prev.tags?.length ?? 0) >= 13) return NextResponse.json({ ok: true, seo: prev });
 
     // 3) Doğrulanmış kelime havuzu
     const { data: bankBySeed } = await supabase
@@ -148,7 +150,10 @@ export async function POST(req: NextRequest) {
     const SKIP = new Set(["shirt", "shirts", "tee", "tees", "tshirt", "funny", "cute", "vintage", "retro", "graphic", "comfort", "colors", "gift", "gifts", "design", "lover", "style", "cozy"]);
     const tokens = [...new Set([...words.flatMap((x) => x.split(" ")), ...seeds.flatMap((x) => x.split(" "))])]
       .map((x) => x.replace(/[^a-z0-9]/g, ""))
+      // çoğul ek atılır: "valentines" → "valentine" (yoksa "valentine shirt" gibi güçlü kelimeler havuza girmiyordu)
+      .map((x) => (x.length > 4 && x.endsWith("s") && !x.endsWith("ss") ? x.slice(0, -1) : x))
       .filter((x) => x.length >= 4 && !SKIP.has(x))
+      .filter((x, i, a) => a.indexOf(x) === i)
       .slice(0, 12);
     const { data: related } = tokens.length
       ? await supabase
