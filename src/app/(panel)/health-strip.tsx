@@ -11,12 +11,17 @@ const fmt = (h: number) => (h >= 48 ? `${Math.round(h / 24)} gündür` : `${Math
 async function staleWarnings(): Promise<string[]> {
   try {
     const supabase = await createClient();
-    const [radar, seed, pending] = await Promise.all([
+    const [radar, seed, pending, poolPending, pref] = await Promise.all([
       supabase.from("trend_radar").select("created_at").order("created_at", { ascending: false }).limit(1).maybeSingle(),
       supabase.from("keyword_seeds").select("done_at").not("done_at", "is", null).order("done_at", { ascending: false }).limit(1).maybeSingle(),
-      supabase.from("keyword_seeds").select("seed", { count: "exact", head: true }).eq("status", "pending"),
+      // havuz elle başlatıldığı için "ilerlemiyor" uyarısı sadece ürün işlerine (yeni tasarım, Toplu düzelt) bakar
+      supabase.from("keyword_seeds").select("seed", { count: "exact", head: true }).eq("status", "pending").gte("priority", 20),
+      supabase.from("keyword_seeds").select("seed", { count: "exact", head: true }).eq("status", "pending").lt("priority", 20),
+      supabase.from("ai_prefs").select("pool_on").maybeSingle(),
     ]);
     const warns: string[] = [];
+    const pw = poolPending.count ?? 0;
+    if (pw > 0 && !pref.data?.pool_on) warns.push(`Kelime havuzunda ${pw.toLocaleString("tr-TR")} kelime aranmadı. Başlatmak için: Ayarlar → eRank hesapları → ▶ Başlat`);
     const rh = hoursSince(radar.data?.created_at as string | undefined);
     if (rh != null && rh > RADAR_H) warns.push(`Pod Trend Radar okuyucu ${fmt(rh)} yeni veri göndermedi. Bilgisayarda okuyucu açık mı?`);
     const sh = hoursSince(seed.data?.done_at as string | undefined);

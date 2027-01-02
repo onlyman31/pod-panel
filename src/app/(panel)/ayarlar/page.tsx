@@ -9,6 +9,7 @@ import { EtsyForm } from "./etsy-form";
 import { OpenAiForm } from "./openai-form";
 import { ClaudeForm } from "./claude-form";
 import { ErankHelpToggle } from "./erank-help";
+import { PoolRun } from "./pool-run";
 import { DriveOAuthForm } from "./drive-oauth-form";
 import { DriveForm } from "./drive-form";
 import { CompanyForm } from "./company-form";
@@ -36,9 +37,10 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
     supabase.from("mercury_connections").select("token_hint, updated_at").eq("owner_id", uid).maybeSingle(),
   ]);
   const { data: cl } = await supabase.from("claude_connections").select("key_hint").eq("owner_id", uid).maybeSingle();
-  const [{ data: kwUse }, { data: prefRow }] = await Promise.all([
+  const [{ data: kwUse }, { data: prefRow }, { count: poolWaiting }] = await Promise.all([
     supabase.rpc("kw_usage_today"),
-    supabase.from("ai_prefs").select("erank_help").eq("owner_id", uid).maybeSingle(),
+    supabase.from("ai_prefs").select("erank_help, pool_on").eq("owner_id", uid).maybeSingle(),
+    supabase.from("keyword_seeds").select("seed", { count: "exact", head: true }).eq("status", "pending").lt("priority", 20),
   ]);
   const kwRows = (kwUse ?? []) as { role: string; used: number }[];
   const kwUsed = (r: string) => kwRows.filter((x) => x.role === r).reduce((a, x) => a + x.used, 0);
@@ -413,6 +415,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/ayarlar
               Ürün hesabı (yeni eRank) önce yeni tasarımların ve Toplu düzelt&apos;in kelimelerini arar. Havuz hesabı (eski eRank) kelime havuzunu
               doldurur. Her hesap günde en fazla 200 arama yapar; aramalar görünmeyen bir sekmede, insan hızında yapılır.
             </p>
+            <PoolRun initial={!!prefRow?.pool_on} waiting={poolWaiting ?? 0} />
             <ErankHelpToggle initial={!!prefRow?.erank_help} />
           </div>
         </details>

@@ -961,6 +961,17 @@ export async function testConnections(): Promise<ConnTest[]> {
 
 // ───────── eRank hesapları ─────────
 
+/** Kelime havuzu araması elle başlatılır/durdurulur (Ercan, 2 Oca 2027) */
+export async function setPoolOn(on: boolean) {
+  const { supabase } = await requireUser();
+  const { data: u } = await supabase.auth.getUser();
+  if (!u.user) return { ok: false as const, error: "Giriş yok." };
+  const { error } = await supabase.from("ai_prefs").upsert({ owner_id: u.user.id, pool_on: on, updated_at: new Date().toISOString() });
+  if (error) return { ok: false as const, error: error.message };
+  revalidatePath("/", "layout");
+  return { ok: true as const };
+}
+
 export async function setErankHelp(on: boolean) {
   const { supabase } = await requireUser();
   const { data: u } = await supabase.auth.getUser();
