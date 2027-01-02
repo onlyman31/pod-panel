@@ -116,7 +116,14 @@ export async function POST(req: NextRequest) {
     const waiting = seeds.filter((s) => (known.get(s) ?? "pending") === "pending");
     // bu tasarımın beklediği kelimeler sıranın EN başına alınır (30): toplu rakip ve Toplu düzelt (20) kelimelerinin arkasında beklemesin (Ercan, 30 Ara 2026)
     if (waiting.length) await supabase.from("keyword_seeds").update({ priority: 30 }).in("seed", waiting).eq("status", "pending");
-    if (waiting.length) return save({ status: "waiting", seeds, words });
+    // Ürün hesabının bugünkü eRank hakkı bittiyse beklemek boşuna (yarına kadar aranmaz): havuzdaki doğrulanmış kelimelerle devam edilir (Ercan, 2 Oca 2027)
+    let quotaOut = false;
+    if (waiting.length) {
+      const { data: use } = await supabase.rpc("kw_usage_today");
+      const used = ((use ?? []) as { role: string; used: number }[]).filter((x) => x.role === "urun").reduce((a, x) => a + x.used, 0);
+      quotaOut = used >= 200;
+    }
+    if (waiting.length && !quotaOut) return save({ status: "waiting", seeds, words });
 
     // 3) Doğrulanmış kelime havuzu
     const { data: bankBySeed } = await supabase
@@ -233,8 +240,9 @@ Type the name or text you want in the Personalization box. Please double-check s
       if (extraSeeds.length) await supabase.from("keyword_seeds").update({ priority: 30 }).in("seed", extraSeeds).eq("status", "pending");
       // ek aramalardan hâlâ eRank'te aranmayı bekleyen varsa: gelince tekrar yazılır
       const { data: st2 } = await supabase.from("keyword_seeds").select("status").in("seed", extraSeeds);
-      partial = (st2 ?? []).some((x) => x.status === "pending") || extraSeeds.length > extraPrev.length;
+      partial = (st2 ?? []).some((x) => x.status === "pending") || extraSeeds.length > extraPrev.length || quotaOut;
     }
+    if (quotaOut) partial = true;
     return save({ status: "ready", seeds, words, title: w.title, tags: w.tags, intro: w.intro, print: w.print, materials: MATERIALS, description, notes: w.notes, pool: pool.length, extraSeeds, partial, generatedAt: new Date().toISOString() });
   } catch (e) {
     const msg = e instanceof AiError ? e.message : "SEO yazılamadı, tekrar dene.";
