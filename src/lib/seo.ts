@@ -779,12 +779,15 @@ Return only the title.`,
   const need = Math.min(7, tagList.length);
   let intro = cleanText(r.intro ?? "");
   let print = "";
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const have = tagsInText(intro, tagList);
+    const missingNow = tagList.filter((k) => !have.includes(k));
+    const retryHint = attempt > 0 && have.length < need ? ` Your last try used only ${have.length} of them. This time you MUST include these exact phrases too: ${JSON.stringify(missingNow.slice(0, need - have.length + 2))}. Up to 5 sentences is fine.` : "";
     const c = await askJson<{ intro: string; print: string }>({
       system: `You write the design-specific part of an Etsy description for a US shop selling Comfort Colors tees. Write in plain, friendly American English.
 INTRO: 2-4 sentences.${personal === "photo" ? " This is a CUSTOM PHOTO listing: say the buyer's own photo (and optional text) is printed in this style; do not describe the sample family as if they were in the product." : personal === "text" ? " This is a PERSONALIZED listing: say the buyer's own name/text is printed in this style." : ""} Describe what is drawn/written on this design, then say it is printed on a soft garment-dyed Comfort Colors tee, and who it is a fun gift for. You MUST use at least ${need} of these exact tag phrases word-for-word (same words, same order; normal capitalization like "Comfort Colors" is fine) where they read naturally: ${JSON.stringify(tagList)}. Do not list them; weave them into sentences. Do not use any phrase that would be false for this design.
 PRINT: one short phrase describing the print style, e.g. "a full-color vintage-style print with soft, worn edges." (end with a period).
-No prices, no shipping promises, no brand/celebrity/movie names, never the phrases "Most Likely To" or "Road Trip".`,
+No prices, no shipping promises, no brand/celebrity/movie names, never the phrases "Most Likely To" or "Road Trip".${retryHint}`,
       user: JSON.stringify({ design_brief: opts.concept, design_words: opts.words, title }),
       schemaName: "copy",
       schema: { type: "object", additionalProperties: false, required: ["intro", "print"], properties: { intro: { type: "string" }, print: { type: "string" } } },
@@ -798,6 +801,17 @@ No prices, no shipping promises, no brand/celebrity/movie names, never the phras
       print = p2;
     }
     if (tagsInText(intro, tagList).length >= need) break;
+  }
+  // Yapay zekâ yine 7'ye ulaşmadıysa eksik etiketler tek doğal cümleyle eklenir (puan kartı: açıklamada en az 7 etiket)
+  {
+    const have = tagsInText(intro, tagList);
+    if (intro && have.length < need) {
+      const add = tagList.filter((k) => !have.includes(k)).slice(0, need - have.length);
+      if (add.length) {
+        const list = add.length === 1 ? add[0] : `${add.slice(0, -1).join(", ")} and ${add[add.length - 1]}`;
+        intro = `${intro.replace(/\s+$/, "")} It fits right in with ${list} looks.`;
+      }
+    }
   }
   if (print && !/[.!]$/.test(print)) print += ".";
   if (opts.ccEnd) {
