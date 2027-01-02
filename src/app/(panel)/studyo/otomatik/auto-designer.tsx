@@ -51,7 +51,13 @@ export function AutoDesigner({ shops, lists, occasions, products }: { shops: { i
       if (stop.current) break;
       setPhase(`Tasarlanıyor ${i + 1} / ${list0.length}`);
       set(i, { state: "run", step: "Tasarlanıyor + kontrol" });
-      const p = await post<{ id?: string; attempts?: number }>("/api/otomatik", { action: "produce", idea: list0[i].idea, product, shopId: shop || null, tpls: list?.ids ?? [], label });
+      let p = await post<{ id?: string; attempts?: number; pending?: boolean }>("/api/otomatik", { action: "produce", idea: list0[i].idea, product, shopId: shop || null, tpls: list?.ids ?? [], label });
+      // ChatGPT köprüsü sıradaysa hata sayma: aynı kayıtla 45 sn arayla tekrar sor (en çok ~40 dk)
+      for (let w = 0; p?.pending && p.id && w < 50 && !stop.current; w++) {
+        set(i, { state: "run", step: "ChatGPT sırasında bekliyor", id: p.id });
+        await new Promise((r) => setTimeout(r, 45000));
+        p = await post<{ id?: string; attempts?: number; pending?: boolean }>("/api/otomatik", { action: "produce", id: p.id, idea: list0[i].idea, product, shopId: shop || null, tpls: list?.ids ?? [], label });
+      }
       if (!p?.ok || !p.id) {
         set(i, { state: "err", step: "Tasarım", note: p?.error ?? "Üretilemedi", id: p?.id });
         continue;

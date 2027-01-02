@@ -127,6 +127,8 @@ export async function POST(req: NextRequest) {
       timeoutMs: 150000,
     });
     const { isBlocked } = await import("@/lib/seo");
+    // Claude bazen "title_tr" yerine "title" yazıyor: düzelt
+    for (const i of r.ideas ?? []) { const x = i as Idea & { title?: string }; if (!x.title_tr && x.title) x.title_tr = x.title; }
     const list = (r.ideas ?? []).filter((i) => i.concept_en && !isBlocked(`${i.text} ${i.concept_en}`, custom)).slice(0, count);
     if (!list.length) return { ok: false, error: "Fikir çıkarılamadı, tekrar dene." };
     return { ok: true, ideas: list, market: market.length };
@@ -140,7 +142,9 @@ export async function POST(req: NextRequest) {
     const p = PRODUCTS[product];
     const tpls = Array.isArray(b?.tpls) ? b.tpls.map(String).slice(0, 60) : [];
     const base = buildImagePrompt(product, idea.concept_en, custom) + "\n" + RULES;
-    const { data: row, error } = await supabase
+    // ChatGPT sırası uzunsa tarayıcı aynı kaydı (id) tekrar yollar: yeni kayıt açılmaz, aynı iş beklenir
+    const again = b?.id ? await supabase.from("designs").select("id").eq("id", String(b.id)).eq("status", "pending").maybeSingle() : null;
+    const { data: row, error } = again?.data ? { data: again.data, error: null } : await supabase
       .from("designs")
       .insert({
         card_id: null,
@@ -168,7 +172,7 @@ export async function POST(req: NextRequest) {
     try {
       let maxA = 2;
       for (let attempt = 1; attempt <= maxA; attempt++) {
-        const img = await generateImage({ prompt: base + extra, width: p.width, height: p.height, quality: "high", ref: row.id, purpose: "otomatik" });
+        const img = await generateImage({ prompt: base + extra, width: p.width, height: p.height, quality: "high", ref: row.id, purpose: "otomatik", waitMs: 150_000 });
         if (img.model === "chatgpt") maxA = 1; // ChatGPT köprüsü: tek deneme (rota süresi)
         const onWhite = await sharp(img.png).flatten({ background: "#ffffff" }).resize(1024, 1024, { fit: "inside" }).jpeg({ quality: 88 }).toBuffer();
         const v = await askJson<{ text_seen: string; text_ok: boolean; clean: boolean; ip_risk: boolean; printable: boolean; problems: string[] }>({
@@ -203,7 +207,9 @@ export async function POST(req: NextRequest) {
       }
       return { ok: false, id: row.id, error: "Üretilemedi." };
     } catch (e) {
-      const msg = e instanceof AiError ? e.message : "Tasarım üretilemedi.";
+      const msg = e instanceof AiError ? e.message : e instanceof Error ? e.message : "Tasarım üretilemedi.";
+      // ChatGPT köprüsü henüz bitirmediyse hata değil: iş sırada, tarayıcı birazdan tekrar sorar
+      if (/henüz bitirmedi/.test(msg)) return { ok: false, pending: true, id: row.id, error: msg };
       await supabase.from("designs").update({ status: "error", error: msg }).eq("id", row.id);
       return { ok: false, id: row.id, error: msg };
     }

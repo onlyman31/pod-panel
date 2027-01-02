@@ -207,7 +207,7 @@ export type ImageResult = { png: Buffer; model: string; transparent: boolean };
 
 /** Görsel üretir; açık olan ilk modeli kullanır, şeffaf arka plan desteklenmezse düz arka planla dener */
 /** Görsel kaynağı ChatGPT köprüsüyse görsel orada üretilir (ücretsiz, yavaş); harcama sayacına 0 dolar yazılır */
-async function viaBridge(opts: { prompt: string; images?: Buffer[]; width: number; height: number; transparent: boolean; quality: string; ref?: string; purpose?: string }, kind: "gorsel" | "duzenleme"): Promise<ImageResult | null> {
+async function viaBridge(opts: { prompt: string; images?: Buffer[]; width: number; height: number; transparent: boolean; quality: string; ref?: string; purpose?: string; waitMs?: number }, kind: "gorsel" | "duzenleme"): Promise<ImageResult | null> {
   const { imageSource, chatgptImage, GptBridgeError } = await import("@/lib/gpt-bridge");
   if ((await imageSource()) !== "chatgpt") return null;
   try {
@@ -220,7 +220,7 @@ async function viaBridge(opts: { prompt: string; images?: Buffer[]; width: numbe
   }
 }
 
-export async function generateImage(opts: { prompt: string; width: number; height: number; quality: string; ref?: string; purpose?: string }): Promise<ImageResult> {
+export async function generateImage(opts: { prompt: string; width: number; height: number; quality: string; ref?: string; purpose?: string; waitMs?: number }): Promise<ImageResult> {
   const viaGpt = await viaBridge({ ...opts, transparent: true }, "gorsel");
   if (viaGpt) return viaGpt;
   const key = await myKey();
